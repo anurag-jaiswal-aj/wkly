@@ -9,6 +9,7 @@ All database schema migrations are managed in `supabase/migrations/` and must be
 3. **`003_tags.sql`** — Tagging system (`tags`, `task_tags` junction table) with dual-ownership RLS policies.
 4. **`004_realtime_publication.sql`** — Realtime publication setup for the `tasks` table.
 5. **`005_subtasks_realtime_and_compatibility.sql`** — Subtask `order_index` and `created_at` columns, `REPLICA IDENTITY DEFAULT` on `tasks` (enabling secure Realtime DELETE delivery while preventing cross-tenant data leakage), default `user_id` ownership, and hardened RLS UPDATE policies.
+6. **`006_recurrence_tenant_isolation_and_realtime_subtasks.sql`** — Enforces recurrence parent multi-tenant isolation via composite unique key `(user_id, id)` and composite foreign key `(user_id, recurrence_parent_id) REFERENCES tasks(user_id, id) ON DELETE CASCADE`. Hardens task RLS `WITH CHECK` policies against cross-tenant tampering. Adds `subtasks` to the `supabase_realtime` publication.
 
 ## How to Run Migrations
 
@@ -20,10 +21,10 @@ DATABASE_URL="postgres://postgres:[YOUR-PASSWORD]@db.[YOUR-PROJECT-REF].supabase
 The runner will sequentially execute all unapplied migrations inside atomic transactions and track execution in `supabase_migrations.schema_migrations`.
 
 > [!NOTE]
-> `npm run migrate` is the canonical runner for existing migrations `001` through `005`. The Supabase CLI (`supabase db push`) strictly enforces 14-digit timestamp filenames (`YYYYMMDDHHMMSS_name.sql`) and will skip 3-digit prefixed files. Future migrations created with `npx supabase migration new <name>` will follow the 14-digit timestamp standard.
+> `npm run migrate` is the canonical runner for existing migrations `001` through `006`. The Supabase CLI (`supabase db push`) strictly enforces 14-digit timestamp filenames (`YYYYMMDDHHMMSS_name.sql`) and will skip 3-digit prefixed files. Future migrations created with `npx supabase migration new <name>` will follow the 14-digit timestamp standard.
 
 ### Method 2: Supabase Dashboard SQL Editor (Manual Alternative)
-If applying manually, copy and execute the contents of files in `supabase/migrations/` in exact numerical order from `001` to `005`.
+If applying manually, copy and execute the contents of files in `supabase/migrations/` in exact numerical order from `001` to `006`.
 
 ## Features
 

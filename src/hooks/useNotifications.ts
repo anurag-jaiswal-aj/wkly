@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Task } from '@/types'
 import { parseISO, isToday, format } from 'date-fns'
+import { parseTaskReminderDateTime } from '../utils/reminderUtils'
+
+export { parseTaskReminderDateTime }
 
 export function useNotifications() {
   const [permission, setPermission] = useState<NotificationPermission>('default')
@@ -28,8 +31,8 @@ export function useNotifications() {
 
     if (Notification.permission === 'granted') {
       const notification = new Notification(title, {
-        icon: '/favicon.ico',
-        badge: '/favicon.ico',
+        icon: '/favicon.svg',
+        badge: '/favicon.svg',
         ...options
       })
 
@@ -47,14 +50,19 @@ export function useNotifications() {
   }
 
   const notifyTaskReminder = (task: Task) => {
-    const timeStr = task.reminder_time ? format(parseISO(`${task.date}T${task.reminder_time}`), 'h:mm a') : ''
-    
-    showNotification('⏰ Task Reminder', {
-      body: `${task.title}${timeStr ? ` at ${timeStr}` : ''}`,
-      tag: `task-${task.id}`,
-      requireInteraction: false,
-      silent: false
-    })
+    try {
+      const reminderDate = parseTaskReminderDateTime(task.date, task.reminder_time)
+      const timeStr = reminderDate ? format(reminderDate, 'h:mm a') : ''
+
+      showNotification('⏰ Task Reminder', {
+        body: `${task.title}${timeStr ? ` at ${timeStr}` : ''}`,
+        tag: `task-${task.id}`,
+        requireInteraction: false,
+        silent: false
+      })
+    } catch {
+      // Graceful fallback
+    }
   }
 
   const notifyTaskDue = (task: Task) => {
@@ -86,37 +94,59 @@ export function useReminderChecker(tasks: Task[], onReminder: (task: Task) => vo
 
         // Check if task has a reminder time set
         if (task.reminder_time) {
-          const taskDateTime = parseISO(`${task.date}T${task.reminder_time}`)
+          const taskDateTime = parseTaskReminderDateTime(task.date, task.reminder_time)
           
-          // Check if reminder is due (within the last minute)
-          const diffMs = now.getTime() - taskDateTime.getTime()
-          
-          if (diffMs >= 0 && diffMs < 60000) { // Within last minute
-            // Check if we've already notified (using localStorage)
-            const notifiedKey = `notified-${task.id}-${task.date}-${task.reminder_time}`
-            if (!localStorage.getItem(notifiedKey)) {
-              onReminder(task)
-              localStorage.setItem(notifiedKey, 'true')
-              
-              // Clean up old notification records after 24 hours
-              setTimeout(() => {
-                localStorage.removeItem(notifiedKey)
-              }, 24 * 60 * 60 * 1000)
+          if (taskDateTime) {
+            // Check if reminder is due (within the last minute)
+            const diffMs = now.getTime() - taskDateTime.getTime()
+
+            if (diffMs >= 0 && diffMs < 60000) { // Within last minute
+              try {
+                // Check if we've already notified (using localStorage)
+                const notifiedKey = `notified-${task.id}-${task.date}-${task.reminder_time}`
+                if (!localStorage.getItem(notifiedKey)) {
+                  onReminder(task)
+                  localStorage.setItem(notifiedKey, 'true')
+
+                  // Clean up old notification records after 24 hours
+                  setTimeout(() => {
+                    try {
+                      localStorage.removeItem(notifiedKey)
+                    } catch {
+                      // ignore storage cleanup failures
+                    }
+                  }, 24 * 60 * 60 * 1000)
+                }
+              } catch {
+                // In private mode or quota exceeded, deliver reminder
+                onReminder(task)
+              }
             }
           }
         }
 
         // Daily reminder for due tasks (at 9 AM)
-        if (isToday(parseISO(task.date)) && !task.completed) {
-          const hour = now.getHours()
-          const minute = now.getMinutes()
-          
-          if (hour === 9 && minute === 0) {
-            const notifiedKey = `daily-${task.id}-${task.date}`
-            if (!localStorage.getItem(notifiedKey)) {
-              onReminder(task)
-              localStorage.setItem(notifiedKey, 'true')
+        if (task.date && !task.completed) {
+          try {
+            const parsedDate = parseISO(task.date)
+            if (!isNaN(parsedDate.getTime()) && isToday(parsedDate)) {
+              const hour = now.getHours()
+              const minute = now.getMinutes()
+
+              if (hour === 9 && minute === 0) {
+                try {
+                  const notifiedKey = `daily-${task.id}-${task.date}`
+                  if (!localStorage.getItem(notifiedKey)) {
+                    onReminder(task)
+                    localStorage.setItem(notifiedKey, 'true')
+                  }
+                } catch {
+                  onReminder(task)
+                }
+              }
             }
+          } catch {
+            // Ignore invalid task date
           }
         }
       })

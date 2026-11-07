@@ -70,7 +70,7 @@ DATABASE_URL="postgres://postgres:[YOUR-PASSWORD]@db.[YOUR-PROJECT-REF].supabase
 *(You can find your connection string in Supabase Dashboard → Project Settings → Database → Connection string URI).*
 
 > [!NOTE]
-> `npm run migrate` is the canonical runner for existing migrations `001` through `005`. Supabase CLI (`supabase db push`) requires 14-digit timestamps (`YYYYMMDDHHMMSS`) and skips 3-digit prefixes; it will manage future timestamped migrations.
+> `npm run migrate` is the canonical runner for existing migrations `001` through `006`. Supabase CLI (`supabase db push`) requires 14-digit timestamps (`YYYYMMDDHHMMSS`) and skips 3-digit prefixes; it will manage future timestamped migrations.
 
 #### Manual Alternative: Supabase Dashboard SQL Editor
 If running manually in the dashboard SQL Editor, execute the migration files in `supabase/migrations/` in exact numerical order:
@@ -79,6 +79,7 @@ If running manually in the dashboard SQL Editor, execute the migration files in 
 3. `supabase/migrations/003_tags.sql` — Tagging system (`tags`, `task_tags`) and ownership RLS
 4. `supabase/migrations/004_realtime_publication.sql` — Realtime publication setup
 5. `supabase/migrations/005_subtasks_realtime_and_compatibility.sql` — Subtask `order_index`, Realtime `REPLICA IDENTITY DEFAULT`, and compatibility defaults
+6. `supabase/migrations/006_recurrence_tenant_isolation_and_realtime_subtasks.sql` — Recurrence tenant isolation composite foreign key and subtasks Realtime publication
 
 ### Step 5: Restart Dev Server
 
@@ -104,7 +105,7 @@ Your app should now:
 4. Clear browser cache and localStorage
 
 **Database errors?**
-1. Apply all migrations in `supabase/migrations/` (001 through 005) in order via `npm run migrate` (or Supabase SQL Editor)
+1. Apply all migrations in `supabase/migrations/` (001 through 006) in order via `npm run migrate` (or Supabase SQL Editor)
 2. Check that RLS policies are created
 3. Verify user can authenticate
 

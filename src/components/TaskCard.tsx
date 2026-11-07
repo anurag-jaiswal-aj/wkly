@@ -1,10 +1,9 @@
-import { Task, Subtask } from '@/types'
+import { Task } from '@/types'
 import { motion } from 'framer-motion'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { format, parseISO } from 'date-fns'
-import { useState, useEffect, memo, lazy, Suspense } from 'react'
-import { supabase } from '@/lib/supabase'
+import { useState, memo, lazy, Suspense } from 'react'
 
 const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
 const TaskHistoryModal = lazy(() => import('./TaskHistoryModal'))
@@ -19,26 +18,10 @@ interface TaskCardProps {
 
 // Memoize TaskCard to prevent unnecessary re-renders
 const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, showDate }: TaskCardProps) {
-  const [subtasks, setSubtasks] = useState<Subtask[]>([])
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   
-  useEffect(() => {
-    const fetchSubtasks = async () => {
-      const { data } = await supabase
-        .from('subtasks')
-        .select('*')
-        .eq('task_id', task.id)
-        .order('order_index')
-      
-      if (data) {
-        setSubtasks(data)
-      }
-    }
-    
-    fetchSubtasks()
-  }, [task.id])
-  
+  const subtasks = task.subtasks || []
   const completedSubtasks = subtasks.filter(st => st.completed).length
   const totalSubtasks = subtasks.length
   

@@ -1,9 +1,10 @@
 import { format, addDays, subDays, isToday } from 'date-fns'
 import { Task } from '@/types'
-import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, DragOverlay } from '@dnd-kit/core'
+import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
 import { useState, useEffect, useRef } from 'react'
+import { encodeSlotId, encodeUntimedId, parseReminderHour, resolveDayDropTarget } from '@/utils/dndUtils'
 
 interface DayViewProps {
   currentDate: Date
@@ -13,7 +14,7 @@ interface DayViewProps {
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
   onAddTask: (date: string, time?: string) => void
-  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string) => void
+  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null) => void
 }
 
 interface TimeSlotProps {
@@ -28,7 +29,7 @@ interface TimeSlotProps {
 function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onAddTask }: TimeSlotProps) {
   const timeStr = `${hour.toString().padStart(2, '0')}:00`
   const dateStr = format(date, 'yyyy-MM-dd')
-  const slotId = `${dateStr}-${timeStr}`
+  const slotId = encodeSlotId(dateStr, timeStr)
   
   const { setNodeRef, isOver } = useDroppable({
     id: slotId,
@@ -36,9 +37,7 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onAddTask }: Ti
 
   // Filter tasks for this hour
   const hourTasks = tasks.filter(task => {
-    if (!task.reminder_time) return false
-    const taskHour = parseInt(task.reminder_time.split(':')[0])
-    return taskHour === hour
+    return parseReminderHour(task.reminder_time) === hour
   })
 
   return (
@@ -152,7 +151,7 @@ export default function DayView({
   const hours = Array.from({ length: 24 }, (_, i) => i)
 
   // Droppable for untimed area
-  const { setNodeRef: setUntimedNodeRef } = useDroppable({ id: dateStr })
+  const { setNodeRef: setUntimedNodeRef } = useDroppable({ id: encodeUntimedId(dateStr) })
 
   const goToPreviousDay = () => {
     onDateChange(subDays(currentDate, 1))
@@ -180,17 +179,10 @@ export default function DayView({
     const taskId = active.id as string
     const overId = over.id as string
 
-    // Parse the drop target
-    if (overId.includes('-')) {
-      // Dropped on a time slot
-      const [newDate, newTime] = overId.split('-')
-      const tasksInSlot = tasks.filter(t => t.date === newDate && t.reminder_time === newTime && t.id !== taskId)
-      onTaskReorder(taskId, newDate, tasksInSlot.length, newTime)
-    } else {
-      // Dropped in untimed section
-      const tasksInDate = tasks.filter(t => t.date === overId && !t.reminder_time && t.id !== taskId)
-      onTaskReorder(taskId, overId, tasksInDate.length)
-    }
+    const resolved = resolveDayDropTarget(taskId, overId, tasks, dateStr)
+    if (!resolved) return
+
+    onTaskReorder(taskId, resolved.targetDate, resolved.targetOrderIndex, resolved.targetTime)
   }
 
   const getCurrentTimePosition = () => {
@@ -239,6 +231,7 @@ export default function DayView({
       <div className="flex-1 min-h-0 overflow-hidden">
         <DndContext
           sensors={sensors}
+          collisionDetection={closestCorners}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >
@@ -278,13 +271,17 @@ export default function DayView({
             </div>
 
             {/* Untimed Tasks Sidebar */}
-            {untimedTasks.length > 0 && (
-              <div className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-gray-200 dark:border-gray-800 p-4 overflow-y-auto bg-gray-50 dark:bg-gray-950">
-                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">
-                  Untimed Tasks
-                </h3>
-                <div ref={setUntimedNodeRef} className="space-y-2">
-                  {untimedTasks.map(task => (
+            <div className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-gray-200 dark:border-gray-800 p-4 overflow-y-auto bg-gray-50 dark:bg-gray-950 flex flex-col">
+              <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">
+                Untimed Tasks
+              </h3>
+              <div ref={setUntimedNodeRef} className="space-y-2 flex-1 min-h-[100px]">
+                {untimedTasks.length === 0 ? (
+                  <p className="text-xs text-gray-400 dark:text-gray-600 italic py-4 text-center">
+                    No untimed tasks
+                  </p>
+                ) : (
+                  untimedTasks.map(task => (
                     <TaskCard
                       key={task.id}
                       task={task}
@@ -293,10 +290,10 @@ export default function DayView({
                       onDelete={onTaskDelete}
                       showDate={false}
                     />
-                  ))}
-                </div>
+                  ))
+                )}
               </div>
-            )}
+            </div>
           </div>
 
           <DragOverlay>

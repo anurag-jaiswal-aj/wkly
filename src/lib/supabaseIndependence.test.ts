@@ -1,5 +1,5 @@
 import { isSupabaseConfigured, supabase, isValidHttpUrl, isValidAnonKey } from './supabase'
-import { withTimeout, isExpiredTokenError } from '../contexts/AuthContext'
+import { withTimeout, isExpiredTokenError } from './authUtils'
 import { createClient } from '@supabase/supabase-js'
 
 function assert(condition: boolean, message: string) {
@@ -37,8 +37,6 @@ function testValidationLogic() {
   assert(typeof fallbackClient.auth.getSession === 'function', 'Fallback client initializes safely')
 }
 
-testValidationLogic()
-
 // 4. Test production withTimeout export directly
 async function testWithTimeout() {
   const slowPromise = new Promise((resolve) => setTimeout(() => resolve('done'), 500))
@@ -58,8 +56,6 @@ async function testWithTimeout() {
   const result = await withTimeout(fastPromise, 100, 'timed out')
   assert(result === 'fast', 'production withTimeout helper resolves fast operations correctly')
 }
-
-await testWithTimeout()
 
 // 5. Test sequence counter race protection and production isExpiredTokenError export
 function testSequenceAndExpirationLogic() {
@@ -97,6 +93,14 @@ function testSequenceAndExpirationLogic() {
   })
 }
 
-await testSequenceAndExpirationLogic()
+async function runTests() {
+  testValidationLogic()
+  await testWithTimeout()
+  await testSequenceAndExpirationLogic()
+  console.log('All Supabase independence and resilience tests passed!')
+}
 
-console.log('All Supabase independence and resilience tests passed!')
+runTests().catch((err) => {
+  console.error('Test failed:', err)
+  throw err
+})

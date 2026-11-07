@@ -5,6 +5,13 @@ import { useToast } from '@/contexts/ToastContext'
 import { motion } from 'framer-motion'
 import LoadingSpinner from '@/components/LoadingSpinner'
 
+function hasRecoveryError(): boolean {
+  if (typeof window === 'undefined') return false
+  const hasHash = window.location.hash.includes('error=')
+  const hasQuery = new URLSearchParams(window.location.search).has('error')
+  return hasHash || hasQuery
+}
+
 export default function UpdatePassword() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -17,9 +24,8 @@ export default function UpdatePassword() {
   useEffect(() => {
     // If not loading, no user, and no specific auth error, redirect to login.
     // They are not in a valid session or recovery flow.
-    // We also check window.location.hash to ensure we don't redirect away from the error UI.
-    const hasHashError = window.location.hash.includes('error=')
-    if (!authLoading && !user && !authError && !hasHashError) {
+    // We check both hash and search query params to prevent redirecting away from the error UI (e.g. PKCE flows).
+    if (!authLoading && !user && !authError && !hasRecoveryError()) {
       navigate('/login', { replace: true })
     }
   }, [authLoading, user, authError, navigate])
@@ -59,8 +65,23 @@ export default function UpdatePassword() {
     return <LoadingSpinner fullScreen />
   }
 
-  // Handle expired/invalid link gracefully (Supabase throws an error during getSession if hash is invalid)
-  if (authError || (!user && window.location.hash.includes('error='))) {
+  // Handle expired/invalid link gracefully (Supabase throws an error during getSession or returns error in hash/search)
+  if (authError || (!user && hasRecoveryError())) {
+    const searchParams = new URLSearchParams(window.location.search)
+    const hashParams = window.location.hash.includes('?')
+      ? new URLSearchParams(window.location.hash.split('?')[1])
+      : new URLSearchParams(window.location.hash.replace(/^#/, ''))
+
+    const errorDescription = searchParams.get('error_description') || hashParams.get('error_description')
+    let displayMessage = 'This password reset link is invalid or has expired. Please request a new one.'
+    if (errorDescription) {
+      try {
+        displayMessage = decodeURIComponent(errorDescription.replace(/\+/g, ' '))
+      } catch {
+        displayMessage = errorDescription.replace(/\+/g, ' ')
+      }
+    }
+
     return (
       <div className="min-h-screen flex items-center justify-center bg-white dark:bg-black px-4">
         <motion.div
@@ -73,7 +94,7 @@ export default function UpdatePassword() {
             <span className="material-symbols-outlined text-5xl text-red-500 mb-4 inline-block">error</span>
             <h1 className="text-3xl font-light tracking-tight mb-2">Invalid Link</h1>
             <p className="text-gray-500 mt-4">
-              This password reset link is invalid or has expired. Please request a new one.
+              {displayMessage}
             </p>
           </div>
           <div className="space-y-4">

@@ -19,6 +19,7 @@ import QuickAddTask from '@/components/QuickAddTask'
 import { motion } from 'framer-motion'
 import { isToday, parseISO, startOfWeek } from 'date-fns'
 import { supabase } from '@/lib/supabase'
+import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
 
 // Lazy load heavy components
 const TaskModal = lazy(() => import('@/components/TaskModal'))
@@ -190,7 +191,18 @@ export default function Planner() {
   const handleSaveTask = async (taskData: Partial<Task>, subtasks: Partial<Subtask>[] = [], tags: Tag[] = []) => {
     try {
       if (editingTask) {
-        const result = await updateTask(editingTask.id, taskData)
+        const updates: Partial<Task> = { ...taskData }
+
+        // Synchronize reminder_time with updated date if a reminder already exists
+        if (editingTask.reminder_time) {
+          if (taskData.date && taskData.date !== editingTask.date) {
+            updates.reminder_time = syncReminderDate(editingTask.reminder_time, taskData.date)
+          } else if (taskData.reminder_time === undefined) {
+            updates.reminder_time = editingTask.reminder_time
+          }
+        }
+
+        const result = await updateTask(editingTask.id, updates)
         
         if (result.error) {
           toast.showError('Failed to update task')
@@ -507,13 +519,10 @@ export default function Planner() {
           <div className="flex-1 max-w-2xl" data-tour="quick-add">
             <QuickAddTask 
               onCreateTask={async (parsed) => {
-                // Convert time string to full ISO timestamp if provided
-                let reminderTime = null
-                if (parsed.time) {
-                  // Combine date and time into ISO timestamp with timezone
-                  // Format: YYYY-MM-DDTHH:mm:ss+00:00
-                  reminderTime = `${parsed.date}T${parsed.time}:00Z`
-                }
+                // Convert local time string to full ISO timestamp preserving user local timezone
+                const reminderTime = parsed.time
+                  ? formatReminderInstant(parsed.date, parsed.time)
+                  : null
                 
                 const result = await createTask({
                   title: parsed.title,
@@ -737,7 +746,7 @@ export default function Planner() {
           <FocusMode
             tasks={tasks}
             onClose={() => setFocusMode(false)}
-            onToggle={(taskId) => toggleTaskComplete(taskId, tasks.find(t => t.id === taskId)?.completed || false)}
+            onToggle={(taskId) => toggleTaskComplete(taskId, !tasks.find(t => t.id === taskId)?.completed)}
           />
         </Suspense>
       )}

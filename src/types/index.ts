@@ -13,6 +13,7 @@ export interface Task {
   created_at: string
   priority?: 'low' | 'medium' | 'high'
   tags?: Tag[]
+  subtasks?: Subtask[]
 }
 
 export interface Tag {

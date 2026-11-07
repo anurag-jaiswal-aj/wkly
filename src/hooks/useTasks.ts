@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Task, Tag } from '@/types'
+import { Task, Tag, Subtask } from '@/types'
 import { startOfWeek, endOfWeek, format } from 'date-fns'
 import { applyRealtimeEvent } from '@/lib/realtimeTasks'
-import { calculateNextDate } from '@/utils/recurrence'
+import { calculateNextDate, calculateNextReminderTime } from '@/utils/recurrence'
+import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
 
 export function useTasks(weekStart: Date, searchQuery?: string, onError?: (message: string) => void) {
   const [tasks, setTasksState] = useState<Task[]>([])
@@ -23,6 +24,15 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
   const startDate = format(startOfWeek(weekStart, { weekStartsOn: 1 }), 'yyyy-MM-dd')
   const endDate = format(weekEnd, 'yyyy-MM-dd')
 
+  const startDateRef = useRef(startDate)
+  startDateRef.current = startDate
+
+  const endDateRef = useRef(endDate)
+  endDateRef.current = endDate
+
+  const searchQueryRef = useRef(searchQuery)
+  searchQueryRef.current = searchQuery
+
   const fetchTasks = useCallback(async (options?: { abortSignal?: AbortSignal; background?: boolean }) => {
     try {
       if (!options?.background) setLoading(true)
@@ -30,7 +40,8 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
         .from('tasks')
         .select(`
           *,
-          task_tags(tag_id, tags(*))
+          task_tags(tag_id, tags(*)),
+          subtasks(*)
         `)
         .order('order_index', { ascending: true })
 
@@ -48,21 +59,25 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
       if (options?.abortSignal?.aborted) return
 
       if (error) {
-        console.error('Supabase query error:', error)
+        console.error('Supabase query error:', { message: error.message, code: (error as { code?: string }).code })
         throw error
       }
       
-      // Transform the data to include tags directly on the task
-      const rows = (data as unknown as Array<Task & { task_tags?: Array<{ tags?: Tag }>}>) || []
-      const tasksWithTags = rows.map((task) => ({
+      // Transform the data to include tags and subtasks directly on the task
+      const rows = (data as unknown as Array<Task & {
+        task_tags?: Array<{ tags?: Tag }>
+        subtasks?: Subtask[]
+      }>) || []
+      const tasksWithRelations = rows.map((task) => ({
         ...task,
-        tags: (task.task_tags || []).map(tt => tt.tags as Tag).filter(Boolean)
+        tags: (task.task_tags || []).map(tt => tt.tags as Tag).filter(Boolean),
+        subtasks: ((task.subtasks || []) as Subtask[]).sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
       }))
 
-      setTasks(tasksWithTags || [])
+      setTasks(tasksWithRelations || [])
     } catch (error) {
       if (options?.abortSignal?.aborted) return
-      console.error('Error fetching tasks:', error)
+      console.error('Error fetching tasks:', error instanceof Error ? error.message : 'Unknown error')
       onError?.('Failed to load tasks. Please refresh the page.')
     } finally {
       if (!options?.abortSignal?.aborted && !options?.background) {
@@ -94,10 +109,55 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
     }
   }, [setTasks]);
 
+  const inFlightSubtasks = useRef<Map<string, boolean>>(new Map())
+
+  const fetchTaskSubtasks = useCallback(async (taskId: string) => {
+    if (inFlightSubtasks.current.has(taskId)) {
+      // Mark that another fetch is needed once the active fetch completes
+      inFlightSubtasks.current.set(taskId, true)
+      return
+    }
+    inFlightSubtasks.current.set(taskId, false)
+
+    try {
+      const { data, error } = await supabase
+        .from('subtasks')
+        .select('*')
+        .eq('task_id', taskId)
+        .order('order_index', { ascending: true })
+
+      if (!error && data) {
+        const subtasks = ((data || []) as unknown as Subtask[]).sort(
+          (a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)
+        )
+        setTasks(prev => prev.map(t => t.id === taskId ? { ...t, subtasks } : t))
+      }
+    } catch (e) {
+      console.error('Failed to fetch subtasks for task', taskId, e)
+    } finally {
+      const shouldRerun = inFlightSubtasks.current.get(taskId)
+      inFlightSubtasks.current.delete(taskId)
+      if (shouldRerun) {
+        fetchTaskSubtasks(taskId)
+      }
+    }
+  }, [setTasks]);
+
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
+
+  // Effect 1: Fetch tasks when week or search parameters change
   useEffect(() => {
     const abortController = new AbortController()
     fetchTasks({ abortSignal: abortController.signal })
 
+    return () => {
+      abortController.abort()
+    }
+  }, [fetchTasks])
+
+  // Effect 2: Persistent Realtime subscription decoupled from week/search changes
+  useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | undefined;
     let isMounted = true;
 
@@ -109,15 +169,41 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
         const result = applyRealtimeEvent(
           tasksRef.current,
           payload as import('@/lib/realtimeTasks').RealtimePayload,
-          searchQuery,
-          startDate,
-          endDate
+          searchQueryRef.current,
+          startDateRef.current,
+          endDateRef.current
         );
 
         setTasks(result.tasks);
 
         for (const taskId of result.requireTagsForIds) {
           fetchTaskTags(taskId);
+          fetchTaskSubtasks(taskId);
+        }
+      };
+
+      const handleSubtaskPayload = (payload: {
+        eventType: 'INSERT' | 'UPDATE' | 'DELETE'
+        new: Record<string, unknown>
+        old: Record<string, unknown>
+      }) => {
+        const newTaskId = (payload.new as { task_id?: string })?.task_id
+        const oldTaskId = (payload.old as { task_id?: string })?.task_id
+        let targetTaskId = newTaskId || oldTaskId
+
+        // Fallback for DELETE when old row only contains primary key under DEFAULT replica identity
+        if (!targetTaskId && payload.eventType === 'DELETE' && payload.old?.id) {
+          const deletedId = payload.old.id
+          const foundTask = tasksRef.current.find(t =>
+            t.subtasks?.some(st => st.id === deletedId)
+          )
+          if (foundTask) {
+            targetTaskId = foundTask.id
+          }
+        }
+
+        if (targetTaskId && tasksRef.current.some(t => t.id === targetTaskId)) {
+          fetchTaskSubtasks(targetTaskId)
         }
       };
 
@@ -152,17 +238,30 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
           },
           handlePayload
         )
-        .subscribe()
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'subtasks'
+          },
+          handleSubtaskPayload
+        )
+        .subscribe((status, err) => {
+          if (status === 'CHANNEL_ERROR') {
+            console.error('Realtime tasks subscription error:', err)
+            onErrorRef.current?.('Realtime connection error. Please refresh the page.')
+          }
+        })
     };
 
     setupSubscription();
 
     return () => {
       isMounted = false;
-      abortController.abort();
       if (channel) supabase.removeChannel(channel)
     }
-  }, [fetchTasks, startDate, endDate, searchQuery, setTasks, fetchTaskTags])
+  }, [setTasks, fetchTaskTags, fetchTaskSubtasks])
 
   const createTask = async (task: Omit<Task, 'id' | 'user_id' | 'created_at'>) => {
     const { data: { user } } = await supabase.auth.getUser()
@@ -180,8 +279,10 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
       .single()
 
     if (error) {
-      console.error('Error creating task:', error)
-      console.error('Task data attempted:', cleanTask)
+      console.error('Error creating task:', {
+        message: error.message,
+        code: (error as { code?: string }).code,
+      })
     }
 
     if (!error && data) {
@@ -248,6 +349,7 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
     // If task is being completed AND has recurrence, create next instance
     if (completed && task?.recurrence && task.recurrence !== 'none') {
       const nextDate = calculateNextDate(task.date, task.recurrence)
+      const nextReminderTime = calculateNextReminderTime(nextDate, task.reminder_time)
       
       // Create the next recurring task
       const { data: { user } } = await supabase.auth.getUser()
@@ -264,7 +366,7 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
             recurrence: task.recurrence,
             recurrence_parent_id: task.recurrence_parent_id || task.id,
             priority: task.priority,
-            reminder_time: task.reminder_time,
+            reminder_time: nextReminderTime,
           }])
       }
     }
@@ -272,17 +374,27 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
     return result
   }
 
-
-
-  const reorderTasks = async (taskId: string, newDate: string, newOrderIndex: number, newTime?: string) => {
+  const reorderTasks = async (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null) => {
     const updates: Partial<Task> = { 
       date: newDate, 
       order_index: newOrderIndex 
     }
     
-    // If time is provided, update reminder_time
+    // If time is provided, update reminder_time formatted as TIMESTAMPTZ ISO or null
     if (newTime !== undefined) {
-      updates.reminder_time = newTime || null
+      if (newTime) {
+        updates.reminder_time = newTime.includes('T')
+          ? syncReminderDate(newTime, newDate)
+          : formatReminderInstant(newDate, newTime)
+      } else {
+        updates.reminder_time = null
+      }
+    } else {
+      // Rescheduling across dates without explicit time: synchronize reminder date if present
+      const currentTask = tasksRef.current.find(t => t.id === taskId)
+      if (currentTask?.reminder_time) {
+        updates.reminder_time = syncReminderDate(currentTask.reminder_time, newDate)
+      }
     }
     
     return updateTask(taskId, updates)
@@ -297,5 +409,6 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
     toggleTaskComplete,
     reorderTasks,
     refetch: fetchTasks,
+    fetchTaskSubtasks,
   }
 }

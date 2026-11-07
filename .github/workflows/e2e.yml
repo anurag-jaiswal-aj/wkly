@@ -2,9 +2,9 @@ name: Playwright E2E
 
 on:
   push:
-    branches: [ main, 'chore/e2e-tests' ]
+    branches: [ main, master, 'chore/e2e-tests', '**/e2e/**' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, master ]
 
 jobs:
   e2e:
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Use Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '18'
@@ -23,10 +23,10 @@ jobs:
         run: npm ci
 
       - name: Build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
-
-      - name: Start preview server
-        run: npx http-server ./dist -p 5176 &
 
       - name: Install Playwright browsers
         run: npx playwright install --with-deps
@@ -36,48 +36,12 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          PLAYWRIGHT_BASE_URL: http://localhost:5176
-        run: npx playwright test --reporter=list || true
+          PLAYWRIGHT_BASE_URL: http://localhost:5174
+        run: npx playwright test --reporter=list,github
 
       - name: Upload Playwright artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-artifacts
           path: tests/e2e/artifacts/**
-name: E2E Tests
-
-on:
-  push:
-    branches: [ main, master, '**/e2e/**' ]
-  pull_request:
-    branches: [ main, master ]
-
-jobs:
-  e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '18'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps
-
-      - name: Start preview server
-        run: |
-          npm run preview -- --port=5174 &
-          npx wait-on http://localhost:5174
-
-      - name: Run Playwright tests
-        env:
-          RUN_E2E: '1'
-        run: npx playwright test --reporter=github

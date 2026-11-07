@@ -3,6 +3,9 @@ import React, { createContext, useState, useEffect, useCallback, useRef } from '
 import { User } from '@supabase/supabase-js'
 
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { withTimeout, isExpiredTokenError } from '@/lib/authUtils'
+
+export { withTimeout, isExpiredTokenError } from '@/lib/authUtils'
 
 // Maximum time (ms) to wait for initial session resolution before unblocking the UI
 const AUTH_INIT_TIMEOUT_MS = 3000
@@ -22,36 +25,6 @@ interface AuthContextType {
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined)
-
-/**
- * Race helper that rejects if the target promise exceeds ms milliseconds.
- */
-export function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMsg: string): Promise<T> {
-  let timerId: ReturnType<typeof setTimeout>
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timerId = setTimeout(() => reject(new Error(timeoutMsg)), ms)
-  })
-  return Promise.race([
-    promise.then((res) => {
-      clearTimeout(timerId)
-      return res
-    }),
-    timeoutPromise,
-  ])
-}
-
-/**
- * Checks whether an auth error represents an expired/invalid token rather than a network/service outage
- */
-export function isExpiredTokenError(message?: string): boolean {
-  if (!message) return false
-  const lower = message.toLowerCase()
-  return (
-    lower.includes('refresh token') ||
-    lower.includes('jwt') ||
-    lower.includes('expired')
-  )
-}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)

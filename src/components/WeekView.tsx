@@ -13,10 +13,12 @@ import {
   DragEndEvent,
   DragOverlay,
   PointerSensor,
+  closestCorners,
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
+import { resolveWeekDropTarget } from '@/utils/dndUtils'
 
 interface WeekViewProps {
   weekStart: Date
@@ -24,7 +26,7 @@ interface WeekViewProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
-  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number) => void
+  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null) => void
   onAddTask: (date: string) => void
   onWeekChange: (date: Date) => void
   isSearching?: boolean
@@ -74,12 +76,12 @@ export default function WeekView({
     if (!over) return
 
     const taskId = active.id as string
-    const newDate = over.id as string
+    const overId = over.id as string
 
-    const tasksInNewDate = tasks.filter((t) => t.date === newDate && t.id !== taskId)
-    const newOrderIndex = tasksInNewDate.length
+    const dropTarget = resolveWeekDropTarget(taskId, overId, tasks)
+    if (!dropTarget) return
 
-    onTaskReorder(taskId, newDate, newOrderIndex)
+    onTaskReorder(taskId, dropTarget.targetDate, dropTarget.targetOrderIndex)
   }
 
   const goToPreviousWeek = () => {
@@ -130,6 +132,7 @@ export default function WeekView({
       <div className="flex-1 min-h-0 overflow-hidden">
         <DndContext
           sensors={sensors}
+          collisionDetection={closestCorners}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >

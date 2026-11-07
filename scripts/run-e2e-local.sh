@@ -12,6 +12,6 @@ echo "Ensure env vars are set (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY). You c
 echo "Running Playwright tests..."
 export RUN_E2E=1
 export PLAYWRIGHT_BASE_URL=http://localhost:5174
-npx playwright test || true
+npx playwright test
 
 echo "Done"

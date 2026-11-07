@@ -13,7 +13,7 @@ interface MonthViewProps {
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
   onAddTask: (date: string) => void
-  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number) => void
+  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null) => void
 }
 
 interface CalendarDayProps {
