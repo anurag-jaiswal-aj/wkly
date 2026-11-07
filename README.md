@@ -74,15 +74,21 @@ npm install
 ### 2. Set Up Supabase
 
 1. Create a new project at [supabase.com](https://supabase.com)
-2. Go to **SQL Editor** and run these migrations in order:
-   - `supabase-schema.sql` - Creates main tasks table
-   - `supabase-migration-recurrence.sql` - Adds recurring tasks support
-   - `supabase-migration-subtasks.sql` - Adds subtasks/checklists support
-3. This will create:
-   - `tasks` table with priorities and recurrence
-   - `subtasks` table for checklists
-   - Indexes for performance
-   - Row Level Security policies
+2. Apply database migrations:
+
+```bash
+# Set DATABASE_URL and run migrations (Canonical)
+DATABASE_URL="postgres://postgres:[PASSWORD]@db.[REF].supabase.co:5432/postgres" npm run migrate
+```
+
+Alternatively, execute migration files `001` through `005` in order in the Supabase SQL Editor. *(Note: `npx supabase db push` strictly requires 14-digit timestamp filenames and skips 3-digit migrations; it is reserved for future timestamped migrations).*
+
+This sets up:
+- `tasks` table with priorities, recurrence, and reminders
+- `subtasks` table with ordering support
+- `tags` and `task_tags` tables with dual-ownership verification
+- Row Level Security (RLS) on all tables
+- Realtime publication with `REPLICA IDENTITY DEFAULT` and multi-client synchronization
 
 ### 3. Configure Environment Variables
 
@@ -144,7 +150,9 @@ wkly/
 │   ├── App.tsx                # Main app component
 │   ├── main.tsx               # Entry point
 │   └── index.css              # Global styles
-├── supabase-schema.sql        # Database schema
+├── supabase/
+│   ├── migrations/            # Ordered SQL migrations (001-005)
+│   └── functions/             # Supabase Edge Functions (delete-account)
 ├── tailwind.config.js         # Tailwind configuration
 ├── vite.config.ts             # Vite configuration
 └── package.json

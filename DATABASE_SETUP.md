@@ -1,35 +1,29 @@
 # Database Setup Guide
 
-## Required Migrations
+## Canonical Migrations Sequence
 
-Run these migrations **in order** in your Supabase SQL Editor:
+All database schema migrations are managed in `supabase/migrations/` and must be applied in sequential numerical order:
 
-### **Step 1: Add Task Columns (Required First!)**
-**File:** `supabase/migrations/002_add_task_columns.sql`
+1. **`001_initial_schema.sql`** — Base tables (`tasks`, `subtasks`), initial Row Level Security (RLS) policies, and performance indexes.
+2. **`002_add_task_columns.sql`** — Task feature columns (`reminder_time`, `reminder_enabled`, `recurrence`, `recurrence_parent_id`, `priority`).
+3. **`003_tags.sql`** — Tagging system (`tags`, `task_tags` junction table) with dual-ownership RLS policies.
+4. **`004_realtime_publication.sql`** — Realtime publication setup for the `tasks` table.
+5. **`005_subtasks_realtime_and_compatibility.sql`** — Subtask `order_index` and `created_at` columns, `REPLICA IDENTITY DEFAULT` on `tasks` (enabling secure Realtime DELETE delivery while preventing cross-tenant data leakage), default `user_id` ownership, and hardened RLS UPDATE policies.
 
-This adds essential columns to your tasks table:
-- `reminder_time` - Schedule task reminders
-- `reminder_enabled` - Toggle for reminders
-- `recurrence` - Repeat pattern (none, daily, weekly, biweekly, monthly)
-- `recurrence_parent_id` - Links recurring tasks
-- `priority` - Task priority (low, medium, high)
+## How to Run Migrations
 
-### **Step 2: Tags System**
-**File:** `supabase/migrations/003_tags.sql`
+### Method 1: Automated Migration Runner (Canonical)
+Set `DATABASE_URL` in `.env` or pass it directly on the command line:
+```bash
+DATABASE_URL="postgres://postgres:[YOUR-PASSWORD]@db.[YOUR-PROJECT-REF].supabase.co:5432/postgres" npm run migrate
+```
+The runner will sequentially execute all unapplied migrations inside atomic transactions and track execution in `supabase_migrations.schema_migrations`.
 
-This creates the tags feature:
-- `tags` table for storing user tags
-- `task_tags` junction table for many-to-many relationships
-- Proper RLS policies for security
+> [!NOTE]
+> `npm run migrate` is the canonical runner for existing migrations `001` through `005`. The Supabase CLI (`supabase db push`) strictly enforces 14-digit timestamp filenames (`YYYYMMDDHHMMSS_name.sql`) and will skip 3-digit prefixed files. Future migrations created with `npx supabase migration new <name>` will follow the 14-digit timestamp standard.
 
-### How to Run Migrations
-
-1. Go to your Supabase project dashboard
-2. Navigate to **SQL Editor**
-3. Open `supabase/migrations/002_add_task_columns.sql`
-4. Copy the SQL and paste it into the SQL Editor
-5. Click **Run** to execute
-6. Repeat for `003_tags.sql`
+### Method 2: Supabase Dashboard SQL Editor (Manual Alternative)
+If applying manually, copy and execute the contents of files in `supabase/migrations/` in exact numerical order from `001` to `005`.
 
 ## Features
 

@@ -105,31 +105,52 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
       const { data: { user } } = await supabase.auth.getUser();
       if (!user || !isMounted) return;
 
+      const handlePayload = (payload: unknown) => {
+        const result = applyRealtimeEvent(
+          tasksRef.current,
+          payload as import('@/lib/realtimeTasks').RealtimePayload,
+          searchQuery,
+          startDate,
+          endDate
+        );
+
+        setTasks(result.tasks);
+
+        for (const taskId of result.requireTagsForIds) {
+          fetchTaskTags(taskId);
+        }
+      };
+
       channel = supabase
         .channel(`tasks-changes-${user.id}`)
         .on(
           'postgres_changes',
           {
-            event: '*',
+            event: 'INSERT',
             schema: 'public',
             table: 'tasks',
             filter: `user_id=eq.${user.id}`
           },
-          (payload) => {
-            const result = applyRealtimeEvent(
-              tasksRef.current,
-              payload as import('@/lib/realtimeTasks').RealtimePayload,
-              searchQuery,
-              startDate,
-              endDate
-            );
-
-            setTasks(result.tasks);
-
-            for (const taskId of result.requireTagsForIds) {
-              fetchTaskTags(taskId);
-            }
-          }
+          handlePayload
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'tasks',
+            filter: `user_id=eq.${user.id}`
+          },
+          handlePayload
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'DELETE',
+            schema: 'public',
+            table: 'tasks'
+          },
+          handlePayload
         )
         .subscribe()
     };

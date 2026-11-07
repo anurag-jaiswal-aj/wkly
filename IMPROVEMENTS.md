@@ -80,7 +80,7 @@ I've significantly enhanced your Wkly weekly planner with professional features 
 
 ### 5. Database Migrations
 **Files Created:**
-- `/supabase-migration-subtasks.sql` - Complete subtasks table setup with RLS
+- `supabase/migrations/005_subtasks_realtime_and_compatibility.sql` - Complete subtasks table setup with RLS
 
 **Features:**
 - Creates subtasks table with proper relationships
@@ -121,7 +121,7 @@ I've significantly enhanced your Wkly weekly planner with professional features 
 1. `/src/hooks/useKeyboardShortcuts.ts`
 2. `/src/components/KeyboardShortcutsModal.tsx`
 3. `/src/data/templates.ts`
-4. `/supabase-migration-subtasks.sql`
+4. `supabase/migrations/005_subtasks_realtime_and_compatibility.sql`
 5. `/src/components/Celebration.tsx` (bonus: for future use)
 
 ### Existing Files Enhanced:
@@ -169,9 +169,9 @@ I've significantly enhanced your Wkly weekly planner with professional features 
 
 ### To Use Your Enhanced App:
 
-1. **Run the migration**:
-   - Open Supabase SQL Editor
-   - Run `supabase-migration-subtasks.sql`
+1. **Run the migrations**:
+   - Run `npm run migrate` (or apply `supabase/migrations/005_subtasks_realtime_and_compatibility.sql`)
+   - This ensures the subtasks table has `order_index` and proper RLS policies
 
 2. **Try the new features**:
    - Press `?` to see all keyboard shortcuts

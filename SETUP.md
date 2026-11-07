@@ -19,18 +19,12 @@ npm install
 6. Choose a region close to you
 7. Click "Create new project"
 
-#### Run the SQL Schema
-1. In your Supabase dashboard, go to **SQL Editor**
-2. Click **"New query"**
-3. Copy the entire contents of `supabase-schema.sql`
-4. Paste into the editor
-5. Click **"Run"** or press `Cmd/Ctrl + Enter`
-
-You should see:
-- ✓ Tables created (tasks, subtasks)
-- ✓ Indexes created
-- ✓ RLS enabled
-- ✓ Policies created
+#### Run Database Migrations
+1. Apply the database migrations using the automated runner (Canonical):
+   ```bash
+   DATABASE_URL="postgres://postgres:[PASSWORD]@db.[REF].supabase.co:5432/postgres" npm run migrate
+   ```
+2. Alternatively, open your Supabase SQL Editor and execute the migrations in `supabase/migrations/` sequentially (`001` through `005`).
 
 #### Get Your API Keys
 1. Go to **Settings** → **API**
@@ -91,13 +85,12 @@ The app will open at `http://localhost:5173`
 - Restart the dev server after changing `.env`
 
 ### Error: "new row violates row-level security policy"
-- Make sure you ran the entire `supabase-schema.sql` script
+- Make sure you have applied all migrations in `supabase/migrations/` (`001` through `005`) via `npm run migrate` (or Supabase SQL Editor)
 - Check that RLS policies were created successfully
-- Try running the policy creation part of the SQL again
 
 ### Tasks not syncing in real-time
-- Check that Supabase Realtime is enabled for your project
-- Go to **Database** → **Replication** and enable the `tasks` table
+- Realtime publication is configured automatically by migration `004_realtime_publication.sql`
+- If needed, verify in Supabase Dashboard under **Database** → **Publications** that `tasks` is part of `supabase_realtime`
 
 ### Can't sign in/up
 - Verify your Supabase URL and anon key are correct

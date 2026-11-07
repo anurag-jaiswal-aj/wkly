@@ -14,7 +14,7 @@ If not installed, get Node.js from [nodejs.org](https://nodejs.org)
 ## Step 1: Install Dependencies (1 minute)
 
 ```bash
-cd /Users/anurag/Developer/wkly
+cd wkly
 npm install
 ```
 
@@ -36,17 +36,12 @@ added 250+ packages in 30s
 
 Wait ~2 minutes for project to be ready.
 
-### Run Database Schema
-1. In Supabase dashboard, click "SQL Editor"
-2. Open `supabase-schema.sql` from your project
-3. Copy ALL contents
-4. Paste into SQL Editor
-5. Click "RUN" (or Cmd/Ctrl + Enter)
-
-You should see:
-```
-Success. No rows returned
-```
+### Run Database Migrations
+1. In the project terminal, run the migrations script (Canonical):
+   ```bash
+   DATABASE_URL="postgres://postgres:[PASSWORD]@db.[REF].supabase.co:5432/postgres" npm run migrate
+   ```
+2. Alternatively, copy and execute the migration files in `supabase/migrations/` (from `001` through `005`) in order in the Supabase SQL Editor.
 
 ### Get API Keys
 1. Click "Settings" (gear icon)

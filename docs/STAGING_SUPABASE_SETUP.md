@@ -1,5 +1,9 @@
 # Wkly Staging Supabase Setup
 
+> [!IMPORTANT]
+> **STAGING STATUS: ON HOLD**
+> Staging environment provisioning is strictly **ON HOLD** pending completion and formal sign-off of Phase 0.1 database consolidation and Phase 0.2 test infrastructure restoration. Do NOT provision cloud projects or execute remote migrations until explicitly instructed.
+
 Follow these exact steps to provision a real Supabase staging environment for testing Wkly, without hardcoding or committing any secrets to the repository.
 
 ## A. Create a New Supabase Project
@@ -31,20 +35,12 @@ Follow these exact steps to provision a real Supabase staging environment for te
 
 The repository's migrations (`supabase/migrations/`) are fully reproducible.
 
-1. Login to the Supabase CLI:
-   ```bash
-   npx supabase login
-   ```
-2. Link your new staging project (replace `<REF>` with the string from your Project URL: `https://<REF>.supabase.co`):
-   ```bash
-   npx supabase link --project-ref <REF>
-   ```
-3. Push the migrations to create tables, RLS policies, and Realtime publications:
-   ```bash
-   npx supabase db push
-   ```
+Apply migrations using the automated migration runner:
+```bash
+DATABASE_URL="postgres://postgres:[YOUR-PASSWORD]@db.<REF>.supabase.co:5432/postgres" npm run migrate
+```
 
-*(Note: Realtime replication for `tasks`, `subtasks`, `tags`, and `task_tags` is automatically handled by the `004_realtime_publication.sql` migration).*
+*(Note: `npm run migrate` is the canonical runner for migrations `001` through `005`. Supabase CLI skips 3-digit migration prefixes and will manage future timestamped migrations. Realtime replication and `REPLICA IDENTITY DEFAULT` for `tasks` are configured in migrations `004_realtime_publication.sql` and `005_subtasks_realtime_and_compatibility.sql`).*
 
 ## E. Deploy the Edge Function
 
@@ -85,8 +81,12 @@ This automatically boots Vite on port `5174` and targets your Staging Supabase p
 
 ## H. Resetting Staging Test Data
 
-To completely wipe all E2E test data from your Staging project, you can simply run:
+> [!CAUTION]
+> **Destructive Command Warning:**
+> `npx supabase db reset` drops the entire `public` schema and wipes all data. Never execute `db reset` in a session linked to a production database or shared environment.
+
+To reset test data on a dedicated local development or isolated staging database:
 ```bash
 npx supabase db reset
 ```
-This safely drops the public schema and reruns your `db push` migrations from scratch, giving you a totally clean slate.
+This drops the public schema and reruns migrations from scratch.

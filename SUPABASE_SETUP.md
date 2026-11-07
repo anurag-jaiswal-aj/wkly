@@ -50,7 +50,7 @@ ERR_NAME_NOT_RESOLVED: https://qfntrwggpeptnsxvaoie.supabase.co
 
 ### Step 3: Update .env File
 
-1. Open `/Users/anurag/Developer/wkly/.env`
+1. Open `.env` (or copy from `.env.example`)
 2. Replace the empty values:
 
 ```bash
@@ -60,101 +60,25 @@ VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ### Step 4: Set Up Database Schema
 
-Run this SQL in the Supabase SQL Editor:
+Run all migrations in `supabase/migrations/` sequentially.
 
-```sql
--- Enable Row Level Security
-create table if not exists public.tasks (
-  id uuid primary key default uuid_generate_v4(),
-  user_id uuid references auth.users(id) on delete cascade not null,
-  title text not null,
-  description text,
-  date date not null,
-  completed boolean default false,
-  order_index integer not null default 0,
-  reminder_time time,
-  recurrence text,
-  priority text,
-  created_at timestamp with time zone default now(),
-  updated_at timestamp with time zone default now()
-);
-
-create table if not exists public.subtasks (
-  id uuid primary key default uuid_generate_v4(),
-  task_id uuid references public.tasks(id) on delete cascade not null,
-  title text not null,
-  completed boolean default false,
-  order_index integer not null default 0,
-  created_at timestamp with time zone default now()
-);
-
--- Enable RLS
-alter table public.tasks enable row level security;
-alter table public.subtasks enable row level security;
-
--- Policies for tasks
-create policy "Users can view their own tasks"
-  on public.tasks for select
-  using (auth.uid() = user_id);
-
-create policy "Users can insert their own tasks"
-  on public.tasks for insert
-  with check (auth.uid() = user_id);
-
-create policy "Users can update their own tasks"
-  on public.tasks for update
-  using (auth.uid() = user_id);
-
-create policy "Users can delete their own tasks"
-  on public.tasks for delete
-  using (auth.uid() = user_id);
-
--- Policies for subtasks
-create policy "Users can view subtasks of their tasks"
-  on public.subtasks for select
-  using (
-    exists (
-      select 1 from public.tasks
-      where tasks.id = subtasks.task_id
-      and tasks.user_id = auth.uid()
-    )
-  );
-
-create policy "Users can insert subtasks for their tasks"
-  on public.subtasks for insert
-  with check (
-    exists (
-      select 1 from public.tasks
-      where tasks.id = task_id
-      and tasks.user_id = auth.uid()
-    )
-  );
-
-create policy "Users can update subtasks of their tasks"
-  on public.subtasks for update
-  using (
-    exists (
-      select 1 from public.tasks
-      where tasks.id = subtasks.task_id
-      and tasks.user_id = auth.uid()
-    )
-  );
-
-create policy "Users can delete subtasks of their tasks"
-  on public.subtasks for delete
-  using (
-    exists (
-      select 1 from public.tasks
-      where tasks.id = subtasks.task_id
-      and tasks.user_id = auth.uid()
-    )
-  );
-
--- Indexes for better performance
-create index if not exists tasks_user_id_date_idx on public.tasks(user_id, date);
-create index if not exists tasks_user_id_completed_idx on public.tasks(user_id, completed);
-create index if not exists subtasks_task_id_idx on public.subtasks(task_id);
+#### Recommended Method: Automated Migration Runner (Canonical)
+Set `DATABASE_URL` in `.env` or pass it directly:
+```bash
+DATABASE_URL="postgres://postgres:[YOUR-PASSWORD]@db.[YOUR-PROJECT-REF].supabase.co:5432/postgres" npm run migrate
 ```
+*(You can find your connection string in Supabase Dashboard → Project Settings → Database → Connection string URI).*
+
+> [!NOTE]
+> `npm run migrate` is the canonical runner for existing migrations `001` through `005`. Supabase CLI (`supabase db push`) requires 14-digit timestamps (`YYYYMMDDHHMMSS`) and skips 3-digit prefixes; it will manage future timestamped migrations.
+
+#### Manual Alternative: Supabase Dashboard SQL Editor
+If running manually in the dashboard SQL Editor, execute the migration files in `supabase/migrations/` in exact numerical order:
+1. `supabase/migrations/001_initial_schema.sql` — Base tables (`tasks`, `subtasks`), initial RLS, and indexes
+2. `supabase/migrations/002_add_task_columns.sql` — Task properties (`priority`, `recurrence`, `reminders`)
+3. `supabase/migrations/003_tags.sql` — Tagging system (`tags`, `task_tags`) and ownership RLS
+4. `supabase/migrations/004_realtime_publication.sql` — Realtime publication setup
+5. `supabase/migrations/005_subtasks_realtime_and_compatibility.sql` — Subtask `order_index`, Realtime `REPLICA IDENTITY DEFAULT`, and compatibility defaults
 
 ### Step 5: Restart Dev Server
 
@@ -180,7 +104,7 @@ Your app should now:
 4. Clear browser cache and localStorage
 
 **Database errors?**
-1. Run the SQL schema in Supabase SQL Editor
+1. Apply all migrations in `supabase/migrations/` (001 through 005) in order via `npm run migrate` (or Supabase SQL Editor)
 2. Check that RLS policies are created
 3. Verify user can authenticate
 

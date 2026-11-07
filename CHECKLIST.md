@@ -204,7 +204,7 @@
 
 #### Configuration Files
 - [x] .env.example (environment template)
-- [x] supabase-schema.sql (database setup)
+- [x] supabase/migrations/ (database migrations 001-005)
 - [x] vercel.json (Vercel config)
 - [x] netlify.toml (Netlify config)
 - [x] LICENSE (MIT)

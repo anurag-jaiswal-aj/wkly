@@ -39,12 +39,13 @@ export type Database = {
         }
         Insert: {
           id?: string
-          user_id: string
+          user_id?: string
           title: string
           description?: string | null
           date: string
           completed?: boolean
           order_index?: number
+          created_at?: string
           reminder_time?: string | null
           reminder_enabled?: boolean
           recurrence?: string | null
@@ -59,6 +60,7 @@ export type Database = {
           date?: string
           completed?: boolean
           order_index?: number
+          created_at?: string
           reminder_time?: string | null
           reminder_enabled?: boolean
           recurrence?: string | null
@@ -72,18 +74,61 @@ export type Database = {
           task_id: string
           title: string
           completed: boolean
+          order_index: number
+          created_at: string
         }
         Insert: {
           id?: string
           task_id: string
           title: string
           completed?: boolean
+          order_index?: number
+          created_at?: string
         }
         Update: {
           id?: string
           task_id?: string
           title?: string
           completed?: boolean
+          order_index?: number
+          created_at?: string
+        }
+      }
+      tags: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          color: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id?: string
+          name: string
+          color?: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          color?: string
+          created_at?: string
+        }
+      }
+      task_tags: {
+        Row: {
+          task_id: string
+          tag_id: string
+        }
+        Insert: {
+          task_id: string
+          tag_id: string
+        }
+        Update: {
+          task_id?: string
+          tag_id?: string
         }
       }
     }
