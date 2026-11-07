@@ -12,7 +12,26 @@ export default function Login() {
   const toast = useToast()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = location.state?.from?.pathname || '/planner'
+
+  const getRedirectDestination = (): string => {
+    const fromState = location.state?.from
+    if (!fromState) return '/planner'
+    const path =
+      typeof fromState === 'string'
+        ? fromState
+        : (fromState.pathname || '') + (fromState.search || '') + (fromState.hash || '')
+    if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/\\')) {
+      return '/planner'
+    }
+    const pathname = typeof fromState === 'string' ? path.split(/[?#]/)[0] : fromState.pathname
+    const authRoutes = ['/login', '/register', '/forgot-password']
+    if (authRoutes.includes(pathname)) {
+      return '/planner'
+    }
+    return path
+  }
+
+  const from = getRedirectDestination()
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()

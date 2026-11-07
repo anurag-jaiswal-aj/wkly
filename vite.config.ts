@@ -15,7 +15,8 @@ export default defineConfig({
     minify: 'terser',
     terserOptions: {
       compress: {
-        drop_console: true, // Remove console.logs in production
+        drop_console: false, // Keep console.error and console.warn for production diagnostics
+        pure_funcs: ['console.log', 'console.info', 'console.debug'], // Strip non-essential logging
         drop_debugger: true,
       },
     },
@@ -46,6 +47,7 @@ export default defineConfig({
       '@supabase/supabase-js',
       '@dnd-kit/core',
       '@dnd-kit/sortable',
+      '@dnd-kit/utilities',
     ],
   },
 })

@@ -32,8 +32,21 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  html {
-    scroll-behavior: smooth;
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 
   /* Custom scrollbar styles */
@@ -65,13 +78,7 @@
 
   /* Skip link for keyboard navigation */
   .skip-link {
-    @apply fixed top-0 left-0 z-[100] px-4 py-2 bg-black dark:bg-white text-white dark:text-black;
-    transform: translateY(-100%);
-    transition: transform 0.2s;
-  }
-
-  .skip-link:focus {
-    transform: translateY(0);
+    @apply sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-black focus:dark:bg-white focus:text-white focus:dark:text-black focus:rounded-lg focus:shadow-lg focus:ring-2 focus:ring-black dark:focus:ring-white focus:text-sm focus:font-medium;
   }
 }
 

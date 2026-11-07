@@ -1,14 +1,19 @@
 /* eslint-disable react-refresh/only-export-components */
-import React, { createContext, useState, useEffect } from 'react'
+import React, { createContext, useState, useEffect, useCallback, useRef } from 'react'
 import { User } from '@supabase/supabase-js'
 
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+
+// Maximum time (ms) to wait for initial session resolution before unblocking the UI
+const AUTH_INIT_TIMEOUT_MS = 3000
 
 interface AuthContextType {
   user: User | null
   loading: boolean
   error: string | null
   isPasswordRecovery: boolean
+  isConfigured: boolean
+  retryAuthCheck: () => Promise<void>
   signUp: (email: string, password: string) => Promise<{ data: unknown; error: { message: string } | null }>
   signIn: (email: string, password: string) => Promise<{ data: unknown; error: { message: string } | null }>
   signOut: () => Promise<{ error: { message: string } | null }>
@@ -18,49 +23,146 @@ interface AuthContextType {
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
+/**
+ * Race helper that rejects if the target promise exceeds ms milliseconds.
+ */
+export function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMsg: string): Promise<T> {
+  let timerId: ReturnType<typeof setTimeout>
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = setTimeout(() => reject(new Error(timeoutMsg)), ms)
+  })
+  return Promise.race([
+    promise.then((res) => {
+      clearTimeout(timerId)
+      return res
+    }),
+    timeoutPromise,
+  ])
+}
+
+/**
+ * Checks whether an auth error represents an expired/invalid token rather than a network/service outage
+ */
+export function isExpiredTokenError(message?: string): boolean {
+  if (!message) return false
+  const lower = message.toLowerCase()
+  return (
+    lower.includes('refresh token') ||
+    lower.includes('jwt') ||
+    lower.includes('expired')
+  )
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
+  const isMountedRef = useRef(true)
+  const authSeqRef = useRef(0)
+
+  const verifySession = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      if (isMountedRef.current) {
+        setUser(null)
+        setError(null)
+        setLoading(false)
+      }
+      return
+    }
+
+    const currentSeq = ++authSeqRef.current
+
+    try {
+      const { data, error: sessionError } = await withTimeout(
+        supabase.auth.getSession(),
+        AUTH_INIT_TIMEOUT_MS,
+        'Authentication service timed out'
+      )
+
+      if (!isMountedRef.current || currentSeq !== authSeqRef.current) return
+
+      if (sessionError) {
+        // Differentiate expired/invalid tokens from genuine network/service outages
+        const isExpired = isExpiredTokenError(sessionError.message)
+        if (isExpired) {
+          setUser(null)
+          setError(null)
+        } else {
+          setError(sessionError.message)
+          setUser(null)
+        }
+      } else {
+        setUser(data?.session?.user ?? null)
+        setError(null)
+      }
+    } catch (err: unknown) {
+      if (!isMountedRef.current || currentSeq !== authSeqRef.current) return
+      const message = err instanceof Error ? err.message : 'Unable to connect to authentication service'
+      setError(message)
+      setUser(null)
+    } finally {
+      if (isMountedRef.current && currentSeq === authSeqRef.current) {
+        setLoading(false)
+      }
+    }
+  }, [])
 
   useEffect(() => {
+    isMountedRef.current = true
+
     if (!isSupabaseConfigured) {
       setLoading(false)
       return
     }
 
-    supabase.auth.getSession()
-      .then(({ data: { session }, error }) => {
-        setUser(session?.user ?? null)
-        if (error) {
-          setError(error.message)
-        }
-        setLoading(false)
-      })
-      .catch((err) => {
-        setError(err?.message || 'Unable to connect to authentication service')
-        setLoading(false)
-      })
+    // Run initial session check with bounded timeout
+    verifySession()
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null)
+    // Subscribe to auth state changes (remains listening if network recovers later)
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMountedRef.current) return
+
+      // Invalidate any in-flight verifySession calls
+      authSeqRef.current++
+
+      if (session?.user) {
+        setUser(session.user)
+        setError(null)
+      } else if (event === 'SIGNED_OUT') {
+        setUser(null)
+        setError(null)
+        setIsPasswordRecovery(false)
+      } else if (!session?.user) {
+        setUser(null)
+      }
+
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true)
-      } else if (event === 'SIGNED_OUT') {
-        setIsPasswordRecovery(false)
       }
+
       setLoading(false)
     })
 
-    return () => subscription.unsubscribe()
-  }, [])
+    return () => {
+      isMountedRef.current = false
+      subscription.unsubscribe()
+    }
+  }, [verifySession])
+
+  const retryAuthCheck = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    await verifySession()
+  }, [verifySession])
 
   const signUp = async (email: string, password: string) => {
     if (!isSupabaseConfigured) {
-      return { 
-        data: null, 
-        error: { message: 'Supabase is not configured. Please see SUPABASE_SETUP.md for setup instructions.' } 
+      return {
+        data: null,
+        error: { message: 'Supabase is not configured. Please see SUPABASE_SETUP.md for setup instructions.' },
       }
     }
     try {
@@ -77,9 +179,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = async (email: string, password: string) => {
     if (!isSupabaseConfigured) {
-      return { 
-        data: null, 
-        error: { message: 'Supabase is not configured. Please see SUPABASE_SETUP.md for setup instructions.' } 
+      return {
+        data: null,
+        error: { message: 'Supabase is not configured. Please see SUPABASE_SETUP.md for setup instructions.' },
       }
     }
     try {
@@ -95,12 +197,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const signOut = async () => {
+    authSeqRef.current++
     try {
       const { error } = await supabase.auth.signOut()
       return { error }
     } catch (err) {
       console.error('signOut failed:', err)
       return { error: { message: 'Unable to sign out' } }
+    } finally {
+      setUser(null)
+      setError(null)
     }
   }
 
@@ -133,9 +239,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, isPasswordRecovery, signUp, signIn, signOut, resetPasswordForEmail, updatePassword }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        error,
+        isPasswordRecovery,
+        isConfigured: isSupabaseConfigured,
+        retryAuthCheck,
+        signUp,
+        signIn,
+        signOut,
+        resetPasswordForEmail,
+        updatePassword,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )
 }
-

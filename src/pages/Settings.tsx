@@ -1,10 +1,11 @@
-import { useState, FormEvent } from 'react'
+import { useState, FormEvent, lazy, Suspense } from 'react'
 import { motion } from 'framer-motion'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/contexts/ToastContext'
 import { supabase } from '@/lib/supabase'
-import ConfirmDialog from '@/components/ConfirmDialog'
 import { useNavigate } from 'react-router-dom'
+
+const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
 
 export default function Settings() {
   const { user, updatePassword, signOut } = useAuth()
@@ -227,18 +228,20 @@ export default function Settings() {
         </motion.div>
       </div>
       
-      <ConfirmDialog
-        isOpen={showDeleteConfirm}
-        onClose={() => {
-          if (!deleteLoading) setShowDeleteConfirm(false)
-        }}
-        onConfirm={handleDeleteAccount}
-        title="Delete Account"
-        message="Are you sure you want to permanently delete your account? All your tasks, subtasks, and tags will be deleted immediately. This action cannot be undone."
-        confirmText="Delete my account"
-        cancelText="Cancel"
-        isLoading={deleteLoading}
-      />
+      <Suspense fallback={null}>
+        <ConfirmDialog
+          isOpen={showDeleteConfirm}
+          onClose={() => {
+            if (!deleteLoading) setShowDeleteConfirm(false)
+          }}
+          onConfirm={handleDeleteAccount}
+          title="Delete Account"
+          message="Are you sure you want to permanently delete your account? All your tasks, subtasks, and tags will be deleted immediately. This action cannot be undone."
+          confirmText="Delete my account"
+          cancelText="Cancel"
+          isLoading={deleteLoading}
+        />
+      </Suspense>
     </div>
   )
 }
