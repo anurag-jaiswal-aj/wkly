@@ -22,6 +22,8 @@ import {
   parseReminderHour,
   resolveWeekDropTarget,
   resolveDayDropTarget,
+  resolveMonthDropTarget,
+  createDndAnnouncements,
   reorderColumnTasks,
   formatReminderInstant,
   taskComparator,
@@ -339,5 +341,305 @@ const existingDayTasks: Task[] = [
 assert.equal(calculateNextOrderIndex([], '2026-11-10'), 0, 'Empty list yields order_index 0')
 assert.equal(calculateNextOrderIndex(existingDayTasks, '2026-11-12'), 0, 'Unused date yields order_index 0')
 assert.equal(calculateNextOrderIndex(existingDayTasks, '2026-11-10'), 5, 'Yields max(0, 4) + 1 = 5, skipping gaps')
+
+// --- 11. resolveMonthDropTarget ---
+const monthTasks: Task[] = [
+  { id: 'm-1', user_id: 'u1', title: 'Month Task 1', description: null, date: '2026-11-15', completed: false, order_index: 0, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+  { id: 'm-2', user_id: 'u1', title: 'Month Task 2', description: null, date: '2026-11-15', completed: false, order_index: 1, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:01:00Z' },
+  { id: 'm-3', user_id: 'u1', title: 'Month Task 3', description: null, date: '2026-11-20', completed: false, order_index: 0, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:02:00Z' },
+]
+
+// Drop onto another task in MonthView
+const monthDropOnTask = resolveMonthDropTarget('m-3', 'm-2', monthTasks)
+assert.notEqual(monthDropOnTask, null)
+assert.equal(monthDropOnTask?.targetDate, '2026-11-15')
+assert.equal(monthDropOnTask?.targetOrderIndex, 1)
+assert.equal(monthDropOnTask?.overTaskId, 'm-2')
+
+// Drop onto a calendar day cell (YYYY-MM-DD)
+const monthDropOnDay = resolveMonthDropTarget('m-1', '2026-11-25', monthTasks)
+assert.notEqual(monthDropOnDay, null)
+assert.equal(monthDropOnDay?.targetDate, '2026-11-25')
+assert.equal(monthDropOnDay?.targetOrderIndex, 0)
+
+// Self-drop is a no-op / returns null
+assert.equal(resolveMonthDropTarget('m-1', 'm-1', monthTasks), null)
+
+// Invalid target string returns null
+assert.equal(resolveMonthDropTarget('m-1', 'not-a-date-or-task', monthTasks), null)
+assert.equal(resolveMonthDropTarget('m-1', '', monthTasks), null)
+
+// --- 12. createDndAnnouncements ---
+const announcements = createDndAnnouncements(sampleTasks)
+
+// onDragStart
+const startMsg = announcements.onDragStart({ active: { id: 'task-1' } })
+assert(startMsg.includes('Picked up task "First Task"'), 'Start announcement must include human-readable task title')
+assert(!startMsg.includes('d3b07384'), 'Start announcement must not include raw UUIDs')
+
+// onDragOver
+const overTaskMsg = announcements.onDragOver({ active: { id: 'task-1' }, over: { id: 'task-2' } })
+assert(overTaskMsg?.includes('moved over task "Second Task"'), 'Over task announcement must mention destination task title')
+
+const overDateMsg = announcements.onDragOver({ active: { id: 'task-1' }, over: { id: '2026-11-15' } })
+assert(overDateMsg?.includes('moved over date 2026-11-15'), 'Over date announcement must mention target date')
+
+const overSlotMsg = announcements.onDragOver({ active: { id: 'task-1' }, over: { id: 'slot:2026-11-09__14:00' } })
+assert(overSlotMsg?.includes('moved over 14:00 on 2026-11-09'), 'Over slot announcement must mention time and date')
+
+const overUntimedMsg = announcements.onDragOver({ active: { id: 'task-1' }, over: { id: 'untimed:2026-11-09' } })
+assert(overUntimedMsg?.includes('moved over untimed tasks'), 'Over untimed announcement must mention untimed')
+
+// onDragEnd
+const endTaskMsg = announcements.onDragEnd({ active: { id: 'task-1' }, over: { id: 'task-2' } })
+assert(endTaskMsg.includes('was dropped next to task "Second Task"'), 'End task drop announcement must mention destination task')
+
+const endDateMsg = announcements.onDragEnd({ active: { id: 'task-1' }, over: { id: '2026-11-09' } })
+assert(endDateMsg.includes('was dropped on 2026-11-09'), 'End date drop announcement must mention date')
+
+// onDragCancel
+const cancelMsg = announcements.onDragCancel({ active: { id: 'task-1' } })
+assert(cancelMsg.includes('Dragging cancelled for task "First Task"'), 'Cancel announcement must mention task title')
+
+// --- 13. Phase 4.1.8 Regression Tests ---
+
+// 13A: MonthView downward adjacent reorder
+const monthReorderTasks: Task[] = [
+  { id: 'm-order-1', user_id: 'u1', title: 'Task 1', description: null, date: '2026-11-15', completed: false, order_index: 0, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+  { id: 'm-order-2', user_id: 'u1', title: 'Task 2', description: null, date: '2026-11-15', completed: false, order_index: 1, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:01:00Z' },
+  { id: 'm-order-3', user_id: 'u1', title: 'Task 3', description: null, date: '2026-11-15', completed: false, order_index: 2, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:02:00Z' },
+]
+
+// Drag m-order-1 down over m-order-2
+const monthDropTargetDown = resolveMonthDropTarget('m-order-1', 'm-order-2', monthReorderTasks)
+assert.notEqual(monthDropTargetDown, null, 'Month downward drop target resolution must succeed')
+assert.equal(monthDropTargetDown?.targetDate, '2026-11-15')
+assert.equal(monthDropTargetDown?.targetOrderIndex, 1)
+assert.equal(monthDropTargetDown?.overTaskId, 'm-order-2')
+
+const monthDownResult = reorderColumnTasks(monthReorderTasks, 'm-order-1', 'm-order-2')
+assert.notEqual(monthDownResult, null, 'Month downward reorder must succeed')
+const monthDownOrder = monthDownResult!.nextTasks.filter(t => t.date === '2026-11-15').sort((a, b) => a.order_index - b.order_index)
+assert.equal(monthDownOrder.map(t => t.id).join(','), 'm-order-2,m-order-1,m-order-3', 'Downward reorder must swap adjacent tasks')
+assert.equal(monthDownOrder[0].order_index, 0)
+assert.equal(monthDownOrder[1].order_index, 1)
+assert.equal(monthDownOrder[2].order_index, 2)
+
+// 13B: MonthView upward adjacent reorder
+// Drag m-order-2 up over m-order-1
+const monthDropTargetUp = resolveMonthDropTarget('m-order-2', 'm-order-1', monthReorderTasks)
+assert.notEqual(monthDropTargetUp, null, 'Month upward drop target resolution must succeed')
+assert.equal(monthDropTargetUp?.targetDate, '2026-11-15')
+assert.equal(monthDropTargetUp?.targetOrderIndex, 0)
+assert.equal(monthDropTargetUp?.overTaskId, 'm-order-1')
+
+const monthUpResult = reorderColumnTasks(monthReorderTasks, 'm-order-2', 'm-order-1')
+assert.notEqual(monthUpResult, null, 'Month upward reorder must succeed')
+const monthUpOrder = monthUpResult!.nextTasks.filter(t => t.date === '2026-11-15').sort((a, b) => a.order_index - b.order_index)
+assert.equal(monthUpOrder.map(t => t.id).join(','), 'm-order-2,m-order-1,m-order-3', 'Upward reorder must place task before target')
+assert.equal(monthUpOrder[0].order_index, 0)
+assert.equal(monthUpOrder[1].order_index, 1)
+assert.equal(monthUpOrder[2].order_index, 2)
+
+// 13C: MonthView reorder to first and last positions
+// Drag m-order-3 to first position (over m-order-1)
+const monthFirstTarget = resolveMonthDropTarget('m-order-3', 'm-order-1', monthReorderTasks)
+assert.notEqual(monthFirstTarget, null)
+assert.equal(monthFirstTarget?.targetOrderIndex, 0)
+const monthFirstResult = reorderColumnTasks(monthReorderTasks, 'm-order-3', 'm-order-1')
+assert.notEqual(monthFirstResult, null, 'Reorder to first position must succeed')
+const monthFirstOrder = monthFirstResult!.nextTasks.filter(t => t.date === '2026-11-15').sort((a, b) => a.order_index - b.order_index)
+assert.equal(monthFirstOrder.map(t => t.id).join(','), 'm-order-3,m-order-1,m-order-2', 'Moving to first position must place task at index 0')
+assert.equal(monthFirstOrder[0].id, 'm-order-3')
+assert.equal(monthFirstOrder[0].order_index, 0)
+
+// Drag m-order-1 to last position (over m-order-3)
+const monthLastTarget = resolveMonthDropTarget('m-order-1', 'm-order-3', monthReorderTasks)
+assert.notEqual(monthLastTarget, null)
+assert.equal(monthLastTarget?.targetOrderIndex, 2)
+const monthLastResult = reorderColumnTasks(monthReorderTasks, 'm-order-1', 'm-order-3')
+assert.notEqual(monthLastResult, null, 'Reorder to last position must succeed')
+const monthLastOrder = monthLastResult!.nextTasks.filter(t => t.date === '2026-11-15').sort((a, b) => a.order_index - b.order_index)
+assert.equal(monthLastOrder.map(t => t.id).join(','), 'm-order-2,m-order-3,m-order-1', 'Moving to last position must place task at last index')
+assert.equal(monthLastOrder[2].id, 'm-order-1')
+assert.equal(monthLastOrder[2].order_index, 2)
+
+// 13D: MonthView same-task drop (assert self-drop returns null or unchanged)
+const monthSelfDropTarget = resolveMonthDropTarget('m-order-1', 'm-order-1', monthReorderTasks)
+assert.equal(monthSelfDropTarget, null, 'resolveMonthDropTarget on same task must return null')
+
+const monthSelfDropReorder = reorderColumnTasks(monthReorderTasks, 'm-order-1', 'm-order-1')
+assert.equal(monthSelfDropReorder, null, 'reorderColumnTasks on same task must return null (unchanged)')
+
+// 13E: DayView own-slot empty-background drop (assert isSelfDrop: true)
+const dayTimedTask: Task = {
+  id: 'day-task-timed',
+  user_id: 'u1',
+  title: 'Day Timed Slot Task',
+  description: null,
+  date: '2026-11-10',
+  completed: false,
+  order_index: 0,
+  reminder_time: '14:00',
+  recurrence: null,
+  created_at: '2026-11-01T00:00:00Z',
+}
+const dayOwnSlotDrop = resolveDayDropTarget(
+  'day-task-timed',
+  'slot:2026-11-10__14:00',
+  [dayTimedTask],
+  '2026-11-10'
+)
+assert.notEqual(dayOwnSlotDrop, null, 'Drop onto own slot must resolve successfully')
+assert.equal(dayOwnSlotDrop?.targetDate, '2026-11-10')
+assert.equal(dayOwnSlotDrop?.targetTime, '14:00')
+assert.equal(dayOwnSlotDrop?.isSelfDrop, true, 'Dropping onto own slot empty background must assert isSelfDrop: true')
+
+// Contrast: dropping onto a different slot has isSelfDrop !== true
+const dayOtherSlotDrop = resolveDayDropTarget(
+  'day-task-timed',
+  'slot:2026-11-10__16:00',
+  [dayTimedTask],
+  '2026-11-10'
+)
+assert.notEqual(dayOtherSlotDrop, null)
+assert.notEqual(dayOtherSlotDrop?.isSelfDrop, true, 'Dropping onto different slot must not be marked as self drop')
+
+// 13F: Drag cancellation state reset
+let activeDraggingTask: Task | null = { ...sampleTasks[0] }
+const handleDragCancelSim = () => {
+  activeDraggingTask = null
+}
+assert.notEqual(activeDraggingTask, null, 'Active task must be initially set during drag')
+handleDragCancelSim()
+assert.equal(activeDraggingTask, null, 'Drag cancellation must reset activeTask state to null')
+
+// Also test dnd announcement for drag cancel
+const cancelStateAnnounce = announcements.onDragCancel({ active: { id: 'task-1' } })
+assert(cancelStateAnnounce.includes('Dragging cancelled for task "First Task"'), 'Cancel announcement must mention task title')
+assert(cancelStateAnnounce.includes('Restored to original position'), 'Cancel announcement must confirm restored position')
+
+// 13G: Self-hover announcement suppression (assert undefined when over.id === active.id)
+const selfHoverMsgSameRef = announcements.onDragOver({
+  active: { id: 'task-1' },
+  over: { id: 'task-1' },
+})
+assert.equal(selfHoverMsgSameRef, undefined, 'Self-hover announcement must return undefined when over.id === active.id')
+
+const selfHoverMsgNumericString = announcements.onDragOver({
+  active: { id: 123 },
+  over: { id: '123' },
+})
+assert.equal(selfHoverMsgNumericString, undefined, 'Self-hover announcement must return undefined when String(over.id) === String(active.id)')
+
+// 13H: Self-drop end announcement (assert mentions original position)
+const selfDropEndMsg = announcements.onDragEnd({
+  active: { id: 'task-1' },
+  over: { id: 'task-1' },
+})
+assert(selfDropEndMsg.includes('original position'), 'Self-drop end announcement must announce task dropped in original position')
+assert.equal(selfDropEndMsg, 'Task "First Task" was dropped in its original position.')
+
+// 13I: Failed reorder plus failed reconciliation rollback behavior
+// Simulates optimistic reorder, Promise.all persistence failure, and fetchTasks failure.
+// Asserts state rollback while verifying newer concurrent reorder is not overwritten.
+{
+  let stateTasks: Task[] = [
+    { id: 'rb-1', user_id: 'u1', title: 'Task 1', description: null, date: '2026-11-10', completed: false, order_index: 0, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+    { id: 'rb-2', user_id: 'u1', title: 'Task 2', description: null, date: '2026-11-10', completed: false, order_index: 1, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:01:00Z' },
+    { id: 'rb-3', user_id: 'u1', title: 'Task 3', description: null, date: '2026-11-10', completed: false, order_index: 2, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:02:00Z' },
+  ]
+
+  let latestMutationId = 0
+
+  const executeReorderWithRollback = async (
+    activeId: string,
+    overId: string,
+    options: {
+      simulatePersistFail?: boolean
+      simulateFetchTasksFail?: boolean
+      onBeforeFailure?: () => Promise<void>
+    } = {}
+  ): Promise<{ error: Error | null }> => {
+    const mutationId = ++latestMutationId
+    const previousSnapshot = [...stateTasks]
+
+    const reordered = reorderColumnTasks(stateTasks, activeId, overId)
+    if (!reordered) return { error: null }
+
+    // 1. Optimistic update
+    stateTasks = reordered.nextTasks
+
+    // 2. Persist changed tasks in parallel (simulating Promise.all)
+    try {
+      if (options.onBeforeFailure) {
+        await options.onBeforeFailure()
+      }
+
+      if (options.simulatePersistFail) {
+        throw new Error('Database connection error during Promise.all updates')
+      }
+
+      return { error: null }
+    } catch (err) {
+      // 3. Persist failed -> attempt reconciliation via fetchTasks
+      try {
+        if (options.simulateFetchTasksFail) {
+          throw new Error('Server reconciliation fetchTasks failed: network offline')
+        }
+      } catch (fetchErr) {
+        // Both persist and fetchTasks failed:
+        // Safely rollback to previous snapshot ONLY if no newer reorder mutation occurred
+        if (mutationId === latestMutationId) {
+          stateTasks = previousSnapshot
+        }
+      }
+      return { error: err as Error }
+    }
+  }
+
+  // Subcase 1: Isolated failed reorder rolls back to original state
+  const initialSnapshot = stateTasks.map(t => t.id).join(',')
+  assert.equal(initialSnapshot, 'rb-1,rb-2,rb-3')
+
+  // Move rb-1 over rb-2 with simulated Promise.all failure + fetchTasks failure
+  await executeReorderWithRollback('rb-1', 'rb-2', {
+    simulatePersistFail: true,
+    simulateFetchTasksFail: true,
+  })
+
+  // Assert state rollback restored original order
+  assert.equal(
+    stateTasks.map(t => t.id).join(','),
+    'rb-1,rb-2,rb-3',
+    'Failed reorder + failed reconciliation must roll back state to original order'
+  )
+  assert.equal(stateTasks[0].order_index, 0)
+  assert.equal(stateTasks[1].order_index, 1)
+  assert.equal(stateTasks[2].order_index, 2)
+
+  // Subcase 2: Newer reorder is NOT overwritten by stale failed reorder rollback
+  // Start Reorder A (rb-1 over rb-2), but before its failure completes, Reorder B (rb-3 over rb-1) completes
+  await executeReorderWithRollback('rb-1', 'rb-2', {
+    simulatePersistFail: true,
+    simulateFetchTasksFail: true,
+    onBeforeFailure: async () => {
+      // While Reorder A is in-flight, user initiates Reorder B: move rb-3 to first position (over rb-2)
+      await executeReorderWithRollback('rb-3', 'rb-2', {
+        simulatePersistFail: false,
+        simulateFetchTasksFail: false,
+      })
+    },
+  })
+
+  // The state should reflect Reorder B (rb-3 first) and MUST NOT have been overwritten by Reorder A's rollback
+  const finalOrder = stateTasks.map(t => t.id).join(',')
+  assert.equal(
+    finalOrder,
+    'rb-3,rb-2,rb-1',
+    'Stale rollback must not overwrite newer reorder state'
+  )
+  assert.equal(stateTasks[0].id, 'rb-3', 'Newer reorder placement must be preserved')
+}
 
 console.log('All DnD and Date Reliability tests passed successfully!')

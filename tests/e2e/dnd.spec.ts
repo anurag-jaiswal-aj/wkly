@@ -22,8 +22,7 @@ test.describe('Drag and drop', () => {
     await expect(page.locator('text=dnd-task-a')).toBeVisible()
     await expect(page.locator('text=dnd-task-b')).toBeVisible()
 
-    // Locate cards
-    const firstCard = page.locator('text=dnd-task-a').first()
+    // Locate target card
     const secondCard = page.locator('text=dnd-task-b').first()
 
     // Helper to read current task card titles in DOM order
@@ -39,8 +38,9 @@ test.describe('Drag and drop', () => {
     expect(indexB).toBeGreaterThanOrEqual(0)
     expect(indexA).toBeLessThan(indexB)
 
-    // 2. Perform single drag operation: first card over second card
-    await firstCard.dragTo(secondCard)
+    // 2. Perform single drag operation: drag first card's handle over second card
+    const firstHandle = page.locator('button[aria-label="Drag task: dnd-task-a"]').first()
+    await firstHandle.dragTo(secondCard)
 
     // 3. Verify order swapped: dnd-task-b appears before dnd-task-a
     await expect(async () => {

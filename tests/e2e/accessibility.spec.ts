@@ -105,7 +105,7 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await editBtn.focus()
     await page.keyboard.press('Tab')
 
-    const historyBtn = page.locator('button[aria-label="View history"]')
+    const historyBtn = page.locator('button[aria-label="View history for: Keyboard Focus Task"]')
     await expect(historyBtn).toBeFocused()
 
     // Check computed opacity when focused
@@ -120,14 +120,68 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     expect(Number(deleteOpacity)).toBe(1)
   })
 
-  test('Keyboard drag-and-drop lifts, shifts, and drops task reorder via Space and Arrow keys', async ({ page }) => {
+  test('Keyboard drag-and-drop lifts, shifts, and drops task reorder with relative position assertion', async ({ page }) => {
     await utils.createTaskQuickAdd(page, 'Task Key 1')
     await utils.createTaskQuickAdd(page, 'Task Key 2')
     await expect(page.locator('text=Task Key 1')).toBeVisible()
     await expect(page.locator('text=Task Key 2')).toBeVisible()
 
-    const firstCard = page.locator('[data-tour="task-card"]').first()
-    await firstCard.focus()
+    // Helper to get card titles in DOM order
+    const getCardTitles = async () => page.locator('[data-tour="task-card"] p.font-medium').allTextContents()
+
+    // 1. Verify initial order: Task Key 1 appears before Task Key 2
+    const initialTitles = await getCardTitles()
+    const init1 = initialTitles.indexOf('Task Key 1')
+    const init2 = initialTitles.indexOf('Task Key 2')
+    expect(init1).toBeGreaterThanOrEqual(0)
+    expect(init2).toBeGreaterThanOrEqual(0)
+    expect(init1).toBeLessThan(init2)
+
+    // Focus drag handle of first task
+    const dragHandle = page.locator('button[aria-label="Drag task: Task Key 1"]').first()
+    await dragHandle.focus()
+    await expect(dragHandle).toBeFocused()
+
+    // Lift task via Space
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(50)
+
+    // Move down via ArrowDown
+    await page.keyboard.press('ArrowDown')
+    await page.waitForTimeout(50)
+
+    // Drop task via Space
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(100)
+
+    // 2. Assert both tasks still exist AND that relative ordering actually changed (DEF-05)
+    const reorderedTitles = await getCardTitles()
+    const reorderIdx1 = reorderedTitles.indexOf('Task Key 1')
+    const reorderIdx2 = reorderedTitles.indexOf('Task Key 2')
+    expect(reorderIdx1).toBeGreaterThanOrEqual(0)
+    expect(reorderIdx2).toBeGreaterThanOrEqual(0)
+    expect(reorderIdx2).toBeLessThan(reorderIdx1) // Task Key 2 is now before Task Key 1
+
+    // 3. Focus restoration check: drag handle retains keyboard focus
+    await expect(page.locator('button[aria-label="Drag task: Task Key 1"]').first()).toBeFocused()
+  })
+
+  test('Keyboard drag-and-drop cancellation via Escape restores original position', async ({ page }) => {
+    await utils.createTaskQuickAdd(page, 'Task Cancel A')
+    await utils.createTaskQuickAdd(page, 'Task Cancel B')
+    await expect(page.locator('text=Task Cancel A')).toBeVisible()
+    await expect(page.locator('text=Task Cancel B')).toBeVisible()
+
+    const getCardTitles = async () => page.locator('[data-tour="task-card"] p.font-medium').allTextContents()
+    const initialTitles = await getCardTitles()
+    const initA = initialTitles.indexOf('Task Cancel A')
+    const initB = initialTitles.indexOf('Task Cancel B')
+    expect(initA).toBeGreaterThanOrEqual(0)
+    expect(initB).toBeGreaterThanOrEqual(0)
+    expect(initA).toBeLessThan(initB)
+
+    const dragHandle = page.locator('button[aria-label="Drag task: Task Cancel A"]').first()
+    await dragHandle.focus()
 
     // Lift task
     await page.keyboard.press('Space')
@@ -137,13 +191,61 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.keyboard.press('ArrowDown')
     await page.waitForTimeout(50)
 
-    // Drop task
-    await page.keyboard.press('Space')
+    // Cancel drag via Escape
+    await page.keyboard.press('Escape')
     await page.waitForTimeout(100)
 
-    // Verify task list remains consistent and intact
-    expect(await page.locator('text=Task Key 1').count()).toBeGreaterThan(0)
-    expect(await page.locator('text=Task Key 2').count()).toBeGreaterThan(0)
+    // Verify positions remain restored to original
+    const finalTitles = await getCardTitles()
+    const finalA = finalTitles.indexOf('Task Cancel A')
+    const finalB = finalTitles.indexOf('Task Cancel B')
+    expect(finalA).toBeGreaterThanOrEqual(0)
+    expect(finalB).toBeGreaterThanOrEqual(0)
+    expect(finalA).toBeLessThan(finalB)
+  })
+
+  test('DayView keyboard drag-and-drop between slots and untimed section', async ({ page }) => {
+    await page.locator('button[aria-label="Day view"]').click()
+    await page.waitForTimeout(100)
+
+    await utils.createTaskQuickAdd(page, 'Day Timed Task')
+    await expect(page.locator('text=Day Timed Task')).toBeVisible()
+
+    // Day timed task item has accessible drag handle
+    const dayDragHandle = page.locator('button[aria-label="Drag task: Day Timed Task"]').first()
+    await expect(dayDragHandle).toBeVisible()
+    await dayDragHandle.focus()
+    await expect(dayDragHandle).toBeFocused()
+
+    // Escape cancellation test in DayView
+    await page.keyboard.press('Space')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('text=Day Timed Task')).toBeVisible()
+  })
+
+  test('MonthView keyboard drag-and-drop and nested controls preserve accessibility', async ({ page }) => {
+    await page.locator('button[aria-label="Month view"]').click()
+    await page.waitForTimeout(100)
+
+    await utils.createTaskQuickAdd(page, 'Month Drag Task')
+    await expect(page.locator('text=Month Drag Task')).toBeVisible()
+
+    // Month task item has accessible drag handle
+    const monthDragHandle = page.locator('button[aria-label="Drag task: Month Drag Task"]').first()
+    await expect(monthDragHandle).toBeVisible()
+    await monthDragHandle.focus()
+    await expect(monthDragHandle).toBeFocused()
+
+    // Checkbox and edit controls inside MonthView task remain fully functional
+    const toggleCheckbox = page.locator('input[aria-label="Toggle Month Drag Task"]')
+    await expect(toggleCheckbox).toBeVisible()
+    const editBtn = page.locator('button[aria-label="Edit task: Month Drag Task"]')
+    await expect(editBtn).toBeVisible()
+
+    // Escape cancellation test in MonthView
+    await page.keyboard.press('Space')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('text=Month Drag Task')).toBeVisible()
   })
 
   test('Month View Add Task control reveals visible focus and satisfies WCAG AA contrast', async ({ page }) => {

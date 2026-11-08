@@ -54,24 +54,35 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
     <motion.div
       ref={setNodeRef}
       style={style}
-      {...attributes}
-      {...listeners}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: isDragging ? 0.5 : 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.2 }}
       data-tour="task-card"
       className={`
-        group p-3 md:p-4 mb-2 card cursor-grab active:cursor-grabbing
+        group p-3 md:p-4 mb-2 card
         hover:shadow-lg hover:border-gray-400 dark:hover:border-gray-500
         hover:-translate-y-0.5 transition-all duration-150
-        focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white
         ${task.completed ? 'opacity-60' : ''}
         ${isDragging ? 'shadow-2xl z-50 scale-105' : ''}
         ${getPriorityColor()}
       `}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-2 sm:gap-3">
+        {/* Dedicated Accessible Drag Handle */}
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag task: ${task.title}`}
+          data-testid="drag-handle"
+          className="mt-1 flex-shrink-0 p-1 -m-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white transition-colors"
+        >
+          <span className="material-symbols-outlined text-base leading-none select-none pointer-events-none" aria-hidden="true">
+            drag_indicator
+          </span>
+        </button>
+
         <button
           onClick={(e) => {
             e.stopPropagation()
@@ -170,7 +181,7 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
             }}
             className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-gray-600
                        dark:hover:text-gray-300 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-            aria-label="View history"
+            aria-label={`View history for: ${task.title}`}
             title="View history"
           >
             <span className="material-symbols-outlined text-xl">history</span>

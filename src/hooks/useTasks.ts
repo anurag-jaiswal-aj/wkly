@@ -38,9 +38,12 @@ export function useTasks(
   const searchQueryRef = useRef(searchQuery)
   searchQueryRef.current = searchQuery
 
-  const fetchTasks = useCallback(async (options?: { abortSignal?: AbortSignal; background?: boolean }) => {
+  const reorderOpCount = useRef(0)
+
+  const fetchTasks = useCallback(async (options?: { abortSignal?: AbortSignal; background?: boolean }): Promise<{ success: boolean; error?: unknown }> => {
     try {
       if (!options?.background) setLoading(true)
+      const fetchOpId = reorderOpCount.current
       let query = supabase
         .from('tasks')
         .select(`
@@ -63,13 +66,18 @@ export function useTasks(
 
       const { data, error } = await query
 
-      if (options?.abortSignal?.aborted) return
+      if (options?.abortSignal?.aborted) return { success: false, error: new Error('Aborted') }
 
       if (error) {
         console.error('Supabase query error:', { message: error.message, code: (error as { code?: string }).code })
         throw error
       }
-      
+
+      // Guard: If a reorder started while this fetch was in flight, do not overwrite optimistic state
+      if (reorderOpCount.current !== fetchOpId) {
+        return { success: false, error: new Error('Stale fetch superseded by reorder') }
+      }
+
       // Transform the data to include tags and subtasks directly on the task
       const rows = (data as unknown as Array<Task & {
         task_tags?: Array<{ tags?: Tag }>
@@ -82,10 +90,12 @@ export function useTasks(
       }))
 
       setTasks(tasksWithRelations || [])
+      return { success: true }
     } catch (error) {
-      if (options?.abortSignal?.aborted) return
+      if (options?.abortSignal?.aborted) return { success: false, error }
       console.error('Error fetching tasks:', error instanceof Error ? error.message : 'Unknown error')
       onError?.('Failed to load tasks. Please refresh the page.')
+      return { success: false, error }
     } finally {
       if (!options?.abortSignal?.aborted && !options?.background) {
         setLoading(false)
@@ -508,6 +518,9 @@ export function useTasks(
       return { error: null }
     }
 
+    // Capture operation sequence id to guard against stale rollbacks from out-of-order responses
+    const opId = ++reorderOpCount.current
+
     // 1. Optimistic update
     setTasks(reorderResult.nextTasks)
 
@@ -529,7 +542,24 @@ export function useTasks(
       return { error: null }
     } catch (err) {
       console.error('Failed to persist task reorder, reconciling with server:', err)
-      await fetchTasks({ background: true })
+
+      // Crucial Safety Constraint: If a newer reorder operation has already started,
+      // never reconcile or rollback from this older in-flight failure, as doing so would
+      // overwrite newer valid user state.
+      if (opId !== reorderOpCount.current) {
+        return { error: err }
+      }
+
+      const syncResult = await fetchTasks({ background: true })
+
+      // If server reconciliation failed (e.g. offline) and no newer reorder started,
+      // safely rollback to previousTasks to prevent staying stuck in optimistic state.
+      if (opId === reorderOpCount.current) {
+        if (!syncResult?.success) {
+          setTasks(previousTasks)
+        }
+      }
+
       onErrorRef.current?.('Failed to reorder tasks. Re-syncing with server.')
       return { error: err }
     }

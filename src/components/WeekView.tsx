@@ -20,7 +20,7 @@ import {
 } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import TaskCard from './TaskCard'
-import { resolveWeekDropTarget, sortTasks } from '@/utils/dndUtils'
+import { createDndAnnouncements, resolveWeekDropTarget, sortTasks } from '@/utils/dndUtils'
 
 interface WeekViewProps {
   weekStart: Date
@@ -87,6 +87,10 @@ export default function WeekView({
     onTaskReorder(taskId, dropTarget.targetDate, dropTarget.targetOrderIndex, dropTarget.targetTime, dropTarget.overTaskId)
   }
 
+  const handleDragCancel = () => {
+    setActiveTask(null)
+  }
+
   const goToPreviousWeek = () => {
     onWeekChange(subWeeks(weekStart, 1))
   }
@@ -138,6 +142,8 @@ export default function WeekView({
           collisionDetection={closestCorners}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
+          accessibility={{ announcements: createDndAnnouncements(tasks) }}
         >
           <div className="h-full lg:grid lg:grid-cols-7 flex overflow-x-auto snap-x snap-mandatory scroll-smooth">
             {days.map((day) => (

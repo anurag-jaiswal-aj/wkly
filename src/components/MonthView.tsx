@@ -1,12 +1,12 @@
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isToday, addMonths, subMonths, startOfWeek, endOfWeek } from 'date-fns'
 import { Task } from '@/types'
-import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, KeyboardSensor, DragOverlay } from '@dnd-kit/core'
-import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
+import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, KeyboardSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
+import { sortableKeyboardCoordinates, useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
 import { useState } from 'react'
-import { sortTasks } from '@/utils/dndUtils'
-import { isValidDateString } from '@/utils/reminderUtils'
+import { sortTasks, resolveMonthDropTarget, createDndAnnouncements } from '@/utils/dndUtils'
 
 interface MonthViewProps {
   currentDate: Date
@@ -16,7 +16,7 @@ interface MonthViewProps {
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
   onAddTask: (date: string) => void
-  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null) => void
+  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
 }
 
 interface CalendarDayProps {
@@ -26,6 +26,77 @@ interface CalendarDayProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onAddTask: (date: string) => void
+}
+
+interface MonthTaskItemProps {
+  task: Task
+  onEdit: (task: Task) => void
+  onToggle: (id: string, completed: boolean) => void
+}
+
+function MonthTaskItem({ task, onEdit, onToggle }: MonthTaskItemProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id })
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  }
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`text-xs p-1.5 rounded hover:shadow-sm transition-shadow
+                 bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800
+                 flex items-center gap-1.5 ${isDragging ? 'opacity-50 shadow-md z-20' : ''}`}
+    >
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        aria-label={`Drag task: ${task.title}`}
+        data-testid="month-task-drag-handle"
+        className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing p-0.5 -m-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+      >
+        <span className="material-symbols-outlined text-sm leading-none select-none pointer-events-none" aria-hidden="true">
+          drag_indicator
+        </span>
+      </button>
+
+      <label className="w-6 h-6 inline-flex items-center justify-center cursor-pointer flex-shrink-0">
+        <input
+          type="checkbox"
+          checked={task.completed}
+          onChange={(e) => {
+            e.stopPropagation()
+            onToggle(task.id, !task.completed)
+          }}
+          aria-label={`Toggle ${task.title}`}
+          className="w-3.5 h-3.5 rounded cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+        />
+      </label>
+
+      <button
+        onClick={() => onEdit(task)}
+        className="flex-1 min-w-0 text-left truncate outline-none rounded py-0.5 focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white cursor-pointer"
+        aria-label={`Edit task: ${task.title}`}
+      >
+        <span className={`${task.completed ? 'line-through text-gray-500' : ''}`}>
+          {task.title}
+        </span>
+      </button>
+
+      {task.priority === 'high' && <span className="text-red-500 flex-shrink-0 text-xs" aria-hidden="true">●</span>}
+      {task.priority === 'medium' && <span className="text-yellow-500 flex-shrink-0 text-xs" aria-hidden="true">●</span>}
+    </div>
+  )
 }
 
 function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAddTask }: CalendarDayProps) {
@@ -72,37 +143,16 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
       </div>
 
       <div className="space-y-1 flex-1 min-h-0 overflow-y-auto">
-        {displayedTasks.map(task => (
-          <div
-            key={task.id}
-            className="text-xs p-1.5 rounded hover:shadow-sm transition-shadow
-                     bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex items-center gap-1.5"
-          >
-            <label className="w-6 h-6 inline-flex items-center justify-center cursor-pointer flex-shrink-0">
-              <input
-                type="checkbox"
-                checked={task.completed}
-                onChange={(e) => {
-                  e.stopPropagation()
-                  onTaskToggle(task.id, !task.completed)
-                }}
-                aria-label={`Toggle ${task.title}`}
-                className="w-3.5 h-3.5 rounded cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-              />
-            </label>
-            <button
-              onClick={() => onTaskEdit(task)}
-              className="flex-1 min-w-0 text-left truncate outline-none rounded py-0.5 focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white cursor-pointer"
-              aria-label={`Edit task: ${task.title}`}
-            >
-              <span className={`${task.completed ? 'line-through text-gray-500' : ''}`}>
-                {task.title}
-              </span>
-            </button>
-            {task.priority === 'high' && <span className="text-red-500 flex-shrink-0">●</span>}
-            {task.priority === 'medium' && <span className="text-yellow-500 flex-shrink-0">●</span>}
-          </div>
-        ))}
+        <SortableContext items={displayedTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+          {displayedTasks.map(task => (
+            <MonthTaskItem
+              key={task.id}
+              task={task}
+              onEdit={onTaskEdit}
+              onToggle={onTaskToggle}
+            />
+          ))}
+        </SortableContext>
         
         {remainingCount > 0 && (
           <div className="text-xs text-gray-500 pl-1">
@@ -168,16 +218,28 @@ export default function MonthView({
     if (!over || active.id === over.id) return
 
     const taskId = active.id as string
-    const newDate = over.id as string
+    const overId = over.id as string
 
-    if (!isValidDateString(newDate)) return
+    const resolved = resolveMonthDropTarget(taskId, overId, tasks)
+    if (!resolved) return
+
     const currentTask = tasks.find(t => t.id === taskId)
-    if (currentTask && currentTask.date === newDate) return
+    if (!currentTask) return
 
-    const tasksInNewDate = tasks.filter(t => t.date === newDate && t.id !== taskId)
-    const newOrderIndex = tasksInNewDate.length
+    // Self-drop is a no-op: same date and same position
+    if (
+      currentTask.date === resolved.targetDate &&
+      currentTask.order_index === resolved.targetOrderIndex &&
+      (!resolved.overTaskId || resolved.overTaskId === taskId)
+    ) {
+      return
+    }
 
-    onTaskReorder(taskId, newDate, newOrderIndex)
+    onTaskReorder(taskId, resolved.targetDate, resolved.targetOrderIndex, undefined, resolved.overTaskId)
+  }
+
+  const handleDragCancel = () => {
+    setActiveTask(null)
   }
 
   return (
@@ -216,8 +278,11 @@ export default function MonthView({
       <div className="flex-1 min-h-0 overflow-auto p-2 md:p-4">
         <DndContext
           sensors={sensors}
+          collisionDetection={closestCorners}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
+          accessibility={{ announcements: createDndAnnouncements(tasks) }}
         >
           <div className="h-full min-w-[600px]">
             {/* Week day headers */}
