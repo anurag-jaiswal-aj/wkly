@@ -66,7 +66,7 @@ export default function LandingNav() {
   }
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-landing-border-subtle bg-landing-canvas/80 backdrop-blur-md transition-colors">
+    <header className="sticky top-0 z-50 w-full border-b border-landing-border-default bg-landing-overlay backdrop-blur-md transition-colors">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand */}
         <div className="flex items-center gap-3">
@@ -89,7 +89,7 @@ export default function LandingNav() {
               key={link.name}
               href={link.href}
               onClick={(e) => handleScrollTo(e, link.href)}
-              className="px-3 py-1.5 text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary rounded-landing-control hover:bg-landing-inset transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              className="px-3 py-1.5 text-sm font-medium text-landing-text-secondary hover:text-landing-text-primary rounded-landing-control hover:bg-landing-inset transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               {link.name}
             </a>
@@ -130,8 +130,9 @@ export default function LandingNav() {
             <div className="hidden sm:flex items-center gap-2">
               <ButtonLink
                 to="/login"
-                variant="ghost"
+                variant="secondary"
                 size="sm"
+                className="text-landing-text-primary font-medium"
               >
                 Sign In
               </ButtonLink>

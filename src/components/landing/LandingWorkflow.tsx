@@ -57,7 +57,7 @@ export default function LandingWorkflow() {
             <div>
               {/* Top row: step number + icon */}
               <div className="flex items-center justify-between mb-5">
-                <span className="font-landing-mono text-3xl font-bold text-landing-text-muted group-hover:text-landing-text-primary transition-colors">
+                <span className="font-landing-mono text-3xl font-bold text-landing-text-secondary group-hover:text-landing-text-primary transition-colors">
                   {item.step}
                 </span>
                 <div className="w-8 h-8 rounded-landing-control bg-landing-inset border border-landing-border-subtle flex items-center justify-center text-landing-text-primary shadow-landing-sm shrink-0">

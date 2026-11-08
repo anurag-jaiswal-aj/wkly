@@ -6,9 +6,9 @@ export default function LandingFooter() {
   const { isDark, toggleTheme } = useTheme()
 
   return (
-    <footer className="w-full border-t border-landing-border-subtle bg-landing-card dark:bg-landing-canvas py-12 sm:py-16 transition-colors">
+    <footer className="w-full border-t border-landing-border-default bg-landing-card dark:bg-landing-canvas py-12 sm:py-16 transition-colors">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-10 border-b border-landing-border-subtle">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-10 border-b border-landing-border-default">
           {/* Brand column */}
           <div className="space-y-4">
             <div className="flex items-center gap-2.5">

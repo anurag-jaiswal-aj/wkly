@@ -103,7 +103,7 @@ export default function LandingHero() {
                 className="w-full sm:w-auto"
                 rightIcon={
                   <span className="material-symbols-outlined text-base leading-none text-landing-text-secondary" aria-hidden="true">
-                    expand_more
+                    arrow_downward
                   </span>
                 }
               >
@@ -111,9 +111,9 @@ export default function LandingHero() {
               </ButtonLink>
               <ButtonLink
                 to="/login"
-                variant="ghost"
+                variant="outline"
                 size="lg"
-                className="hidden sm:inline-flex"
+                className="hidden sm:inline-flex text-landing-text-primary font-medium border-landing-border-strong hover:bg-landing-inset shadow-landing-sm"
               >
                 Sign In
               </ButtonLink>
@@ -126,7 +126,7 @@ export default function LandingHero() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.4, delay: 0.2 }}
-          className="mt-5 text-xs text-landing-text-tertiary font-landing-sans"
+          className="mt-5 text-xs text-landing-text-secondary font-medium font-landing-sans"
         >
           No credit card required • Designed for focused weekly execution
         </motion.p>
@@ -136,22 +136,22 @@ export default function LandingHero() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.4, delay: 0.25 }}
-          className="mt-8 sm:mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 text-xs font-medium text-landing-text-secondary font-landing-sans"
+          className="mt-8 sm:mt-10 flex flex-wrap items-center justify-center gap-2.5 text-xs font-medium text-landing-text-primary font-landing-sans"
         >
-          <span className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-base text-landing-accent" aria-hidden="true">check</span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-landing-card border border-landing-border-default shadow-landing-sm">
+            <span className="material-symbols-outlined text-[15px] text-emerald-600 dark:text-emerald-400 font-bold" aria-hidden="true">check</span>
             Keyboard-first navigation
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-base text-landing-accent" aria-hidden="true">check</span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-landing-card border border-landing-border-default shadow-landing-sm">
+            <span className="material-symbols-outlined text-[15px] text-emerald-600 dark:text-emerald-400 font-bold" aria-hidden="true">check</span>
             Natural language input
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-base text-landing-accent" aria-hidden="true">check</span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-landing-card border border-landing-border-default shadow-landing-sm">
+            <span className="material-symbols-outlined text-[15px] text-emerald-600 dark:text-emerald-400 font-bold" aria-hidden="true">check</span>
             Subtasks &amp; tags
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-base text-landing-accent" aria-hidden="true">check</span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-landing-card border border-landing-border-default shadow-landing-sm">
+            <span className="material-symbols-outlined text-[15px] text-emerald-600 dark:text-emerald-400 font-bold" aria-hidden="true">check</span>
             Built-in Pomodoro focus mode
           </span>
         </motion.div>

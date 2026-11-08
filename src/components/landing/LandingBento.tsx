@@ -58,7 +58,7 @@ export default function LandingBento() {
                   className={`rounded-landing-control p-2 text-center border transition-all ${
                     item.active
                       ? 'border-landing-border-highlight bg-landing-card ring-1 ring-landing-border-strong'
-                      : 'border-landing-border-subtle bg-landing-card/60'
+                      : 'border-landing-border-subtle bg-landing-card'
                   }`}
                 >
                   <span className={`text-[11px] font-semibold block ${item.active ? 'text-landing-text-primary' : 'text-landing-text-secondary'}`}>
@@ -72,7 +72,7 @@ export default function LandingBento() {
                           barIdx < item.count
                             ? item.active
                               ? 'bg-landing-text-primary'
-                              : 'bg-landing-text-muted'
+                              : 'bg-landing-text-secondary'
                             : 'bg-landing-border-subtle'
                         }`}
                       />

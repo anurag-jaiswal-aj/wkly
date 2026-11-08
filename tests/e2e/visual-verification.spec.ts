@@ -10,9 +10,10 @@ if (!fs.existsSync(SCREENSHOTS_DIR)) {
 const VIEWPORTS = [
   { name: '1-desktop-1440x900', width: 1440, height: 900 },
   { name: '2-laptop-1280x800', width: 1280, height: 800 },
-  { name: '3-tablet-768x1024', width: 768, height: 1024 },
-  { name: '4-mobile-390x844', width: 390, height: 844 },
-  { name: '5-small-mobile-375x667', width: 375, height: 667 },
+  { name: '3-desktop-1024x768', width: 1024, height: 768 },
+  { name: '4-tablet-960x800', width: 960, height: 800 },
+  { name: '5-tablet-768x1024', width: 768, height: 1024 },
+  { name: '6-mobile-390x844', width: 390, height: 844 },
 ]
 
 test.describe('Mandatory Multi-Viewport Visual Verification & Screenshot Suite', () => {
@@ -38,6 +39,27 @@ test.describe('Mandatory Multi-Viewport Visual Verification & Screenshot Suite',
       const previewBox = await previewSection.boundingBox()
       expect(previewBox).not.toBeNull()
       expect(previewBox!.height).toBeGreaterThan(200)
+
+      // Responsive preview verification (Approach A)
+      const mobileTabBar = previewSection.locator('nav[aria-label="Select preview day"]')
+      const visibleCols = previewSection.locator('[data-testid="preview-grid"] > div:visible')
+
+      if (vp.width >= 1024) {
+        // Desktop breakpoint (>= 1024px): 7 columns visible, tab bar hidden
+        await expect(mobileTabBar).not.toBeVisible()
+        expect(await visibleCols.count()).toBe(7)
+      } else {
+        // Tablet/mobile (< 1024px): tab bar visible with 7 tabs, exactly 1 column visible
+        await expect(mobileTabBar).toBeVisible()
+        const dayPills = mobileTabBar.locator('button')
+        expect(await dayPills.count()).toBe(7)
+        expect(await visibleCols.count()).toBe(1)
+
+        // Verify touch targets on mobile tab bar buttons are >= 44px height
+        const firstPillBox = await dayPills.first().boundingBox()
+        expect(firstPillBox).not.toBeNull()
+        expect(firstPillBox!.height).toBeGreaterThanOrEqual(44)
+      }
 
       // Ensure Bento features section is visible and rendered (VIS-01 fix verification)
       const featuresSection = page.locator('#features')
@@ -74,6 +96,12 @@ test.describe('Mandatory Multi-Viewport Visual Verification & Screenshot Suite',
         expect(stepBox!.height).toBeGreaterThan(50)
       }
 
+      // Workflow step numerals contrast check (text-landing-text-secondary: rgb(75, 85, 99))
+      const stepNumeral = workflowSteps.first().locator('.font-landing-mono.text-landing-text-secondary').first()
+      await expect(stepNumeral).toBeVisible()
+      const stepNumeralColor = await stepNumeral.evaluate(el => window.getComputedStyle(el).color)
+      expect(stepNumeralColor).toBe('rgb(75, 85, 99)')
+
       // Ensure Closing CTA section is visible and rendered (VIS-01 fix verification)
       const ctaSection = page.locator('main section').last()
       await expect(ctaSection).toBeVisible()
@@ -81,7 +109,7 @@ test.describe('Mandatory Multi-Viewport Visual Verification & Screenshot Suite',
       expect(ctaBox).not.toBeNull()
       expect(ctaBox!.height).toBeGreaterThan(100)
 
-      // Verify preview checkbox has adequate touch target (A11Y-01 fix verification)
+      // Verify preview checkbox has adequate touch target (>= 40px)
       const previewCheckbox = page.locator('#preview button[role="checkbox"]:visible').first()
       await expect(previewCheckbox).toBeVisible()
       const cbBox = await previewCheckbox.boundingBox()
@@ -114,7 +142,7 @@ test.describe('Mandatory Multi-Viewport Visual Verification & Screenshot Suite',
       // Capture Preview Section specifically
       const previewEl = page.locator('#preview')
       await previewEl.screenshot({
-        path: path.join(SCREENSHOTS_DIR, `${vp.name}-preview.png`),
+        path: path.join(SCREENSHOTS_DIR, `${vp.name}-preview-light.png`),
       })
 
       // Switch to Dark Mode
@@ -122,13 +150,110 @@ test.describe('Mandatory Multi-Viewport Visual Verification & Screenshot Suite',
       await themeToggle.click()
       await page.waitForTimeout(100)
 
+      // Dark mode contrast checks
+      await expect.poll(async () => {
+        return stepNumeral.evaluate(el => window.getComputedStyle(el).color)
+      }).toBe('rgb(156, 163, 175)')
+
       // Capture Dark Mode Full Page Screenshot
       await page.screenshot({
         path: path.join(SCREENSHOTS_DIR, `${vp.name}-dark.png`),
         fullPage: true,
       })
 
+      // Capture Dark Mode Preview Section
+      await previewEl.screenshot({
+        path: path.join(SCREENSHOTS_DIR, `${vp.name}-preview-dark.png`),
+      })
+
       expect(consoleErrors).toHaveLength(0)
     })
   }
+
+  test('Skip link transitions cleanly between hidden and focused states', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+
+    const skipLink = page.locator('a.skip-link')
+    await expect(skipLink).toBeAttached()
+
+    // Before keyboard focus: skip link is visually offscreen / clipped
+    const isUnfocusedHidden = await skipLink.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const style = window.getComputedStyle(el)
+      return rect.width <= 1 || rect.height <= 1 || style.clip !== 'auto' || rect.top < 0
+    })
+    expect(isUnfocusedHidden).toBe(true)
+
+    // Press Tab to focus skip link
+    await page.keyboard.press('Tab')
+    await expect(skipLink).toBeFocused()
+
+    // After keyboard focus: element is positioned at top, fully rendered with clear box
+    const focusedMetrics = await skipLink.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const style = window.getComputedStyle(el)
+      return {
+        width: rect.width,
+        height: rect.height,
+        top: rect.top,
+        zIndex: parseInt(style.zIndex, 10) || 0,
+        outlineStyle: style.outlineStyle,
+      }
+    })
+    expect(focusedMetrics.width).toBeGreaterThan(50)
+    expect(focusedMetrics.height).toBeGreaterThan(20)
+    expect(focusedMetrics.top).toBeGreaterThanOrEqual(0)
+    expect(focusedMetrics.zIndex).toBeGreaterThanOrEqual(50)
+  })
+
+  test('Inline add-task form has accessible label and responsive controls', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+
+    // Locate the first + Add task button in preview
+    const addButton = page.locator('#preview button:has-text("+ Add task")').first()
+    await expect(addButton).toBeVisible()
+    await addButton.click()
+
+    // Verify input opens with aria-label="New task title"
+    const input = page.locator('#preview input[aria-label="New task title"]')
+    await expect(input).toBeVisible()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveAttribute('placeholder', 'Task title...')
+
+    // Verify shortcut hint "Enter ↵" has accessible contrast (text-landing-text-secondary)
+    const enterHint = page.locator('#preview span:has-text("Enter ↵")')
+    await expect(enterHint).toBeVisible()
+    const hintColor = await enterHint.evaluate(el => window.getComputedStyle(el).color)
+    expect(hintColor).toBe('rgb(75, 85, 99)')
+
+    // Click Cancel to restore state
+    const cancelButton = page.locator('#preview button:has-text("Cancel")')
+    await cancelButton.click()
+    await expect(input).not.toBeVisible()
+    await expect(addButton).toBeVisible()
+  })
+
+  test('Completed tasks display accessible secondary text contrast', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+
+    // Completed task title should have line-through and text-landing-text-secondary
+    const completedTask = page.locator('#preview p.line-through').first()
+    await expect(completedTask).toBeVisible()
+
+    // Light mode text color: rgb(75, 85, 99)
+    const lightColor = await completedTask.evaluate(el => window.getComputedStyle(el).color)
+    expect(lightColor).toBe('rgb(75, 85, 99)')
+
+    // Switch to dark mode
+    const themeToggle = page.locator('header button[aria-label*="mode"]')
+    await themeToggle.click()
+    await page.waitForTimeout(100)
+
+    // Dark mode text color: rgb(156, 163, 175)
+    const darkColor = await completedTask.evaluate(el => window.getComputedStyle(el).color)
+    expect(darkColor).toBe('rgb(156, 163, 175)')
+  })
 })

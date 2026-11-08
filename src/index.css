@@ -75,11 +75,30 @@
   *:focus-visible {
     @apply outline-none ring-2 ring-black dark:ring-white ring-offset-2 ring-offset-white dark:ring-offset-black;
   }
+}
 
-  /* Skip link for keyboard navigation */
-  .skip-link {
-    @apply sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-black focus:dark:bg-white focus:text-white focus:dark:text-black focus:rounded-lg focus:shadow-lg focus:ring-2 focus:ring-black dark:focus:ring-white focus:text-sm focus:font-medium;
-  }
+/* Accessible Skip Link — Guaranteed hidden until focused */
+.skip-link:not(:focus) {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border-width: 0 !important;
+}
+
+.skip-link:focus {
+  position: fixed !important;
+  top: 1rem !important;
+  left: 1rem !important;
+  z-index: 100 !important;
+  padding: 0.5rem 1rem !important;
+  font-size: 0.875rem !important;
+  font-weight: 500 !important;
+  border-radius: 0.5rem !important;
 }
 
 @layer components {
@@ -137,11 +156,11 @@
   --landing-text-muted: #9CA3AF;
   --landing-text-inverse: #FFFFFF;
 
-  /* Borders */
-  --landing-border-subtle: rgba(0, 0, 0, 0.06);
-  --landing-border-default: rgba(0, 0, 0, 0.10);
-  --landing-border-strong: rgba(0, 0, 0, 0.14);
-  --landing-border-highlight: rgba(0, 0, 0, 0.20);
+  /* Borders (Strengthened for crisp distinction on canvas) */
+  --landing-border-subtle: rgba(0, 0, 0, 0.10);
+  --landing-border-default: rgba(0, 0, 0, 0.16);
+  --landing-border-strong: rgba(0, 0, 0, 0.22);
+  --landing-border-highlight: rgba(0, 0, 0, 0.32);
 
   /* Accent (Precision Emerald) */
   --landing-accent: #10B981;
@@ -174,11 +193,11 @@
   --landing-text-muted: #71717A;
   --landing-text-inverse: #111827;
 
-  /* Borders (Subtle luminance edge highlights) */
-  --landing-border-subtle: rgba(255, 255, 255, 0.08);
-  --landing-border-default: rgba(255, 255, 255, 0.12);
-  --landing-border-strong: rgba(255, 255, 255, 0.16);
-  --landing-border-highlight: rgba(255, 255, 255, 0.24);
+  /* Borders (Subtle luminance edge highlights with clear definition) */
+  --landing-border-subtle: rgba(255, 255, 255, 0.12);
+  --landing-border-default: rgba(255, 255, 255, 0.18);
+  --landing-border-strong: rgba(255, 255, 255, 0.24);
+  --landing-border-highlight: rgba(255, 255, 255, 0.35);
 
   /* Accent (Precision Emerald) */
   --landing-accent: #10B981;
