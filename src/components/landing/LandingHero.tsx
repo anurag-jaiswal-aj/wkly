@@ -1,11 +1,12 @@
-import { Link } from 'react-router-dom'
+import { MouseEvent } from 'react'
 import { motion } from 'framer-motion'
 import { useAuth } from '@/hooks/useAuth'
+import { Badge, ButtonLink } from '@/components/landing/ui'
 
 export default function LandingHero() {
   const { user } = useAuth()
 
-  const handleScrollToPreview = (e: React.MouseEvent<HTMLAnchorElement>) => {
+  const handleScrollToPreview = (e: MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
     const target = document.querySelector('#preview')
     if (target) {
@@ -15,32 +16,33 @@ export default function LandingHero() {
   }
 
   return (
-    <section id="hero" className="relative overflow-hidden pt-12 pb-12 sm:pt-16 sm:pb-16 lg:pt-20 lg:pb-20">
+    <section id="hero" className="relative overflow-hidden pt-10 pb-8 sm:pt-14 sm:pb-12 lg:pt-16 lg:pb-14">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center flex flex-col items-center">
         {/* Eyebrow Pill Badge */}
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
-          className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-gray-200 dark:border-white/[0.1] bg-gray-50/80 dark:bg-white/[0.04] text-gray-700 dark:text-gray-300 mb-6 sm:mb-8 backdrop-blur-sm"
+          className="mb-5 sm:mb-6"
         >
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-          <span>Intentional weekly planning for deep work</span>
-          <span className="text-gray-400 dark:text-gray-600" aria-hidden="true">•</span>
-          <span className="text-gray-600 dark:text-gray-400 font-mono text-[11px]">7-Day Horizon</span>
+          <Badge variant="default" size="md" dot pulse className="font-landing-sans">
+            <span>Intentional weekly planning for deep work</span>
+            <span className="text-landing-text-muted mx-1" aria-hidden="true">•</span>
+            <span className="text-gray-600 dark:text-gray-400 font-mono text-[11px]">7-Day Horizon</span>
+          </Badge>
         </motion.div>
 
-        {/* Confident Editorial Display Headline */}
+        {/* Display Headline */}
         <motion.h1
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.05 }}
-          className="text-4xl sm:text-6xl md:text-7xl font-bold tracking-tight text-gray-950 dark:text-white leading-[1.04] max-w-4xl mx-auto"
+          className="landing-display text-4xl sm:text-6xl md:text-7xl font-bold tracking-tight text-landing-text-primary leading-[1.06] max-w-4xl mx-auto"
         >
           Make space for what matters.
-          <span className="block text-2xl sm:text-4xl md:text-5xl font-light text-gray-600 dark:text-gray-400 mt-3 sm:mt-4 tracking-normal">
+          <span className="block text-2xl sm:text-4xl md:text-5xl font-light text-landing-text-secondary mt-3 tracking-normal font-landing-sans">
             Plan your week with{' '}
-            <span className="font-normal text-gray-950 dark:text-gray-100">
+            <span className="font-semibold text-landing-text-primary">
               calm precision
             </span>
             .
@@ -49,58 +51,72 @@ export default function LandingHero() {
 
         {/* Subhead Narrative */}
         <motion.p
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.1 }}
-          className="mt-6 sm:mt-8 text-base sm:text-lg md:text-xl text-gray-600 dark:text-gray-400 max-w-2xl mx-auto leading-relaxed"
+          className="mt-5 sm:mt-6 text-base sm:text-lg text-landing-text-secondary max-w-2xl mx-auto leading-relaxed font-landing-sans"
         >
-          Wkly helps you plan your week, prioritize what matters, and turn scattered commitments into focused daily progress. Escape the endless backlog.
+          Wkly gives you a clear 7-day horizon to prioritize commitments and focus on daily execution. Escape the endless backlog.
         </motion.p>
 
         {/* Action Button Row */}
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.15 }}
-          className="mt-8 sm:mt-10 flex flex-col sm:flex-row items-center justify-center gap-3 w-full sm:w-auto"
+          className="mt-7 sm:mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 w-full sm:w-auto"
         >
           {user ? (
-            <Link
+            <ButtonLink
               to="/planner"
-              className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl text-sm font-semibold bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200 shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
-            >
-              <span>Go to your Planner</span>
-              <span className="material-symbols-outlined text-lg leading-none" aria-hidden="true">
-                arrow_forward
-              </span>
-            </Link>
-          ) : (
-            <>
-              <Link
-                to="/register"
-                className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl text-sm font-semibold bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200 shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
-              >
-                <span>Start planning free</span>
+              variant="primary"
+              size="lg"
+              className="w-full sm:w-auto"
+              rightIcon={
                 <span className="material-symbols-outlined text-lg leading-none" aria-hidden="true">
                   arrow_forward
                 </span>
-              </Link>
-              <a
+              }
+            >
+              Go to your Planner
+            </ButtonLink>
+          ) : (
+            <>
+              <ButtonLink
+                to="/register"
+                variant="primary"
+                size="lg"
+                className="w-full sm:w-auto"
+                rightIcon={
+                  <span className="material-symbols-outlined text-lg leading-none" aria-hidden="true">
+                    arrow_forward
+                  </span>
+                }
+              >
+                Start planning free
+              </ButtonLink>
+              <ButtonLink
                 href="#preview"
                 onClick={handleScrollToPreview}
-                className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl text-sm font-semibold border border-gray-300 dark:border-white/[0.15] text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/[0.06] transition-colors"
+                variant="secondary"
+                size="lg"
+                className="w-full sm:w-auto"
+                rightIcon={
+                  <span className="material-symbols-outlined text-base leading-none text-landing-text-secondary" aria-hidden="true">
+                    expand_more
+                  </span>
+                }
               >
-                <span>Explore the Planner</span>
-                <span className="material-symbols-outlined text-base leading-none text-gray-600 dark:text-gray-400" aria-hidden="true">
-                  expand_more
-                </span>
-              </a>
-              <Link
+                Explore the Planner
+              </ButtonLink>
+              <ButtonLink
                 to="/login"
-                className="hidden sm:inline-flex items-center justify-center min-h-[48px] px-6 py-3.5 rounded-xl text-sm font-semibold text-gray-700 dark:text-gray-300 hover:text-black dark:hover:text-white transition-colors"
+                variant="ghost"
+                size="lg"
+                className="hidden sm:inline-flex"
               >
                 Sign In
-              </Link>
+              </ButtonLink>
             </>
           )}
         </motion.div>
@@ -110,9 +126,9 @@ export default function LandingHero() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.4, delay: 0.2 }}
-          className="mt-6 text-xs text-gray-600 dark:text-gray-400"
+          className="mt-5 text-xs text-landing-text-tertiary font-landing-sans"
         >
-          100% free to use • No credit card required • Zero tracking scripts
+          No credit card required • Designed for focused weekly execution
         </motion.p>
 
         {/* Feature Highlight Pills */}
@@ -120,22 +136,22 @@ export default function LandingHero() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.4, delay: 0.25 }}
-          className="mt-10 sm:mt-12 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 text-xs font-medium text-gray-600 dark:text-gray-400"
+          className="mt-8 sm:mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 text-xs font-medium text-landing-text-secondary font-landing-sans"
         >
           <span className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-base text-gray-800 dark:text-gray-200" aria-hidden="true">check</span>
+            <span className="material-symbols-outlined text-base text-landing-accent" aria-hidden="true">check</span>
             Keyboard-first navigation
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-base text-gray-800 dark:text-gray-200" aria-hidden="true">check</span>
+            <span className="material-symbols-outlined text-base text-landing-accent" aria-hidden="true">check</span>
             Natural language input
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-base text-gray-800 dark:text-gray-200" aria-hidden="true">check</span>
+            <span className="material-symbols-outlined text-base text-landing-accent" aria-hidden="true">check</span>
             Subtasks &amp; tags
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-base text-gray-800 dark:text-gray-200" aria-hidden="true">check</span>
+            <span className="material-symbols-outlined text-base text-landing-accent" aria-hidden="true">check</span>
             Built-in Pomodoro focus mode
           </span>
         </motion.div>

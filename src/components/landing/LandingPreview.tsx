@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef, KeyboardEvent } from 'react'
 import { motion } from 'framer-motion'
 
 interface MockTask {
@@ -6,10 +6,9 @@ interface MockTask {
   title: string
   priority?: 'high' | 'medium' | 'low'
   completed: boolean
-  tags?: { name: string; color: string }[]
+  tags?: { name: string; color?: string }[]
   subtasks?: { total: number; completed: number }
   recurrence?: string
-  isFocused?: boolean
 }
 
 interface MockDay {
@@ -18,11 +17,11 @@ interface MockDay {
   dateNum: number
   dateStr: string
   isToday?: boolean
+  isWeekend?: boolean
   tasks: MockTask[]
 }
 
-// Balanced 24-task dataset with 18 completed (75% velocity)
-// Variance is only 3-4 tasks per day, completely eliminating the 400px weekend void
+// Balanced 24-task dataset with 18 completed (75% initial velocity)
 const INITIAL_DAYS: MockDay[] = [
   // MONDAY: 3 tasks (3 completed = 100%)
   {
@@ -36,7 +35,7 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Weekly roadmap & sprint sync',
         priority: 'high',
         completed: true,
-        tags: [{ name: 'Team', color: '#4B5563' }],
+        tags: [{ name: 'Team' }],
         subtasks: { total: 3, completed: 3 },
       },
       {
@@ -44,14 +43,14 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Review Q4 product metrics deck',
         priority: 'medium',
         completed: true,
-        tags: [{ name: 'Strategy', color: '#374151' }],
+        tags: [{ name: 'Strategy' }],
       },
       {
         id: 't-3',
         title: 'Inbox zero & customer issue triage',
         priority: 'low',
         completed: true,
-        tags: [{ name: 'Ops', color: '#6B7280' }],
+        tags: [{ name: 'Ops' }],
       },
     ],
   },
@@ -67,7 +66,7 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Design system token migration',
         priority: 'high',
         completed: true,
-        tags: [{ name: 'Design', color: '#374151' }],
+        tags: [{ name: 'Design' }],
         subtasks: { total: 4, completed: 4 },
       },
       {
@@ -75,25 +74,25 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Draft real-time collaboration RFC',
         priority: 'medium',
         completed: true,
-        tags: [{ name: 'Engineering', color: '#111827' }],
+        tags: [{ name: 'Engineering' }],
       },
       {
         id: 't-6',
         title: '1-on-1 with senior frontend lead',
         priority: 'medium',
         completed: true,
-        tags: [{ name: '1-on-1', color: '#4B5563' }],
+        tags: [{ name: '1-on-1' }],
       },
       {
         id: 't-7',
         title: 'Audit web vital scores on landing',
         priority: 'low',
         completed: false,
-        tags: [{ name: 'Performance', color: '#6B7280' }],
+        tags: [{ name: 'Performance' }],
       },
     ],
   },
-  // WEDNESDAY (Today): 4 tasks (3 completed, 1 pending: PR #148) -> Test contract target
+  // WEDNESDAY (Today): 4 tasks (3 completed, 1 pending: PR #148 target)
   {
     dayName: 'Wednesday',
     dayShort: 'WED',
@@ -106,7 +105,7 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Refactor sortable task lists',
         priority: 'high',
         completed: true,
-        tags: [{ name: 'Engineering', color: '#111827' }],
+        tags: [{ name: 'Engineering' }],
         subtasks: { total: 3, completed: 3 },
       },
       {
@@ -114,21 +113,21 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Implement Pomodoro timer widget',
         priority: 'high',
         completed: true,
-        tags: [{ name: 'Deep Work', color: '#111827' }],
+        tags: [{ name: 'Deep Work' }],
       },
       {
         id: 't-10',
         title: 'User interview: Stripe designer',
         priority: 'medium',
         completed: true,
-        tags: [{ name: 'Research', color: '#4B5563' }],
+        tags: [{ name: 'Research' }],
       },
       {
         id: 't-11',
         title: 'Review pull request #148 (keyboard shortcuts)',
         priority: 'low',
         completed: false,
-        tags: [{ name: 'Engineering', color: '#111827' }],
+        tags: [{ name: 'Engineering' }],
       },
     ],
   },
@@ -144,14 +143,14 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Publish technical architecture writeup',
         priority: 'high',
         completed: true,
-        tags: [{ name: 'Content', color: '#374151' }],
+        tags: [{ name: 'Content' }],
       },
       {
         id: 't-13',
         title: 'Test Supabase migration script',
         priority: 'high',
         completed: true,
-        tags: [{ name: 'Database', color: '#111827' }],
+        tags: [{ name: 'Database' }],
         subtasks: { total: 2, completed: 2 },
       },
       {
@@ -159,14 +158,14 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Audit accessibility & contrast',
         priority: 'medium',
         completed: true,
-        tags: [{ name: 'A11y', color: '#4B5563' }],
+        tags: [{ name: 'A11y' }],
       },
       {
         id: 't-15',
         title: 'Q4 infrastructure budget model',
         priority: 'low',
         completed: false,
-        tags: [{ name: 'Finance', color: '#6B7280' }],
+        tags: [{ name: 'Finance' }],
       },
     ],
   },
@@ -182,60 +181,62 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Weekly retrospective & demo',
         priority: 'medium',
         completed: true,
-        tags: [{ name: 'Team', color: '#4B5563' }],
+        tags: [{ name: 'Team' }],
       },
       {
         id: 't-17',
         title: 'Cut v2.1 beta release candidate',
         priority: 'high',
         completed: true,
-        tags: [{ name: 'Release', color: '#000000' }],
+        tags: [{ name: 'Release' }],
       },
       {
         id: 't-18',
         title: 'Friday team social sync',
         priority: 'low',
         completed: false,
-        tags: [{ name: 'Social', color: '#4B5563' }],
+        tags: [{ name: 'Social' }],
       },
     ],
   },
-  // SATURDAY: 3 tasks (2 completed, 1 pending) -> Harmonious weekend balance
+  // SATURDAY: 3 tasks (2 completed, 1 pending) -> Weekend
   {
     dayName: 'Saturday',
     dayShort: 'SAT',
     dateNum: 25,
     dateStr: '2026-10-25',
+    isWeekend: true,
     tasks: [
       {
         id: 't-19',
         title: 'Long trail run (14km) & recovery',
         priority: 'medium',
         completed: true,
-        tags: [{ name: 'Health', color: '#1F2937' }],
+        tags: [{ name: 'Health' }],
       },
       {
         id: 't-20',
         title: 'Read: Data-Intensive Applications',
         priority: 'low',
         completed: true,
-        tags: [{ name: 'Reading', color: '#374151' }],
+        tags: [{ name: 'Reading' }],
       },
       {
         id: 't-21',
         title: 'Weekly offsite prep & notes',
         priority: 'low',
         completed: false,
-        tags: [{ name: 'Focus', color: '#6B7280' }],
+        tags: [{ name: 'Focus' }],
       },
     ],
   },
-  // SUNDAY: 3 tasks (2 completed, 1 pending) -> Clean slate rhythm
+  // SUNDAY: 3 tasks (2 completed, 1 pending) -> Weekend
   {
     dayName: 'Sunday',
     dayShort: 'SUN',
     dateNum: 26,
     dateStr: '2026-10-26',
+    isWeekend: true,
     tasks: [
       {
         id: 't-22',
@@ -243,7 +244,7 @@ const INITIAL_DAYS: MockDay[] = [
         priority: 'high',
         completed: true,
         recurrence: 'Weekly',
-        tags: [{ name: 'Planning', color: '#000000' }],
+        tags: [{ name: 'Planning' }],
         subtasks: { total: 3, completed: 3 },
       },
       {
@@ -251,14 +252,14 @@ const INITIAL_DAYS: MockDay[] = [
         title: 'Meal prep & weekly grocery planning',
         priority: 'medium',
         completed: true,
-        tags: [{ name: 'Home', color: '#374151' }],
+        tags: [{ name: 'Home' }],
       },
       {
         id: 't-24',
         title: 'Calendar timeboxing for deep work',
         priority: 'low',
         completed: false,
-        tags: [{ name: 'Focus', color: '#6B7280' }],
+        tags: [{ name: 'Focus' }],
       },
     ],
   },
@@ -267,8 +268,11 @@ const INITIAL_DAYS: MockDay[] = [
 export default function LandingPreview() {
   const [days, setDays] = useState<MockDay[]>(INITIAL_DAYS)
   const [selectedMobileDay, setSelectedMobileDay] = useState<number>(2) // Wednesday default (Today)
+  const [addingDayIdx, setAddingDayIdx] = useState<number | null>(null)
+  const [newTaskTitle, setNewTaskTitle] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
 
-  // Calculate live velocity from state
+  // Calculate live velocity from local state
   const totalTasks = days.reduce((acc, day) => acc + day.tasks.length, 0)
   const completedTasks = days.reduce(
     (acc, day) => acc + day.tasks.filter((t) => t.completed).length,
@@ -292,26 +296,70 @@ export default function LandingPreview() {
     )
   }
 
+  // Handle adding a sample task interactively
+  const handleStartAdd = (dayIdx: number) => {
+    setAddingDayIdx(dayIdx)
+    setNewTaskTitle('')
+    setTimeout(() => inputRef.current?.focus(), 50)
+  }
+
+  const handleCommitAdd = (dayIdx: number) => {
+    const trimmed = newTaskTitle.trim()
+    if (!trimmed) {
+      setAddingDayIdx(null)
+      return
+    }
+
+    setDays((prevDays) =>
+      prevDays.map((day, idx) => {
+        if (idx !== dayIdx) return day
+        const newTask: MockTask = {
+          id: `t-user-${Date.now()}`,
+          title: trimmed,
+          priority: 'medium',
+          completed: false,
+          tags: [{ name: 'Inbox' }],
+        }
+        return {
+          ...day,
+          tasks: [...day.tasks, newTask],
+        }
+      })
+    )
+    setNewTaskTitle('')
+    setAddingDayIdx(null)
+  }
+
+  const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>, dayIdx: number) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      handleCommitAdd(dayIdx)
+    } else if (e.key === 'Escape') {
+      setAddingDayIdx(null)
+      setNewTaskTitle('')
+    }
+  }
+
   return (
-    <section id="preview" className="w-full py-12 sm:py-16 lg:py-20 border-t border-gray-200/80 dark:border-white/[0.08] bg-gray-50/50 dark:bg-black/40 transition-colors">
+    <section id="preview" className="w-full py-12 sm:py-16 lg:py-20 border-t border-landing-border-subtle bg-landing-canvas transition-colors">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Lead Typography */}
         <div className="text-center max-w-3xl mx-auto mb-10 sm:mb-12">
           <p className="text-xs uppercase tracking-widest font-mono text-gray-600 dark:text-gray-400 mb-2">
             Product Visualization
           </p>
-          <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-gray-950 dark:text-white">
+          <h2 className="landing-heading-xl font-bold tracking-tight text-landing-text-primary">
             Designed for the rhythm of your week.
           </h2>
-          <p className="mt-3 text-sm sm:text-base text-gray-600 dark:text-gray-400 max-w-2xl mx-auto leading-relaxed">
+          <p className="mt-3 text-sm sm:text-base text-landing-text-secondary max-w-2xl mx-auto leading-relaxed">
             A calm, continuous 7-day grid that puts your commitments into perspective. Click tasks in the interactive preview below to test live completion velocity.
           </p>
         </div>
 
         {/* Elevated Desktop App Window Container */}
-        <div className="rounded-2xl border border-gray-200 dark:border-white/[0.1] bg-white dark:bg-[#0E1015] shadow-xl overflow-hidden transition-colors">
+        <div className="rounded-landing-window border border-landing-border-subtle bg-landing-card shadow-landing-elevated overflow-hidden transition-colors">
           {/* Window Chrome Header Bar */}
-          <div className="px-4 py-3 sm:px-6 border-b border-gray-200 dark:border-white/[0.08] bg-white dark:bg-[#090A0C] flex flex-wrap items-center justify-between gap-3">
+          <div className="px-4 py-3 sm:px-6 border-b border-landing-border-subtle bg-landing-inset/60 dark:bg-landing-card flex flex-wrap items-center justify-between gap-3">
             {/* Left: Window Dots & Date Range Title */}
             <div className="flex items-center gap-3 sm:gap-4">
               <div className="hidden sm:flex items-center gap-1.5" aria-hidden="true">
@@ -320,17 +368,17 @@ export default function LandingPreview() {
                 <div className="w-2.5 h-2.5 rounded-full bg-black/15 dark:bg-white/20" />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-semibold tracking-tight text-gray-900 dark:text-white">
+                <span className="text-xs sm:text-sm font-semibold tracking-tight text-landing-text-primary">
                   Oct 20 – Oct 26, 2026
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.06] border border-gray-200 dark:border-white/[0.08] text-gray-600 dark:text-gray-400">
+                <span className="text-[10px] font-landing-mono px-1.5 py-0.5 rounded-landing-badge bg-landing-inset border border-landing-border-subtle text-landing-text-tertiary">
                   Week 43
                 </span>
               </div>
             </div>
 
-            {/* Center: Truthful View Mode Badge */}
-            <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-gray-100 dark:bg-white/[0.06] border border-gray-200/80 dark:border-white/[0.08] text-xs font-medium text-gray-700 dark:text-gray-300">
+            {/* Center: View Mode Indicator */}
+            <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-landing-control bg-landing-inset border border-landing-border-subtle text-xs font-medium text-landing-text-secondary">
               <span className="material-symbols-outlined text-[15px] leading-none" aria-hidden="true">
                 calendar_view_week
               </span>
@@ -339,13 +387,13 @@ export default function LandingPreview() {
 
             {/* Right: Live Weekly Velocity Progress Bar */}
             <div className="flex items-center gap-2.5 sm:gap-3">
-              <div className="flex items-center gap-1.5 text-xs font-mono font-medium text-gray-700 dark:text-gray-300">
+              <div className="flex items-center gap-1.5 text-xs font-landing-mono font-medium text-landing-text-secondary">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
                 <span>
                   {completedTasks} of {totalTasks} completed • {completionPercentage}%
                 </span>
               </div>
-              <div className="w-16 sm:w-24 h-1.5 rounded-full bg-gray-200 dark:bg-white/[0.1] overflow-hidden" aria-hidden="true">
+              <div className="w-16 sm:w-24 h-1.5 rounded-full bg-landing-border-strong overflow-hidden" aria-hidden="true">
                 <motion.div
                   className="h-full bg-black dark:bg-white rounded-full"
                   initial={{ width: '75%' }}
@@ -357,7 +405,7 @@ export default function LandingPreview() {
           </div>
 
           {/* --- Mobile View Tab Strip (< 1024px) --- */}
-          <nav aria-label="Select preview day" className="lg:hidden border-b border-gray-200 dark:border-white/[0.08] bg-gray-50/70 dark:bg-white/[0.02] p-2">
+          <nav aria-label="Select preview day" className="lg:hidden border-b border-landing-border-subtle bg-landing-inset/40 p-2">
             <div className="grid grid-cols-7 gap-1" role="tablist">
               {days.map((day, idx) => {
                 const isSelected = selectedMobileDay === idx
@@ -369,10 +417,10 @@ export default function LandingPreview() {
                     role="tab"
                     aria-selected={isSelected}
                     aria-label={`View ${day.dayName}, Oct ${day.dateNum}`}
-                    className={`min-h-[44px] py-1.5 flex flex-col items-center justify-center rounded-lg transition-all ${
+                    className={`min-h-[44px] py-1.5 flex flex-col items-center justify-center rounded-landing-control transition-all ${
                       isSelected
-                        ? 'bg-black text-white dark:bg-white dark:text-black font-semibold shadow-xs'
-                        : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/[0.06]'
+                        ? 'bg-black text-white dark:bg-white dark:text-black font-semibold shadow-landing-sm'
+                        : 'text-landing-text-secondary hover:bg-landing-inset'
                     }`}
                   >
                     <span className="text-[10px] uppercase tracking-wider">{day.dayShort}</span>
@@ -387,7 +435,7 @@ export default function LandingPreview() {
           </nav>
 
           {/* --- 7-Day Columns (Mon-Sun on desktop; responsive tab-selected on mobile) --- */}
-          <div data-testid="preview-grid" className="divide-y lg:divide-y-0 lg:grid lg:grid-cols-7 lg:divide-x divide-gray-200/80 dark:divide-white/[0.08]">
+          <div data-testid="preview-grid" className="divide-y lg:divide-y-0 lg:grid lg:grid-cols-7 lg:divide-x divide-landing-border-subtle">
             {days.map((day, dayIndex) => {
               const isSelectedOnMobile = selectedMobileDay === dayIndex
 
@@ -398,32 +446,34 @@ export default function LandingPreview() {
                     !isSelectedOnMobile ? 'hidden lg:flex' : 'flex'
                   } ${
                     day.isToday
-                      ? 'bg-gray-50/80 dark:bg-white/[0.03]'
-                      : 'bg-white dark:bg-[#0E1015]'
+                      ? 'bg-landing-inset/30 dark:bg-white/[0.02]'
+                      : day.isWeekend
+                      ? 'bg-landing-inset/15 dark:bg-white/[0.01]'
+                      : 'bg-landing-card'
                   }`}
                 >
-                  {/* Column Day Header: Guaranteed identical 48px height across all 7 columns */}
-                  <div className="pb-2.5 mb-2.5 border-b border-gray-100 dark:border-white/[0.06] flex items-center justify-between h-12 flex-shrink-0">
+                  {/* Column Day Header */}
+                  <div className="pb-2.5 mb-2.5 border-b border-landing-border-subtle flex items-center justify-between h-12 flex-shrink-0">
                     <div className="flex flex-col">
                       <div className="text-[10px] font-mono uppercase tracking-wider text-gray-600 dark:text-gray-400 leading-tight">
                         {day.dayShort}
                       </div>
-                      <div className="text-lg font-light text-gray-950 dark:text-gray-100 flex items-center gap-1.5 leading-tight">
+                      <div className="text-lg font-light text-landing-text-primary flex items-center gap-1.5 leading-tight">
                         <span className={day.isToday ? 'font-semibold' : ''}>{day.dateNum}</span>
                         {day.isToday && (
-                          <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-black text-white dark:bg-white dark:text-black font-normal leading-normal">
+                          <span className="text-[9px] font-landing-mono px-1.5 py-0.2 rounded-full bg-black text-white dark:bg-white dark:text-black font-normal leading-normal">
                             Today
                           </span>
                         )}
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono text-gray-600 dark:text-gray-400">
+                    <span className="text-[10px] font-landing-mono text-landing-text-tertiary">
                       {day.tasks.filter((t) => t.completed).length}/{day.tasks.length}
                     </span>
                   </div>
 
                   {/* Tasks in this Day Column */}
-                  <div className="space-y-2 overflow-y-auto">
+                  <div className="space-y-2 overflow-y-auto min-h-[220px]">
                     {day.tasks.map((task) => {
                       const priorityBorder =
                         task.priority === 'high'
@@ -435,10 +485,10 @@ export default function LandingPreview() {
                       return (
                         <div
                           key={task.id}
-                          className={`group/task relative p-2 rounded-lg border border-gray-200/90 dark:border-white/[0.08] ${
+                          className={`group/task relative p-2 rounded-landing-control border border-landing-border-subtle ${
                             task.completed
-                              ? 'bg-gray-50/50 dark:bg-white/[0.02] opacity-75'
-                              : 'bg-white dark:bg-[#15171E] shadow-2xs hover:border-gray-400 dark:hover:border-white/[0.2]'
+                              ? 'bg-landing-inset/40 opacity-75'
+                              : 'bg-landing-card hover:border-landing-border-strong shadow-landing-sm'
                           } ${priorityBorder} transition-all`}
                         >
                           <div className="flex items-start gap-2">
@@ -453,14 +503,14 @@ export default function LandingPreview() {
                               }
                               aria-checked={task.completed}
                               role="checkbox"
-                              className="relative -m-2.5 p-2.5 mt-0.5 rounded flex items-center justify-center shrink-0 min-w-[44px] min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                              className="relative -m-2.5 p-2.5 mt-0.5 rounded-landing-badge flex items-center justify-center shrink-0 min-w-[44px] min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                             >
                               <span
                                 aria-hidden="true"
-                                className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
+                                className={`w-4 h-4 rounded-landing-badge border flex items-center justify-center transition-colors ${
                                   task.completed
                                     ? 'bg-black dark:bg-white border-black dark:border-white'
-                                    : 'border-gray-400 dark:border-gray-500 hover:border-black dark:hover:border-white'
+                                    : 'border-landing-border-strong hover:border-black dark:hover:border-white'
                                 }`}
                               >
                                 {task.completed && (
@@ -476,8 +526,8 @@ export default function LandingPreview() {
                               <p
                                 className={`text-xs font-medium leading-snug line-clamp-2 ${
                                   task.completed
-                                    ? 'line-through text-gray-600 dark:text-gray-400'
-                                    : 'text-gray-950 dark:text-gray-100'
+                                    ? 'line-through text-landing-text-tertiary'
+                                    : 'text-landing-text-primary'
                                 }`}
                               >
                                 {task.title}
@@ -488,21 +538,21 @@ export default function LandingPreview() {
                                 {task.tags?.map((tag) => (
                                   <span
                                     key={tag.name}
-                                    className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-gray-100 dark:bg-white/[0.06] text-gray-600 dark:text-gray-300 border border-gray-200/80 dark:border-white/[0.08]"
+                                    className="text-[9px] font-landing-mono px-1.5 py-0.2 rounded-landing-badge bg-landing-inset text-landing-text-tertiary border border-landing-border-subtle"
                                   >
                                     {tag.name}
                                   </span>
                                 ))}
 
                                 {task.recurrence && (
-                                  <span className="inline-flex items-center gap-0.5 text-[9px] font-mono text-gray-600 dark:text-gray-400">
+                                  <span className="inline-flex items-center gap-0.5 text-[9px] font-landing-mono text-landing-text-tertiary">
                                     <span className="material-symbols-outlined text-[11px]" aria-hidden="true">repeat</span>
                                     {task.recurrence}
                                   </span>
                                 )}
 
                                 {task.subtasks && (
-                                  <span className="inline-flex items-center gap-1 text-[9px] font-mono text-gray-600 dark:text-gray-400">
+                                  <span className="inline-flex items-center gap-1 text-[9px] font-landing-mono text-landing-text-tertiary">
                                     <span className="material-symbols-outlined text-[11px]" aria-hidden="true">check_box</span>
                                     {task.subtasks.completed}/{task.subtasks.total}
                                   </span>
@@ -514,25 +564,64 @@ export default function LandingPreview() {
                       )
                     })}
 
-                    {/* Compact + Add Task Placeholder */}
-                    <div className="pt-2 text-center">
-                      <div className="text-[10px] font-mono text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors cursor-default">
-                        + Add task (Ctrl+N / ⌘N)
+                    {/* Inline Task Creation Form or Trigger */}
+                    {addingDayIdx === dayIndex ? (
+                      <div className="p-2 rounded-landing-control border border-landing-border-strong bg-landing-card shadow-landing-sm">
+                        <input
+                          ref={inputRef}
+                          type="text"
+                          value={newTaskTitle}
+                          onChange={(e) => setNewTaskTitle(e.target.value)}
+                          onKeyDown={(e) => handleInputKeyDown(e, dayIndex)}
+                          placeholder="Task title..."
+                          className="w-full text-xs font-medium bg-transparent text-landing-text-primary placeholder:text-landing-text-muted outline-none"
+                        />
+                        <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-landing-border-subtle">
+                          <span className="text-[9px] font-landing-mono text-landing-text-muted">Enter ↵</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setAddingDayIdx(null)}
+                              className="px-1.5 py-0.5 text-[10px] text-landing-text-tertiary hover:text-landing-text-primary rounded-landing-badge"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCommitAdd(dayIndex)}
+                              className="px-2 py-0.5 text-[10px] font-medium bg-black dark:bg-white text-white dark:text-black rounded-landing-badge"
+                            >
+                              Add
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="pt-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleStartAdd(dayIndex)}
+                          className="text-[10px] font-mono text-gray-600 dark:text-gray-400 hover:text-landing-text-primary transition-colors cursor-pointer w-full py-1 rounded-landing-control hover:bg-landing-inset focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-black dark:focus-visible:ring-white"
+                        >
+                          + Add task (Ctrl+N / ⌘N)
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               )
             })}
           </div>
 
-          {/* Subdued Bottom Assist Note */}
-          <div className="px-4 py-2 border-t border-gray-200/80 dark:border-white/[0.08] bg-gray-50/50 dark:bg-[#090A0C] text-[11px] font-mono text-gray-600 dark:text-gray-400 flex items-center justify-between">
+          {/* Bottom Disclosure and Shortcut Assist Bar */}
+          <div className="px-4 py-2.5 border-t border-landing-border-subtle bg-landing-inset/60 text-[11px] font-landing-mono text-landing-text-tertiary flex items-center justify-between">
             <span className="flex items-center gap-1.5">
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">touch_app</span>
               <span>Interactive preview with illustrative sample data • Tap checkboxes to test live velocity updates</span>
             </span>
-            <span className="hidden sm:inline text-gray-600 dark:text-gray-400">Press / to search • ⌘N / Ctrl+N to add</span>
+            <span className="hidden sm:inline text-landing-text-tertiary font-landing-mono">
+              Press / to search • ⌘N / Ctrl+N to add
+            </span>
           </div>
         </div>
       </div>

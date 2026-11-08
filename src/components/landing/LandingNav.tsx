@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, KeyboardEvent, MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useTheme } from '@/hooks/useTheme'
+import { ButtonLink } from '@/components/landing/ui'
 
 export default function LandingNav() {
   const { user, loading } = useAuth()
@@ -20,7 +21,7 @@ export default function LandingNav() {
   // Escape key closes mobile drawer and restores focus to hamburger trigger
   useEffect(() => {
     if (!mobileMenuOpen) return
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const handleKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMobileMenuOpen(false)
         menuButtonRef.current?.focus()
@@ -39,7 +40,7 @@ export default function LandingNav() {
   }, [mobileMenuOpen])
 
   // Focus trap inside mobile drawer
-  const handleDrawerKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+  const handleDrawerKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Tab') return
     const focusable = drawerRef.current?.querySelectorAll<HTMLElement>('a, button')
     if (!focusable || focusable.length === 0) return
@@ -54,7 +55,7 @@ export default function LandingNav() {
     }
   }
 
-  const handleScrollTo = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+  const handleScrollTo = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
     e.preventDefault()
     setMobileMenuOpen(false)
     const target = document.querySelector(href)
@@ -65,34 +66,30 @@ export default function LandingNav() {
   }
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-gray-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-[#090A0C]/80 backdrop-blur-xl transition-colors">
+    <header className="sticky top-0 z-50 w-full border-b border-landing-border-subtle bg-landing-canvas/80 backdrop-blur-md transition-colors">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand */}
         <div className="flex items-center gap-3">
           <Link
             to="/"
-            className="flex items-center gap-2.5 text-gray-950 dark:text-white font-semibold text-base tracking-tight hover:opacity-90 transition-opacity group"
+            className="flex items-center gap-2.5 text-landing-text-primary font-semibold text-base tracking-tight hover:opacity-90 transition-opacity group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded-landing-control p-1 -m-1"
             aria-label="Wkly Home"
           >
-            <div className="w-7 h-7 rounded-lg bg-black text-white dark:bg-white dark:text-black flex items-center justify-center font-bold text-xs shadow-xs transition-transform group-hover:scale-105">
+            <div className="w-7 h-7 rounded-landing-badge bg-black text-white dark:bg-white dark:text-black flex items-center justify-center font-bold text-xs shadow-landing-sm transition-transform group-hover:scale-105">
               W
             </div>
-            <span className="font-semibold tracking-tight text-base">Wkly</span>
+            <span className="font-semibold tracking-tight text-base font-landing-sans">Wkly</span>
           </Link>
-          <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono border border-gray-200 dark:border-white/[0.1] bg-gray-50 dark:bg-white/[0.04] text-gray-600 dark:text-gray-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-            7-Day Horizon
-          </span>
         </div>
 
         {/* Desktop Navigation Links */}
-        <nav aria-label="Main Navigation" className="hidden md:flex items-center gap-1 lg:gap-2">
+        <nav aria-label="Main Navigation" className="hidden md:flex items-center gap-1">
           {navLinks.map((link) => (
             <a
               key={link.name}
               href={link.href}
               onClick={(e) => handleScrollTo(e, link.href)}
-              className="px-3 py-1.5 text-xs font-medium uppercase tracking-wider text-gray-600 hover:text-black dark:text-gray-400 dark:hover:text-white rounded-md hover:bg-gray-100/70 dark:hover:bg-white/[0.06] transition-colors"
+              className="px-3 py-1.5 text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary rounded-landing-control hover:bg-landing-inset transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               {link.name}
             </a>
@@ -104,7 +101,7 @@ export default function LandingNav() {
           <button
             type="button"
             onClick={toggleTheme}
-            className="min-w-[44px] min-h-[44px] p-2.5 rounded-lg text-gray-600 hover:text-black dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/[0.06] transition-colors flex items-center justify-center"
+            className="min-w-[44px] min-h-[44px] p-2.5 rounded-landing-control text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-inset transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           >
@@ -115,31 +112,36 @@ export default function LandingNav() {
 
           {/* Dynamic Auth CTA */}
           {loading ? (
-            <div className="h-9 w-24 bg-gray-100 dark:bg-gray-900 animate-pulse rounded-lg" />
+            <div className="h-9 w-24 bg-landing-inset animate-pulse rounded-landing-control" />
           ) : user ? (
-            <Link
+            <ButtonLink
               to="/planner"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200 shadow-xs transition-all active:scale-[0.98]"
+              variant="primary"
+              size="sm"
+              rightIcon={
+                <span className="material-symbols-outlined text-base leading-none" aria-hidden="true">
+                  arrow_forward
+                </span>
+              }
             >
-              <span>Planner</span>
-              <span className="material-symbols-outlined text-base leading-none" aria-hidden="true">
-                arrow_forward
-              </span>
-            </Link>
+              Planner
+            </ButtonLink>
           ) : (
             <div className="hidden sm:flex items-center gap-2">
-              <Link
+              <ButtonLink
                 to="/login"
-                className="px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:text-black dark:hover:text-white transition-colors"
+                variant="ghost"
+                size="sm"
               >
                 Sign In
-              </Link>
-              <Link
+              </ButtonLink>
+              <ButtonLink
                 to="/register"
-                className="inline-flex items-center px-4 py-2 text-xs font-semibold rounded-lg bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200 shadow-xs transition-all active:scale-[0.98]"
+                variant="primary"
+                size="sm"
               >
                 Get Started
-              </Link>
+              </ButtonLink>
             </div>
           )}
 
@@ -148,7 +150,7 @@ export default function LandingNav() {
             ref={menuButtonRef}
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden min-w-[44px] min-h-[44px] p-2 rounded-lg text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            className="md:hidden min-w-[44px] min-h-[44px] p-2 rounded-landing-control text-landing-text-secondary hover:text-landing-text-primary flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-navigation-drawer"
@@ -169,33 +171,37 @@ export default function LandingNav() {
           role="dialog"
           aria-modal="true"
           onKeyDown={handleDrawerKeyDown}
-          className="md:hidden border-t border-gray-200 dark:border-white/[0.08] bg-white dark:bg-[#090A0C] px-4 py-3 space-y-2 transition-colors"
+          className="md:hidden border-t border-landing-border-subtle bg-landing-canvas px-4 py-3 space-y-2 transition-colors"
         >
           {navLinks.map((link) => (
             <a
               key={link.name}
               href={link.href}
               onClick={(e) => handleScrollTo(e, link.href)}
-              className="block px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/[0.06] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              className="block px-3 py-2 text-sm font-medium text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-inset rounded-landing-control transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               {link.name}
             </a>
           ))}
-          <div className="pt-2 border-t border-gray-100 dark:border-white/[0.06] flex flex-col gap-2">
-            <Link
+          <div className="pt-2 border-t border-landing-border-subtle flex flex-col gap-2">
+            <ButtonLink
               to="/login"
+              variant="secondary"
+              size="md"
+              className="w-full text-center"
               onClick={() => setMobileMenuOpen(false)}
-              className="w-full text-center py-2.5 text-xs font-medium text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-white/[0.1] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               Sign In
-            </Link>
-            <Link
+            </ButtonLink>
+            <ButtonLink
               to="/register"
+              variant="primary"
+              size="md"
+              className="w-full text-center"
               onClick={() => setMobileMenuOpen(false)}
-              className="w-full text-center py-2.5 text-xs font-semibold bg-black text-white dark:bg-white dark:text-black rounded-lg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               Get Started
-            </Link>
+            </ButtonLink>
           </div>
         </nav>
       )}

@@ -8,7 +8,7 @@ import LandingFooter from '@/components/landing/LandingFooter'
 
 export default function Landing() {
   return (
-    <div className="min-h-screen flex flex-col bg-white dark:bg-black text-black dark:text-white antialiased transition-colors overflow-x-hidden selection:bg-black selection:text-white dark:selection:bg-white dark:selection:text-black">
+    <div className="landing-page min-h-screen flex flex-col bg-white dark:bg-black text-black dark:text-white antialiased transition-colors overflow-x-hidden selection:bg-black selection:text-white dark:selection:bg-white dark:selection:text-black">
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
