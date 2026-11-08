@@ -86,10 +86,11 @@ const DayColumn = memo(function DayColumn({
           onClick={() => onAddTask(dateStr)}
           aria-label={`Add task for ${format(date, 'EEEE, MMMM d')}`}
           data-tour="add-task"
-          className="w-full py-2 md:py-2.5 text-xs md:text-sm text-gray-400 hover:text-black dark:hover:text-white 
+          className="w-full py-2 md:py-2.5 text-xs md:text-sm text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white
                      border border-dashed border-gray-300 dark:border-gray-700
                      hover:border-gray-500 dark:hover:border-gray-500
                      hover:bg-gray-50 dark:hover:bg-gray-900
+                     focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white
                      transition-all mt-2 rounded"
         >
           + Add task

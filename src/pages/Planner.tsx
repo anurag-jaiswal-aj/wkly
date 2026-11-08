@@ -20,6 +20,7 @@ import { motion } from 'framer-motion'
 import { isToday, parseISO, startOfWeek } from 'date-fns'
 import { supabase } from '@/lib/supabase'
 import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
+import { calculateNextOrderIndex } from '@/utils/dndUtils'
 
 // Lazy load heavy components
 const TaskModal = lazy(() => import('@/components/TaskModal'))
@@ -43,7 +44,8 @@ export default function Planner() {
   const { tasks, loading, createTask, updateTask, deleteTask, toggleTaskComplete, reorderTasks, refetch } = useTasks(
     weekStart, 
     debouncedSearchQuery,
-    (error) => toast.showError(error)
+    (error) => toast.showError(error),
+    (info) => toast.showInfo(info)
   )
   const { isDark, toggleTheme } = useTheme()
   const { tags: allTags } = useTags()
@@ -266,7 +268,7 @@ export default function Planner() {
           description: taskData.description || null,
           date: taskData.date!,
           completed: false,
-          order_index: 0,
+          order_index: calculateNextOrderIndex(tasks, taskData.date!),
         }
         
         // Only add optional fields if they have values
@@ -400,8 +402,8 @@ export default function Planner() {
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-0 mb-3 md:mb-4">
           <h1 className="text-xl md:text-2xl font-light tracking-tight">Wkly</h1>
 
-          <div className="flex items-center gap-2 md:gap-4 text-xs md:text-sm">
-            <div className="text-gray-500 truncate max-w-[150px] sm:max-w-none">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 md:gap-4 text-xs md:text-sm">
+            <div className="text-gray-500 truncate max-w-[110px] sm:max-w-[160px] md:max-w-none">
               {user?.email}
             </div>
 
@@ -448,7 +450,7 @@ export default function Planner() {
             <button
               onClick={toggleTheme}
               aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="text-gray-500 hover:text-black dark:hover:text-white transition-colors"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
               title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
               data-tour="theme-toggle"
             >
@@ -458,7 +460,7 @@ export default function Planner() {
             <button
               onClick={() => setStatsOpen(!statsOpen)}
               aria-label="View weekly statistics"
-              className="text-gray-500 hover:text-black dark:hover:text-white transition-colors"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
               title="Weekly stats (Ctrl+S)"
               data-tour="stats"
             >
@@ -468,7 +470,7 @@ export default function Planner() {
             <button
               onClick={() => setFocusMode(true)}
               aria-label="Enter focus mode"
-              className="text-gray-500 hover:text-black dark:hover:text-white transition-colors"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
               title="Focus Mode (Ctrl+F)"
               data-tour="focus-mode"
             >
@@ -478,7 +480,7 @@ export default function Planner() {
             <button
               onClick={() => setShowShortcuts(true)}
               aria-label="View keyboard shortcuts"
-              className="text-gray-500 hover:text-black dark:hover:text-white transition-colors"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
               title="Keyboard shortcuts (?)"
               data-tour="shortcuts"
             >
@@ -488,7 +490,7 @@ export default function Planner() {
             <button
               onClick={() => setShowOnboarding(true)}
               aria-label="Show tour"
-              className="text-gray-500 hover:text-black dark:hover:text-white transition-colors"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
               title="Show tour"
               data-tour="tour-button"
             >
@@ -498,7 +500,7 @@ export default function Planner() {
             <Link
               to="/settings"
               aria-label="Account Settings"
-              className="text-gray-500 hover:text-black dark:hover:text-white transition-colors"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
               title="Settings"
             >
               <span className="material-symbols-outlined text-xl" aria-hidden="true">settings</span>
@@ -507,7 +509,7 @@ export default function Planner() {
             <button
               onClick={handleSignOut}
               aria-label="Sign out"
-              className="text-gray-500 hover:text-black dark:hover:text-white transition-colors"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
               title="Sign out"
             >
               <span className="material-symbols-outlined text-xl" aria-hidden="true">logout</span>
@@ -529,7 +531,7 @@ export default function Planner() {
                   description: parsed.description || null,
                   date: parsed.date,
                   completed: false,
-                  order_index: 0,
+                  order_index: calculateNextOrderIndex(tasks, parsed.date),
                   reminder_time: reminderTime,
                   recurrence: null,
                   recurrence_parent_id: null,

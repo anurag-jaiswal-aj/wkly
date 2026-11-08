@@ -396,7 +396,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                           aria-label={`Toggle checklist item: ${subtask.title}`}
                           aria-checked={subtask.completed}
                           role="checkbox"
-                          className="w-4 h-4 rounded border-2 border-gray-400 dark:border-gray-600 flex items-center justify-center flex-shrink-0 hover:border-gray-900 dark:hover:border-gray-100 transition-colors"
+                          className="relative w-4 h-4 rounded border-2 border-gray-400 dark:border-gray-600 flex items-center justify-center flex-shrink-0 hover:border-gray-900 dark:hover:border-gray-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white after:absolute after:-inset-2 after:content-['']"
                         >
                           {subtask.completed && (
                             <div className="w-2 h-2 bg-gray-900 dark:bg-gray-100 rounded-sm" />
@@ -409,7 +409,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                           type="button"
                           onClick={() => removeSubtask(index)}
                           aria-label={`Remove checklist item: ${subtask.title}`}
-                          className="text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 flex-shrink-0"
+                          className="text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 flex-shrink-0 p-1.5 -m-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                         >
                           <span className="material-symbols-outlined text-base">close</span>
                         </button>

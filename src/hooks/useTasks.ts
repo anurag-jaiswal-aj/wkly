@@ -4,9 +4,14 @@ import { Task, Tag, Subtask } from '@/types'
 import { startOfWeek, endOfWeek, format } from 'date-fns'
 import { applyRealtimeEvent } from '@/lib/realtimeTasks'
 import { calculateNextDate, calculateNextReminderTime } from '@/utils/recurrence'
-import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
+import { reorderColumnTasks } from '@/utils/dndUtils'
 
-export function useTasks(weekStart: Date, searchQuery?: string, onError?: (message: string) => void) {
+export function useTasks(
+  weekStart: Date,
+  searchQuery?: string,
+  onError?: (message: string) => void,
+  onInfo?: (message: string) => void
+) {
   const [tasks, setTasksState] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -44,6 +49,8 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
           subtasks(*)
         `)
         .order('order_index', { ascending: true })
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
 
       // If searching, filter by search term, otherwise filter by week
       if (searchQuery) {
@@ -87,6 +94,7 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
   }, [startDate, endDate, searchQuery, onError, setTasks])
 
   const inFlightTags = useRef<Set<string>>(new Set())
+  const inFlightToggles = useRef<Set<string>>(new Set())
 
   const fetchTaskTags = useCallback(async (taskId: string) => {
     if (inFlightTags.current.has(taskId)) return;
@@ -145,6 +153,9 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
 
   const onErrorRef = useRef(onError)
   onErrorRef.current = onError
+
+  const onInfoRef = useRef(onInfo)
+  onInfoRef.current = onInfo
 
   // Effect 1: Fetch tasks when week or search parameters change
   useEffect(() => {
@@ -321,7 +332,7 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
 
   const deleteTask = async (id: string) => {
     // Optimistically remove from local state
-    const previousTasks = tasks
+    const previousTasks = tasksRef.current
     setTasks(prevTasks => prevTasks.filter(task => task.id !== id))
     
     const { error } = await supabase
@@ -338,66 +349,190 @@ export function useTasks(weekStart: Date, searchQuery?: string, onError?: (messa
   }
 
   const toggleTaskComplete = async (id: string, completed: boolean) => {
-    // Find the task to check if it's recurring
-    const task = tasksRef.current.find(t => t.id === id)
-    
-    // Call updateTask which handles the optimistic update and rollback securely
-    const result = await updateTask(id, { completed })
-    
-    if (result.error) return result
-    
-    // If task is being completed AND has recurrence, create next instance
-    if (completed && task?.recurrence && task.recurrence !== 'none') {
-      const nextDate = calculateNextDate(task.date, task.recurrence)
-      const nextReminderTime = calculateNextReminderTime(nextDate, task.reminder_time)
-      
-      // Create the next recurring task
-      const { data: { user } } = await supabase.auth.getUser()
-      if (user) {
-        await supabase
-          .from('tasks')
-          .insert([{
-            user_id: user.id,
-            title: task.title,
-            description: task.description,
-            date: nextDate,
-            completed: false,
-            order_index: task.order_index,
-            recurrence: task.recurrence,
-            recurrence_parent_id: task.recurrence_parent_id || task.id,
-            priority: task.priority,
-            reminder_time: nextReminderTime,
-          }])
-      }
+    // Component-level memory mutex preventing concurrent toggles within the same session/tab
+    if (inFlightToggles.current.has(id)) {
+      return { error: 'Action already in progress' }
     }
-    
-    return result
+    inFlightToggles.current.add(id)
+
+    try {
+      // Find the task to check if it's recurring
+      const task = tasksRef.current.find(t => t.id === id)
+
+      // Call updateTask which handles the optimistic update and rollback securely
+      const result = await updateTask(id, { completed })
+
+      if (result.error) return result
+
+      const parentId = task?.recurrence_parent_id || task?.id
+
+      // If task is being completed AND has recurrence, create next instance
+      if (completed && task?.recurrence && task.recurrence !== 'none') {
+        const nextDate = calculateNextDate(task.date, task.recurrence)
+        const nextReminderTime = calculateNextReminderTime(nextDate, task.reminder_time)
+
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user && parentId) {
+          // Idempotency check: don't spawn if uncompleted child already exists on nextDate
+          const { data: existingChildren, error: queryError } = await supabase
+            .from('tasks')
+            .select('id, completed')
+            .eq('recurrence_parent_id', parentId)
+            .eq('date', nextDate)
+            .limit(1)
+
+          if (queryError) {
+            console.error('Failed to verify existing recurrence instances:', queryError)
+            onErrorRef.current?.('Failed to verify recurring task schedule. Please check your connection.')
+            return { error: queryError }
+          }
+
+          if (!existingChildren || existingChildren.length === 0) {
+            // Create the next recurring task
+            const { data: insertedTask, error: insertError } = await supabase
+              .from('tasks')
+              .insert([{
+                user_id: user.id,
+                title: task.title,
+                description: task.description,
+                date: nextDate,
+                completed: false,
+                order_index: task.order_index,
+                recurrence: task.recurrence,
+                recurrence_parent_id: parentId,
+                priority: task.priority,
+                reminder_time: nextReminderTime,
+                reminder_enabled: task.reminder_enabled ?? (nextReminderTime ? true : false),
+              }])
+              .select('id')
+              .single()
+
+            if (insertError) {
+              console.error('Failed to spawn next recurring task, reverting completion:', insertError)
+              // Roll back original task completion to preserve series integrity
+              const { error: rollbackError } = await supabase
+                .from('tasks')
+                .update({ completed: false })
+                .eq('id', id)
+
+              if (rollbackError) {
+                console.error('CRITICAL: Rollback failed after recurrence insert failure. Database may be inconsistent:', {
+                  insertError,
+                  rollbackError,
+                })
+                onErrorRef.current?.('Critical: Failed to schedule next recurrence, and could not revert task completion. The database may be inconsistent. Please refresh.')
+                return { error: rollbackError }
+              }
+
+              setTasks(prev => prev.map(t => t.id === id ? { ...t, completed: false } : t))
+              onErrorRef.current?.('Failed to schedule next recurrence. Task completion was reverted.')
+              return { error: insertError }
+            }
+
+            if (insertedTask) {
+              // Copy subtasks if present (schema has task_id, title, completed, order_index; NO user_id column)
+              if (task.subtasks && task.subtasks.length > 0) {
+                const { error: stErr } = await supabase.from('subtasks').insert(
+                  task.subtasks.map((st, idx) => ({
+                    task_id: insertedTask.id,
+                    title: st.title,
+                    completed: false,
+                    order_index: st.order_index ?? idx,
+                  }))
+                )
+
+                if (stErr) {
+                  console.error('Failed to copy subtasks to recurring task:', stErr)
+                  onErrorRef.current?.('Recurring task scheduled, but subtasks could not be copied.')
+                }
+              }
+
+              // Copy tags if present
+              if (task.tags && task.tags.length > 0) {
+                const { error: tagErr } = await supabase.from('task_tags').insert(
+                  task.tags.map(tag => ({
+                    task_id: insertedTask.id,
+                    tag_id: tag.id,
+                  }))
+                )
+
+                if (tagErr) {
+                  console.error('Failed to copy tags to recurring task:', tagErr)
+                  onErrorRef.current?.('Recurring task scheduled, but tags could not be copied.')
+                }
+              }
+            }
+          }
+        }
+      } else if (!completed && task?.recurrence && task.recurrence !== 'none' && parentId) {
+        // Safe uncheck: preserve future occurrence and user customizations to prevent data loss.
+        // Idempotency check prevents duplicate creation on subsequent completions.
+        onInfoRef.current?.('Task reopened. Upcoming scheduled occurrence remains on your calendar.')
+      }
+
+      return result
+    } finally {
+      inFlightToggles.current.delete(id)
+    }
   }
 
-  const reorderTasks = async (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null) => {
-    const updates: Partial<Task> = { 
-      date: newDate, 
-      order_index: newOrderIndex 
-    }
-    
-    // If time is provided, update reminder_time formatted as TIMESTAMPTZ ISO or null
-    if (newTime !== undefined) {
-      if (newTime) {
-        updates.reminder_time = newTime.includes('T')
-          ? syncReminderDate(newTime, newDate)
-          : formatReminderInstant(newDate, newTime)
-      } else {
-        updates.reminder_time = null
-      }
-    } else {
-      // Rescheduling across dates without explicit time: synchronize reminder date if present
+  const reorderTasks = async (
+    taskId: string,
+    newDate: string,
+    newOrderIndex: number,
+    newTime?: string | null,
+    overTaskId?: string
+  ) => {
+    // Guard: Direct self-drop check when target matches current placement
+    if (overTaskId && taskId === overTaskId && newTime === undefined) {
       const currentTask = tasksRef.current.find(t => t.id === taskId)
-      if (currentTask?.reminder_time) {
-        updates.reminder_time = syncReminderDate(currentTask.reminder_time, newDate)
+      if (currentTask && currentTask.date === newDate) {
+        return { error: null }
       }
     }
-    
-    return updateTask(taskId, updates)
+
+    const previousTasks = tasksRef.current
+    const targetOverId = overTaskId || (newOrderIndex >= 0 ? overTaskId : newDate) || newDate
+
+    // Use deterministic column re-indexing
+    const reorderResult = reorderColumnTasks(
+      previousTasks,
+      taskId,
+      targetOverId,
+      newDate,
+      newTime
+    )
+
+    if (!reorderResult || reorderResult.updatedTasks.length === 0) {
+      // Deterministic NO-OP: Nothing changed or invalid target
+      return { error: null }
+    }
+
+    // 1. Optimistic update
+    setTasks(reorderResult.nextTasks)
+
+    // 2. Persist changed tasks in parallel
+    try {
+      const updatePromises = reorderResult.updatedTasks.map(u =>
+        supabase
+          .from('tasks')
+          .update({
+            order_index: u.order_index,
+            date: u.date,
+            reminder_time: u.reminder_time,
+          })
+          .eq('id', u.id)
+      )
+      const results = await Promise.all(updatePromises)
+      const firstError = results.find(r => r.error)?.error
+      if (firstError) throw firstError
+      return { error: null }
+    } catch (err) {
+      console.error('Failed to persist task reorder, reconciling with server:', err)
+      await fetchTasks({ background: true })
+      onErrorRef.current?.('Failed to reorder tasks. Re-syncing with server.')
+      return { error: err }
+    }
   }
 
   return {

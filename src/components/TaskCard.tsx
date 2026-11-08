@@ -4,6 +4,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { format, parseISO } from 'date-fns'
 import { useState, memo, lazy, Suspense } from 'react'
+import { getTagContrastColor } from '@/utils/tagUtils'
 
 const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
 const TaskHistoryModal = lazy(() => import('./TaskHistoryModal'))
@@ -64,6 +65,7 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
         group p-3 md:p-4 mb-2 card cursor-grab active:cursor-grabbing
         hover:shadow-lg hover:border-gray-400 dark:hover:border-gray-500
         hover:-translate-y-0.5 transition-all duration-150
+        focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white
         ${task.completed ? 'opacity-60' : ''}
         ${isDragging ? 'shadow-2xl z-50 scale-105' : ''}
         ${getPriorityColor()}
@@ -78,9 +80,11 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
           aria-label={task.completed ? `Mark "${task.title}" as incomplete` : `Mark "${task.title}" as complete`}
           aria-checked={task.completed}
           role="checkbox"
-          className="mt-1 flex-shrink-0 w-5 h-5 rounded border-2 border-gray-400 dark:border-gray-600 
+          className="relative mt-1 flex-shrink-0 w-5 h-5 rounded border-2 border-gray-400 dark:border-gray-600
                      hover:border-black dark:hover:border-white hover:scale-110 transition-all duration-150
-                     flex items-center justify-center"
+                     flex items-center justify-center
+                     focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white
+                     after:absolute after:-inset-2 after:content-['']"
         >
           {task.completed && (
             <motion.div 
@@ -133,8 +137,8 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
               {task.tags.map((tag) => (
                 <span
                   key={tag.id}
-                  className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium text-white"
-                  style={{ backgroundColor: tag.color }}
+                  className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium"
+                  style={{ backgroundColor: tag.color, color: getTagContrastColor(tag.color) }}
                 >
                   {tag.name}
                 </span>
@@ -164,8 +168,8 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
               e.stopPropagation()
               setShowHistory(true)
             }}
-            className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-gray-600
-                       dark:hover:text-gray-300 transition-all"
+            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-gray-600
+                       dark:hover:text-gray-300 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             aria-label="View history"
             title="View history"
           >
@@ -177,8 +181,8 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
               e.stopPropagation()
               setShowDeleteConfirm(true)
             }}
-            className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-gray-900
-                       dark:hover:text-gray-100 transition-all"
+            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-gray-900
+                       dark:hover:text-gray-100 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             aria-label={`Delete task: ${task.title}`}
             title="Delete task"
           >

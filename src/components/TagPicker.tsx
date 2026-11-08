@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Tag } from '@/types'
 import { motion, AnimatePresence } from 'framer-motion'
+import { getTagContrastColor, TAG_COLORS } from '@/utils/tagUtils'
 
 interface TagPickerProps {
   selectedTags: Tag[]
@@ -9,19 +10,6 @@ interface TagPickerProps {
   onTagRemove: (tagId: string) => void
   onTagCreate: (name: string, color: string) => Promise<void>
 }
-
-const TAG_COLORS = [
-  { name: 'Blue', value: '#3B82F6' },
-  { name: 'Red', value: '#EF4444' },
-  { name: 'Green', value: '#10B981' },
-  { name: 'Yellow', value: '#F59E0B' },
-  { name: 'Purple', value: '#8B5CF6' },
-  { name: 'Pink', value: '#EC4899' },
-  { name: 'Indigo', value: '#6366F1' },
-  { name: 'Teal', value: '#14B8A6' },
-  { name: 'Orange', value: '#F97316' },
-  { name: 'Gray', value: '#6B7280' }
-]
 
 export default function TagPicker({
   selectedTags,
@@ -79,14 +67,15 @@ export default function TagPicker({
         {selectedTags.map(tag => (
           <span
             key={tag.id}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-white"
-            style={{ backgroundColor: tag.color }}
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium"
+            style={{ backgroundColor: tag.color, color: getTagContrastColor(tag.color) }}
           >
             {tag.name}
             <button
               type="button"
               onClick={() => onTagRemove(tag.id)}
-              className="hover:bg-white/20 rounded-full p-0.5 transition-colors"
+              aria-label={`Remove tag ${tag.name}`}
+              className="hover:bg-black/10 dark:hover:bg-white/20 rounded-full p-1 -m-0.5 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-current"
             >
               <span className="material-symbols-outlined text-xs">close</span>
             </button>
@@ -221,6 +210,7 @@ export default function TagPicker({
                         }`}
                         style={{ backgroundColor: color.value }}
                         title={color.name}
+                        aria-label={`Select color ${color.name}`}
                       />
                     ))}
                   </div>

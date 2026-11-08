@@ -13,12 +13,14 @@ import {
   DragEndEvent,
   DragOverlay,
   PointerSensor,
+  KeyboardSensor,
   closestCorners,
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import TaskCard from './TaskCard'
-import { resolveWeekDropTarget } from '@/utils/dndUtils'
+import { resolveWeekDropTarget, sortTasks } from '@/utils/dndUtils'
 
 interface WeekViewProps {
   weekStart: Date
@@ -26,7 +28,7 @@ interface WeekViewProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
-  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null) => void
+  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
   onAddTask: (date: string) => void
   onWeekChange: (date: Date) => void
   isSearching?: boolean
@@ -50,6 +52,9 @@ export default function WeekView({
       activationConstraint: {
         distance: 8,
       },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
     })
   )
 
@@ -59,9 +64,7 @@ export default function WeekView({
 
   const getTasksForDate = (date: Date) => {
     const dateStr = format(date, 'yyyy-MM-dd')
-    return tasks
-      .filter((task) => task.date === dateStr)
-      .sort((a, b) => a.order_index - b.order_index)
+    return sortTasks(tasks.filter((task) => task.date === dateStr))
   }
 
   const handleDragStart = (event: DragEndEvent) => {
@@ -73,7 +76,7 @@ export default function WeekView({
     const { active, over } = event
     setActiveTask(null)
 
-    if (!over) return
+    if (!over || active.id === over.id) return
 
     const taskId = active.id as string
     const overId = over.id as string
@@ -81,7 +84,7 @@ export default function WeekView({
     const dropTarget = resolveWeekDropTarget(taskId, overId, tasks)
     if (!dropTarget) return
 
-    onTaskReorder(taskId, dropTarget.targetDate, dropTarget.targetOrderIndex)
+    onTaskReorder(taskId, dropTarget.targetDate, dropTarget.targetOrderIndex, dropTarget.targetTime, dropTarget.overTaskId)
   }
 
   const goToPreviousWeek = () => {

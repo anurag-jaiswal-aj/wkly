@@ -213,8 +213,12 @@ export default function FocusMode({ tasks, onClose, onToggle }: FocusModeProps) 
                     >
                       <div className="flex items-start gap-3">
                         <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={false}
+                          aria-label={`Mark "${task.title}" as complete`}
                           onClick={() => onToggle(task.id)}
-                          className="mt-1 w-5 h-5 rounded border-2 border-gray-300 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-100 transition-colors flex-shrink-0"
+                          className="relative mt-1 w-5 h-5 rounded border-2 border-gray-300 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-100 transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-gray-100 after:absolute after:-inset-1.5 after:content-['']"
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
@@ -256,9 +260,16 @@ export default function FocusMode({ tasks, onClose, onToggle }: FocusModeProps) 
                   >
                     <div className="flex items-start gap-3">
                       <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={true}
+                        aria-label={`Mark "${task.title}" as incomplete`}
                         onClick={() => onToggle(task.id)}
-                        className="mt-1 w-5 h-5 rounded bg-gray-900 dark:bg-gray-100 hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors flex-shrink-0 flex items-center justify-center"
+                        className="relative mt-1 w-5 h-5 rounded bg-gray-900 dark:bg-gray-100 hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors flex-shrink-0 flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-gray-100 after:absolute after:-inset-1.5 after:content-['']"
                       >
+                        <span className="material-symbols-outlined text-white dark:text-black text-xs leading-none" aria-hidden="true">
+                          check
+                        </span>
                       </button>
                       <p className="text-sm leading-relaxed line-through text-gray-500 break-words flex-1 min-w-0">
                         {task.title}

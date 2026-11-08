@@ -1,9 +1,12 @@
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isToday, addMonths, subMonths, startOfWeek, endOfWeek } from 'date-fns'
 import { Task } from '@/types'
-import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, DragOverlay } from '@dnd-kit/core'
+import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, KeyboardSensor, DragOverlay } from '@dnd-kit/core'
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
 import { useState } from 'react'
+import { sortTasks } from '@/utils/dndUtils'
+import { isValidDateString } from '@/utils/reminderUtils'
 
 interface MonthViewProps {
   currentDate: Date
@@ -34,9 +37,7 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
     id: dateStr,
   })
 
-  const dayTasks = tasks
-    .filter(t => t.date === dateStr)
-    .sort((a, b) => a.order_index - b.order_index)
+  const dayTasks = sortTasks(tasks.filter(t => t.date === dateStr))
 
   const displayedTasks = dayTasks.slice(0, 3)
   const remainingCount = dayTasks.length - 3
@@ -62,7 +63,7 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
         {isCurrentMonth && (
           <button
             onClick={() => onAddTask(dateStr)}
-            className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-blue-500 transition-opacity"
+            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white p-1 rounded text-gray-600 dark:text-gray-400 hover:text-blue-500 dark:hover:text-blue-400 transition-opacity"
             aria-label={`Add task for ${format(date, 'MMMM d')}`}
           >
             <span className="material-symbols-outlined text-sm">add</span>
@@ -75,21 +76,23 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
           <div
             key={task.id}
             className="text-xs p-1.5 rounded hover:shadow-sm transition-shadow
-                     bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex items-center gap-1"
+                     bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex items-center gap-1.5"
           >
-            <input
-              type="checkbox"
-              checked={task.completed}
-              onChange={(e) => {
-                e.stopPropagation()
-                onTaskToggle(task.id, !task.completed)
-              }}
-              aria-label={`Toggle ${task.title}`}
-              className="flex-shrink-0 w-3 h-3 rounded cursor-pointer"
-            />
+            <label className="w-6 h-6 inline-flex items-center justify-center cursor-pointer flex-shrink-0">
+              <input
+                type="checkbox"
+                checked={task.completed}
+                onChange={(e) => {
+                  e.stopPropagation()
+                  onTaskToggle(task.id, !task.completed)
+                }}
+                aria-label={`Toggle ${task.title}`}
+                className="w-3.5 h-3.5 rounded cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              />
+            </label>
             <button
               onClick={() => onTaskEdit(task)}
-              className="flex-1 text-left truncate outline-none rounded focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white cursor-pointer"
+              className="flex-1 min-w-0 text-left truncate outline-none rounded py-0.5 focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white cursor-pointer"
               aria-label={`Edit task: ${task.title}`}
             >
               <span className={`${task.completed ? 'line-through text-gray-500' : ''}`}>
@@ -127,6 +130,9 @@ export default function MonthView({
       activationConstraint: {
         distance: 8,
       },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
     })
   )
 
@@ -159,10 +165,14 @@ export default function MonthView({
     const { active, over } = event
     setActiveTask(null)
 
-    if (!over) return
+    if (!over || active.id === over.id) return
 
     const taskId = active.id as string
     const newDate = over.id as string
+
+    if (!isValidDateString(newDate)) return
+    const currentTask = tasks.find(t => t.id === taskId)
+    if (currentTask && currentTask.date === newDate) return
 
     const tasksInNewDate = tasks.filter(t => t.date === newDate && t.id !== taskId)
     const newOrderIndex = tasksInNewDate.length

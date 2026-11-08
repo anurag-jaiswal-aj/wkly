@@ -26,13 +26,40 @@ test.describe('Drag and drop', () => {
     const firstCard = page.locator('text=dnd-task-a').first()
     const secondCard = page.locator('text=dnd-task-b').first()
 
-    // Drag first card to after second card
+    // Helper to read current task card titles in DOM order
+    const getTaskTitles = async () => {
+      return page.locator('[data-tour="task-card"] p.font-medium').allTextContents()
+    }
+
+    // 1. Verify initial order: dnd-task-a appears before dnd-task-b
+    const initialTitles = await getTaskTitles()
+    const indexA = initialTitles.indexOf('dnd-task-a')
+    const indexB = initialTitles.indexOf('dnd-task-b')
+    expect(indexA).toBeGreaterThanOrEqual(0)
+    expect(indexB).toBeGreaterThanOrEqual(0)
+    expect(indexA).toBeLessThan(indexB)
+
+    // 2. Perform single drag operation: first card over second card
     await firstCard.dragTo(secondCard)
 
-    // Verify order: dnd-task-b appears before dnd-task-a
-    // Removed unused titles variable
-    // Fallback simple check: ensure both exist
-    expect(await page.locator('text=dnd-task-a').count()).toBeGreaterThan(0)
-    expect(await page.locator('text=dnd-task-b').count()).toBeGreaterThan(0)
+    // 3. Verify order swapped: dnd-task-b appears before dnd-task-a
+    await expect(async () => {
+      const currentTitles = await getTaskTitles()
+      const newIndexA = currentTitles.indexOf('dnd-task-a')
+      const newIndexB = currentTitles.indexOf('dnd-task-b')
+      expect(newIndexA).toBeGreaterThanOrEqual(0)
+      expect(newIndexB).toBeGreaterThanOrEqual(0)
+      expect(newIndexB).toBeLessThan(newIndexA)
+    }).toPass({ timeout: 5000 })
+
+    // 4. Verify persisted order remains deterministic after page reload
+    await page.reload()
+    await utils.dismissOverlays(page)
+    const titlesAfterReload = await getTaskTitles()
+    const reloadIndexA = titlesAfterReload.indexOf('dnd-task-a')
+    const reloadIndexB = titlesAfterReload.indexOf('dnd-task-b')
+    expect(reloadIndexA).toBeGreaterThanOrEqual(0)
+    expect(reloadIndexB).toBeGreaterThanOrEqual(0)
+    expect(reloadIndexB).toBeLessThan(reloadIndexA)
   })
 })

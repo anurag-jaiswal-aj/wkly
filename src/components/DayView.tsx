@@ -1,10 +1,11 @@
 import { format, addDays, subDays, isToday } from 'date-fns'
 import { Task } from '@/types'
-import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
+import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, KeyboardSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
 import { useState, useEffect, useRef } from 'react'
-import { encodeSlotId, encodeUntimedId, parseReminderHour, resolveDayDropTarget } from '@/utils/dndUtils'
+import { encodeSlotId, encodeUntimedId, parseReminderHour, resolveDayDropTarget, sortTasks } from '@/utils/dndUtils'
 
 interface DayViewProps {
   currentDate: Date
@@ -14,7 +15,7 @@ interface DayViewProps {
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
   onAddTask: (date: string, time?: string) => void
-  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null) => void
+  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
 }
 
 interface TimeSlotProps {
@@ -36,9 +37,9 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onAddTask }: Ti
   })
 
   // Filter tasks for this hour
-  const hourTasks = tasks.filter(task => {
+  const hourTasks = sortTasks(tasks.filter(task => {
     return parseReminderHour(task.reminder_time) === hour
-  })
+  }))
 
   return (
     <div
@@ -60,16 +61,18 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onAddTask }: Ti
             >
               <div className="text-xs p-2 rounded bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:shadow-md transition-shadow">
                 <div className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={task.completed}
-                    onChange={(e) => {
-                      e.stopPropagation()
-                      onTaskToggle(task.id, !task.completed)
-                    }}
-                    aria-label={`Toggle ${task.title}`}
-                    className="flex-shrink-0 w-3 h-3 mt-1 rounded cursor-pointer"
-                  />
+                  <label className="w-6 h-6 inline-flex items-center justify-center cursor-pointer flex-shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={task.completed}
+                      onChange={(e) => {
+                        e.stopPropagation()
+                        onTaskToggle(task.id, !task.completed)
+                      }}
+                      aria-label={`Toggle ${task.title}`}
+                      className="w-3.5 h-3.5 rounded cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                    />
+                  </label>
                   <button
                     onClick={() => onTaskEdit(task)}
                     className="flex-1 text-left outline-none rounded focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white cursor-pointer"
@@ -92,7 +95,7 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onAddTask }: Ti
           ))}
           <button
             onClick={() => onAddTask(dateStr, timeStr)}
-            className="opacity-0 group-hover:opacity-100 w-full text-left text-xs text-gray-400 hover:text-blue-500 transition-opacity p-1"
+            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 w-full text-left text-xs text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white transition-all p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
           >
             + Add task
           </button>
@@ -121,6 +124,9 @@ export default function DayView({
       activationConstraint: {
         distance: 8,
       },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
     })
   )
 
@@ -146,7 +152,7 @@ export default function DayView({
 
   // Separate timed and untimed tasks
   const timedTasks = dayTasks.filter(t => t.reminder_time)
-  const untimedTasks = dayTasks.filter(t => !t.reminder_time).sort((a, b) => a.order_index - b.order_index)
+  const untimedTasks = sortTasks(dayTasks.filter(t => !t.reminder_time))
 
   const hours = Array.from({ length: 24 }, (_, i) => i)
 
@@ -174,7 +180,7 @@ export default function DayView({
     const { active, over } = event
     setActiveTask(null)
 
-    if (!over) return
+    if (!over || active.id === over.id) return
 
     const taskId = active.id as string
     const overId = over.id as string
@@ -182,7 +188,7 @@ export default function DayView({
     const resolved = resolveDayDropTarget(taskId, overId, tasks, dateStr)
     if (!resolved) return
 
-    onTaskReorder(taskId, resolved.targetDate, resolved.targetOrderIndex, resolved.targetTime)
+    onTaskReorder(taskId, resolved.targetDate, resolved.targetOrderIndex, resolved.targetTime, resolved.overTaskId)
   }
 
   const getCurrentTimePosition = () => {
