@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import path from 'path'
 import fs from 'fs'
+import { setupHermeticNetwork } from './utils'
 
 const SCREENSHOTS_DIR = path.join(process.cwd(), 'tests', 'e2e', 'artifacts', 'visual-review')
 if (!fs.existsSync(SCREENSHOTS_DIR)) {
@@ -17,8 +18,12 @@ const VIEWPORTS = [
 ]
 
 test.describe('Mandatory Multi-Viewport Visual Verification & Screenshot Suite', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupHermeticNetwork(page)
+  })
   for (const vp of VIEWPORTS) {
     test(`Visual audit at ${vp.name}`, async ({ page }) => {
+      test.setTimeout(90_000)
       const consoleErrors: string[] = []
       page.on('console', msg => {
         if (msg.type() === 'error') consoleErrors.push(msg.text())

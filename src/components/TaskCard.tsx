@@ -7,7 +7,6 @@ import { useState, memo, lazy, Suspense } from 'react'
 import { getTagContrastColor } from '@/utils/tagUtils'
 
 const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
-const TaskHistoryModal = lazy(() => import('./TaskHistoryModal'))
 
 interface TaskCardProps {
   task: Task
@@ -20,7 +19,6 @@ interface TaskCardProps {
 // Memoize TaskCard to prevent unnecessary re-renders
 const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, showDate }: TaskCardProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const [showHistory, setShowHistory] = useState(false)
   
   const subtasks = task.subtasks || []
   const completedSubtasks = subtasks.filter(st => st.completed).length
@@ -61,10 +59,10 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
       data-tour="task-card"
       className={`
         group p-3 md:p-4 mb-2 card
-        hover:shadow-lg hover:border-gray-400 dark:hover:border-gray-500
-        hover:-translate-y-0.5 transition-all duration-150
+        hover:shadow-md hover:border-gray-400 dark:hover:border-gray-500
+        transition-all duration-150
         ${task.completed ? 'opacity-60' : ''}
-        ${isDragging ? 'shadow-2xl z-50 scale-105' : ''}
+        ${isDragging ? 'shadow-xl z-50 scale-[1.02]' : ''}
         ${getPriorityColor()}
       `}
     >
@@ -76,7 +74,8 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
           {...listeners}
           aria-label={`Drag task: ${task.title}`}
           data-testid="drag-handle"
-          className="mt-1 flex-shrink-0 p-1 -m-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white transition-colors"
+          data-task-id={task.id}
+          className="mt-1 flex-shrink-0 p-1 -m-1 rounded text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white transition-colors"
         >
           <span className="material-symbols-outlined text-base leading-none select-none pointer-events-none" aria-hidden="true">
             drag_indicator
@@ -107,34 +106,26 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
         </button>
 
         <button
-          className="flex-1 min-w-0 text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-black dark:focus:ring-white rounded p-1 -m-1"
+          className="flex-1 min-w-0 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded p-1 -m-1"
           onClick={() => onEdit(task)}
           aria-label={`Edit task: ${task.title}`}
         >
-          <div className="flex items-center gap-2 mb-1">
-            <p className={`text-sm font-medium ${task.completed ? 'line-through text-gray-500' : 'text-gray-900 dark:text-gray-100'}`}>
+          {/* Primary Row: Title & Priority */}
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <p className={`text-sm font-medium leading-snug break-words min-w-0 ${task.completed ? 'line-through text-gray-500' : 'text-gray-900 dark:text-gray-100'}`}>
               {task.title}
             </p>
-            {showDate && (
-              <span className="text-xs px-2 py-0.5 rounded bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400">
-                {format(parseISO(task.date), 'MMM d')}
-              </span>
-            )}
             {task.priority && (
-              <span className={`text-xs px-1.5 py-0.5 rounded ${
-                task.priority === 'high' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black' :
-                task.priority === 'medium' ? 'bg-gray-600 dark:bg-gray-400 text-white dark:text-black' :
-                'bg-gray-300 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
-              }`}>
+              <span
+                aria-label={`Priority: ${task.priority}`}
+                title={`Priority: ${task.priority}`}
+                className={`text-xs px-1.5 py-0.5 rounded font-medium flex-shrink-0 ${
+                  task.priority === 'high' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black' :
+                  task.priority === 'medium' ? 'bg-gray-600 dark:bg-gray-400 text-white dark:text-black' :
+                  'bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200'
+                }`}
+              >
                 {task.priority === 'high' ? '!!!' : task.priority === 'medium' ? '!!' : '!'}
-              </span>
-            )}
-            {task.recurrence && task.recurrence !== 'none' && (
-              <span className="text-xs px-1.5 py-0.5 rounded bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 flex items-center gap-0.5" title={`Repeats ${task.recurrence}`}>
-                <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>loop</span>
-                {task.recurrence === 'daily' ? 'Daily' : 
-                 task.recurrence === 'weekly' ? 'Weekly' :
-                 task.recurrence === 'biweekly' ? 'Bi-weekly' : 'Monthly'}
               </span>
             )}
           </div>
@@ -143,12 +134,30 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
               {task.description}
             </p>
           )}
+          {/* Secondary Metadata Row: Due Date & Recurrence */}
+          {(showDate || (task.recurrence && task.recurrence !== 'none')) && (
+            <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+              {showDate && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+                  {format(parseISO(task.date), 'MMM d')}
+                </span>
+              )}
+              {task.recurrence && task.recurrence !== 'none' && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300" title={`Repeats ${task.recurrence}`}>
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">loop</span>
+                  {task.recurrence === 'daily' ? 'Daily' : 
+                   task.recurrence === 'weekly' ? 'Weekly' :
+                   task.recurrence === 'biweekly' ? 'Bi-weekly' : 'Monthly'}
+                </span>
+              )}
+            </div>
+          )}
           {task.tags && task.tags.length > 0 && (
             <div className="flex flex-wrap gap-1 mt-2">
               {task.tags.map((tag) => (
                 <span
                   key={tag.id}
-                  className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium"
+                  className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium truncate max-w-[140px]"
                   style={{ backgroundColor: tag.color, color: getTagContrastColor(tag.color) }}
                 >
                   {tag.name}
@@ -163,7 +172,7 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
                   initial={{ width: 0 }}
                   animate={{ width: `${(completedSubtasks / totalSubtasks) * 100}%` }}
                   transition={{ duration: 0.3, ease: 'easeOut' }}
-                  className="h-full bg-gradient-to-r from-gray-700 to-gray-900 dark:from-gray-300 dark:to-gray-100 rounded-full"
+                  className="h-full bg-gray-900 dark:bg-gray-100 rounded-full"
                 />
               </div>
               <span className={`text-xs font-medium ${completedSubtasks === totalSubtasks ? 'text-gray-900 dark:text-gray-100' : 'text-gray-500'}`}>
@@ -177,22 +186,9 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
           <button
             onClick={(e) => {
               e.stopPropagation()
-              setShowHistory(true)
-            }}
-            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-gray-600
-                       dark:hover:text-gray-300 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-            aria-label={`View history for: ${task.title}`}
-            title="View history"
-          >
-            <span className="material-symbols-outlined text-xl">history</span>
-          </button>
-
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
               setShowDeleteConfirm(true)
             }}
-            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-gray-900
+            className="sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-gray-600 dark:text-gray-400 hover:text-gray-900
                        dark:hover:text-gray-100 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             aria-label={`Delete task: ${task.title}`}
             title="Delete task"
@@ -214,15 +210,6 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
           message="Are you sure you want to delete this task? This action cannot be undone."
           confirmText="Delete"
           cancelText="Cancel"
-        />
-      </Suspense>
-
-      <Suspense fallback={null}>
-        <TaskHistoryModal
-          isOpen={showHistory}
-          onClose={() => setShowHistory(false)}
-          taskId={task.id}
-          taskTitle={task.title}
         />
       </Suspense>
     </motion.div>

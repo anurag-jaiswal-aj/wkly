@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface OnboardingStep {
   title: string
@@ -280,6 +281,9 @@ export default function OnboardingTour({ onComplete, isOpen }: OnboardingTourPro
     onComplete()
   }
 
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalFocusTrap(isOpen, dialogRef, handleComplete)
+
   if (!isOpen) return null
 
   const step = steps[currentStep]
@@ -287,6 +291,11 @@ export default function OnboardingTour({ onComplete, isOpen }: OnboardingTourPro
   return (
     <AnimatePresence>
       <motion.div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Welcome tour"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: { duration: 0.2 } }}
         exit={{ opacity: 0, transition: { duration: 0.15 } }}
@@ -423,7 +432,7 @@ export default function OnboardingTour({ onComplete, isOpen }: OnboardingTourPro
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1, transition: { duration: 0.2 } }}
             exit={{ scale: 0.95, opacity: 0, transition: { duration: 0.15 } }}
-            className="bg-white dark:bg-gray-950 rounded-2xl shadow-2xl max-w-md w-full p-8 pointer-events-auto relative"
+            className="bg-white dark:bg-gray-950 rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto p-6 sm:p-8 pointer-events-auto relative"
           >
             {/* Close button at top right */}
             <button

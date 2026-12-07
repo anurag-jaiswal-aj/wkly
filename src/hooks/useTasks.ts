@@ -1,17 +1,26 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/hooks/useAuth'
+import { DEMO_USER_ID, isDemoModeAllowed, loadDemoTasks, saveDemoTasks } from '@/lib/demoMode'
+import { DateRange } from '@/utils/calendarGrid'
 import { Task, Tag, Subtask } from '@/types'
 import { startOfWeek, endOfWeek, format } from 'date-fns'
 import { applyRealtimeEvent } from '@/lib/realtimeTasks'
 import { calculateNextDate, calculateNextReminderTime } from '@/utils/recurrence'
 import { reorderColumnTasks } from '@/utils/dndUtils'
+import type { OfflineQueueItem } from '@/hooks/useOfflineQueue'
+
+export type { DateRange }
 
 export function useTasks(
-  weekStart: Date,
+  dateOrRange: Date | DateRange,
   searchQuery?: string,
   onError?: (message: string) => void,
-  onInfo?: (message: string) => void
+  onInfo?: (message: string) => void,
+  onQueueOffline?: (item: Omit<OfflineQueueItem, 'id' | 'timestamp'>) => void
 ) {
+  const { user } = useAuth()
+  const userId = user?.id ?? null
   const [tasks, setTasksState] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -25,9 +34,12 @@ export function useTasks(
     });
   }, []);
 
-  const weekEnd = endOfWeek(weekStart, { weekStartsOn: 1 })
-  const startDate = format(startOfWeek(weekStart, { weekStartsOn: 1 }), 'yyyy-MM-dd')
-  const endDate = format(weekEnd, 'yyyy-MM-dd')
+  const startDate = dateOrRange instanceof Date
+    ? format(startOfWeek(dateOrRange, { weekStartsOn: 1 }), 'yyyy-MM-dd')
+    : dateOrRange.startDate
+  const endDate = dateOrRange instanceof Date
+    ? format(endOfWeek(dateOrRange, { weekStartsOn: 1 }), 'yyyy-MM-dd')
+    : dateOrRange.endDate
 
   const startDateRef = useRef(startDate)
   startDateRef.current = startDate
@@ -39,11 +51,40 @@ export function useTasks(
   searchQueryRef.current = searchQuery
 
   const reorderOpCount = useRef(0)
+  const viewScopeGeneration = useRef(0)
+  const prevUserIdRef = useRef(userId)
+
+  useEffect(() => {
+    viewScopeGeneration.current += 1
+    if (prevUserIdRef.current !== userId) {
+      prevUserIdRef.current = userId
+      setTasks([])
+      tasksRef.current = []
+    }
+  }, [userId, startDate, endDate, searchQuery, setTasks])
 
   const fetchTasks = useCallback(async (options?: { abortSignal?: AbortSignal; background?: boolean }): Promise<{ success: boolean; error?: unknown }> => {
     try {
       if (!options?.background) setLoading(true)
+
+      if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
+        const allDemo = loadDemoTasks()
+        const q = searchQueryRef.current?.trim().toLowerCase()
+        const filtered = q
+          ? allDemo.filter(
+              (t) =>
+                t.title.toLowerCase().includes(q) ||
+                (t.description || '').toLowerCase().includes(q)
+            )
+          : allDemo.filter(
+              (t) => t.date >= startDateRef.current && t.date <= endDateRef.current
+            )
+        setTasks(filtered)
+        setLoading(false)
+        return { success: true }
+      }
       const fetchOpId = reorderOpCount.current
+      const fetchScopeGen = viewScopeGeneration.current
       let query = supabase
         .from('tasks')
         .select(`
@@ -67,6 +108,9 @@ export function useTasks(
       const { data, error } = await query
 
       if (options?.abortSignal?.aborted) return { success: false, error: new Error('Aborted') }
+      if (viewScopeGeneration.current !== fetchScopeGen) {
+        return { success: false, error: new Error('Stale fetch superseded by view/account change') }
+      }
 
       if (error) {
         console.error('Supabase query error:', { message: error.message, code: (error as { code?: string }).code })
@@ -94,14 +138,14 @@ export function useTasks(
     } catch (error) {
       if (options?.abortSignal?.aborted) return { success: false, error }
       console.error('Error fetching tasks:', error instanceof Error ? error.message : 'Unknown error')
-      onError?.('Failed to load tasks. Please refresh the page.')
+      onErrorRef.current?.('Failed to load tasks. Please refresh the page.')
       return { success: false, error }
     } finally {
       if (!options?.abortSignal?.aborted && !options?.background) {
         setLoading(false)
       }
     }
-  }, [startDate, endDate, searchQuery, onError, setTasks])
+  }, [userId, startDate, endDate, searchQuery, setTasks])
 
   const inFlightTags = useRef<Set<string>>(new Set())
   const inFlightToggles = useRef<Set<string>>(new Set())
@@ -179,6 +223,10 @@ export function useTasks(
 
   // Effect 2: Persistent Realtime subscription decoupled from week/search changes
   useEffect(() => {
+    if (!userId || (userId === DEMO_USER_ID && isDemoModeAllowed())) {
+      return
+    }
+
     let channel: ReturnType<typeof supabase.channel> | undefined;
     let isMounted = true;
 
@@ -262,7 +310,27 @@ export function useTasks(
         .on(
           'postgres_changes',
           {
-            event: '*',
+            event: 'INSERT',
+            schema: 'public',
+            table: 'subtasks',
+            filter: `user_id=eq.${user.id}`
+          },
+          handleSubtaskPayload
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'subtasks',
+            filter: `user_id=eq.${user.id}`
+          },
+          handleSubtaskPayload
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'DELETE',
             schema: 'public',
             table: 'subtasks'
           },
@@ -282,9 +350,82 @@ export function useTasks(
       isMounted = false;
       if (channel) supabase.removeChannel(channel)
     }
-  }, [setTasks, fetchTaskTags, fetchTaskSubtasks])
+  }, [userId, setTasks, fetchTaskTags, fetchTaskSubtasks])
 
-  const createTask = async (task: Omit<Task, 'id' | 'user_id' | 'created_at'>) => {
+  const createTask = async (
+    task: Omit<Task, 'id' | 'user_id' | 'created_at'>,
+    subtasks?: Array<{ title: string; completed: boolean; order_index: number }>,
+    _tagIds?: string[],
+    optimisticTags?: import('@/types').Tag[]
+  ) => {
+    if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
+      const nowIso = new Date().toISOString()
+      const newId = `demo-task-${Date.now()}`
+      const newTask: Task = {
+        ...task,
+        id: newId,
+        user_id: DEMO_USER_ID,
+        version: 1,
+        created_at: nowIso,
+        tags: optimisticTags || [],
+        subtasks: (subtasks || []).map((st, idx) => ({
+          id: `demo-sub-${newId}-${idx}`,
+          task_id: newId,
+          title: st.title,
+          completed: st.completed,
+          order_index: st.order_index,
+          created_at: nowIso,
+        })),
+      }
+      saveDemoTasks([...loadDemoTasks(), newTask])
+      setTasks((prev) => [...prev, newTask])
+      return { data: newTask, error: null }
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline && userId) {
+      const cleanTask = Object.fromEntries(
+        Object.entries({ ...task, user_id: userId }).filter(([, v]) => v !== undefined)
+      )
+      const tempId = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `offline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      const nowIso = new Date().toISOString()
+      const optimisticTask: Task = {
+        id: tempId,
+        user_id: userId,
+        title: (task.title ?? '').toString(),
+        description: task.description,
+        date: task.date ?? format(new Date(), 'yyyy-MM-dd'),
+        completed: task.completed ?? false,
+        order_index: task.order_index ?? 0,
+        priority: task.priority ?? null,
+        recurrence: task.recurrence ?? null,
+        reminder_time: task.reminder_time ?? null,
+        version: 1,
+        created_at: nowIso,
+        subtasks: (subtasks || []).map((st, idx) => ({
+          id: `temp-subtask-${tempId}-${idx}`,
+          task_id: tempId,
+          user_id: userId,
+          title: st.title || '',
+          completed: st.completed ?? false,
+          order_index: st.order_index ?? idx,
+          created_at: nowIso,
+          updated_at: nowIso,
+        })),
+        tags: [],
+      }
+      setTasks((prev) => [...prev, optimisticTask])
+      onQueueOffline({
+        action: 'create',
+        table: 'tasks',
+        data: {
+          p_task: { ...cleanTask, id: tempId },
+          p_subtasks: subtasks || [],
+          p_tag_ids: _tagIds || [],
+        },
+      })
+      return { data: optimisticTask, error: null }
+    }
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { error: 'Not authenticated' }
 
@@ -293,11 +434,11 @@ export function useTasks(
       Object.entries({ ...task, user_id: user.id }).filter(([, v]) => v !== undefined)
     )
 
-    const { data, error } = await supabase
-      .from('tasks')
-      .insert(cleanTask)
-      .select()
-      .single()
+    const { data, error } = await supabase.rpc('create_task', {
+      p_task: cleanTask,
+      p_subtasks: subtasks || [],
+      p_tag_ids: _tagIds || [],
+    })
 
     if (error) {
       console.error('Error creating task:', {
@@ -307,16 +448,65 @@ export function useTasks(
     }
 
     if (!error && data) {
-      // Optimistically add to local state
-      setTasks(prevTasks => [...prevTasks, data])
+      const created = data as Task
+      const enrichedTask: Task = {
+        ...created,
+        subtasks: (subtasks || []).map((st, idx) => ({
+          id: `temp-subtask-${created.id}-${idx}`,
+          task_id: created.id,
+          title: st.title,
+          completed: st.completed,
+          order_index: st.order_index,
+          created_at: created.created_at,
+        })),
+        ...(optimisticTags ? { tags: optimisticTags } : {}),
+      }
+      setTasks(prevTasks =>
+        prevTasks.some(t => t.id === enrichedTask.id) ? prevTasks : [...prevTasks, enrichedTask]
+      )
     }
 
     return { data, error }
   }
 
-  const updateTask = async (id: string, updates: Partial<Task>) => {
+  const updateTask = async (
+    id: string,
+    updates: Partial<Task>,
+    subtasks?: Array<{ title: string; completed: boolean; order_index: number }>,
+    _tagIds?: string[],
+    optimisticTags?: import('@/types').Tag[]
+  ) => {
+    if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
+      const nextAll = loadDemoTasks().map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              ...updates,
+              ...(optimisticTags !== undefined ? { tags: optimisticTags } : {}),
+              ...(subtasks !== undefined
+                ? {
+                    subtasks: subtasks.map((st, idx) => ({
+                      id: `demo-sub-${id}-${idx}`,
+                      task_id: id,
+                      title: st.title,
+                      completed: st.completed,
+                      order_index: st.order_index,
+                      created_at: new Date().toISOString(),
+                    })),
+                  }
+                : {}),
+            }
+          : t
+      )
+      saveDemoTasks(nextAll)
+      const updated = nextAll.find((t) => t.id === id) || null
+      setTasks((prev) => prev.map((t) => (t.id === id && updated ? updated : t)))
+      return { data: updated, error: null }
+    }
     // Capture state for potential rollback
-    const previousTasks = tasksRef.current;
+    const previousTasks = tasksRef.current
+    const targetTask = tasksRef.current.find(t => t.id === id)
+    const expectedVersion = targetTask?.version ?? 1
 
     // Optimistic update
     setTasks(prevTasks =>
@@ -324,41 +514,130 @@ export function useTasks(
         task.id === id ? { ...task, ...updates } : task
       )
     )
-    
-    const { data, error } = await supabase
-      .from('tasks')
-      .update(updates)
-      .eq('id', id)
-      .select()
-      .single()
 
-    // Revert on error
+    if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline) {
+      onQueueOffline({
+        action: 'update',
+        table: 'tasks',
+        data: {
+          p_id: id,
+          p_expected_version: expectedVersion,
+          p_patch: updates,
+          p_subtasks: subtasks ?? null,
+          p_tag_ids: _tagIds ?? null,
+        },
+      })
+      return { data: targetTask ? { ...targetTask, ...updates } : null, error: null }
+    }
+
+    const { data, error } = await supabase.rpc('update_task', {
+      p_id: id,
+      p_expected_version: expectedVersion,
+      p_patch: updates,
+      p_subtasks: subtasks ?? null,
+      p_tag_ids: _tagIds ?? null,
+    })
+
+    // Revert on error (targeted per-task rollback so concurrent edits are preserved)
     if (error) {
-      setTasks(previousTasks)
+      if (targetTask) {
+        setTasks(prevTasks => prevTasks.map(t => (t.id === id ? targetTask : t)))
+      } else {
+        setTasks(previousTasks)
+      }
+    } else if (data) {
+      const updated = data as Task
+      setTasks(prevTasks =>
+        prevTasks.map(t => (t.id === id ? { ...t, ...updated } : t))
+      )
     }
 
     return { data, error }
   }
 
   const deleteTask = async (id: string) => {
+    if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
+      saveDemoTasks(loadDemoTasks().filter((t) => t.id !== id))
+      setTasks((prev) => prev.filter((t) => t.id !== id))
+      return { error: null }
+    }
     // Optimistically remove from local state
-    const previousTasks = tasksRef.current
+    const opScopeGen = viewScopeGeneration.current
+    const previousTask = tasksRef.current.find(t => t.id === id)
     setTasks(prevTasks => prevTasks.filter(task => task.id !== id))
-    
-    const { error } = await supabase
-      .from('tasks')
-      .delete()
-      .eq('id', id)
 
-    // Revert on error
+    if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline) {
+      onQueueOffline({
+        action: 'delete',
+        table: 'tasks',
+        data: {
+          p_id: id,
+          p_expected_version: previousTask?.version ?? 1,
+        },
+      })
+      return { error: null }
+    }
+
+    const { error } = await supabase.rpc('delete_task', {
+      p_id: id,
+      p_expected_version: previousTask?.version ?? 1,
+    })
+
+    // Targeted rollback on error: re-insert only if still in the same view scope
     if (error) {
-      setTasks(previousTasks)
+      if (previousTask && viewScopeGeneration.current === opScopeGen) {
+        setTasks(prevTasks => {
+          if (prevTasks.some(t => t.id === id)) return prevTasks
+          return [...prevTasks, previousTask]
+        })
+      }
+      onError?.(
+        (error as { code?: string }).code === 'PT409'
+          ? 'Task was modified elsewhere. Please refresh.'
+          : 'Failed to delete task.'
+      )
     }
 
     return { error }
   }
 
   const toggleTaskComplete = async (id: string, completed: boolean) => {
+    if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
+      const existingAll = loadDemoTasks()
+      let nextAll = existingAll.map((t) => (t.id === id ? { ...t, completed } : t))
+      const updated = nextAll.find((t) => t.id === id) || null
+
+      if (completed && updated?.recurrence && updated.recurrence !== 'none') {
+        const parentId = updated.recurrence_parent_id || updated.id
+        const nextDate = calculateNextDate(updated.date, updated.recurrence)
+        const alreadyExists = nextAll.some(
+          (t) => t.recurrence_parent_id === parentId && t.date === nextDate
+        )
+        if (!alreadyExists) {
+          const nextReminderTime = calculateNextReminderTime(nextDate, updated.reminder_time)
+          const nextTask: Task = {
+            ...updated,
+            id: `demo-task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            date: nextDate,
+            completed: false,
+            recurrence_parent_id: parentId,
+            reminder_time: nextReminderTime,
+            reminder_enabled: updated.reminder_enabled ?? Boolean(nextReminderTime),
+            created_at: new Date().toISOString(),
+            subtasks: updated.subtasks?.map((st) => ({ ...st, completed: false })),
+          }
+          nextAll = [...nextAll, nextTask]
+          setTasks((prev) => [...prev.map((t) => (t.id === id ? updated : t)), nextTask])
+        } else {
+          setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)))
+        }
+      } else {
+        setTasks((prev) => prev.map((t) => (t.id === id && updated ? updated : t)))
+      }
+
+      saveDemoTasks(nextAll)
+      return { data: updated, error: null }
+    }
     // Component-level memory mutex preventing concurrent toggles within the same session/tab
     if (inFlightToggles.current.has(id)) {
       return { error: 'Action already in progress' }
@@ -368,119 +647,78 @@ export function useTasks(
     try {
       // Find the task to check if it's recurring
       const task = tasksRef.current.find(t => t.id === id)
+      const previousTask = task ? { ...task } : null
 
-      // Call updateTask which handles the optimistic update and rollback securely
-      const result = await updateTask(id, { completed })
+      // Optimistic update
+      setTasks(prev => prev.map(t => (t.id === id ? { ...t, completed } : t)))
 
-      if (result.error) return result
-
+      let nextTaskPayload: Record<string, unknown> | null = null
       const parentId = task?.recurrence_parent_id || task?.id
 
-      // If task is being completed AND has recurrence, create next instance
-      if (completed && task?.recurrence && task.recurrence !== 'none') {
+      if (completed && task?.recurrence && task.recurrence !== 'none' && parentId) {
         const nextDate = calculateNextDate(task.date, task.recurrence)
         const nextReminderTime = calculateNextReminderTime(nextDate, task.reminder_time)
-
-        const { data: { user } } = await supabase.auth.getUser()
-        if (user && parentId) {
-          // Idempotency check: don't spawn if uncompleted child already exists on nextDate
-          const { data: existingChildren, error: queryError } = await supabase
-            .from('tasks')
-            .select('id, completed')
-            .eq('recurrence_parent_id', parentId)
-            .eq('date', nextDate)
-            .limit(1)
-
-          if (queryError) {
-            console.error('Failed to verify existing recurrence instances:', queryError)
-            onErrorRef.current?.('Failed to verify recurring task schedule. Please check your connection.')
-            return { error: queryError }
-          }
-
-          if (!existingChildren || existingChildren.length === 0) {
-            // Create the next recurring task
-            const { data: insertedTask, error: insertError } = await supabase
-              .from('tasks')
-              .insert([{
-                user_id: user.id,
-                title: task.title,
-                description: task.description,
-                date: nextDate,
-                completed: false,
-                order_index: task.order_index,
-                recurrence: task.recurrence,
-                recurrence_parent_id: parentId,
-                priority: task.priority,
-                reminder_time: nextReminderTime,
-                reminder_enabled: task.reminder_enabled ?? (nextReminderTime ? true : false),
-              }])
-              .select('id')
-              .single()
-
-            if (insertError) {
-              console.error('Failed to spawn next recurring task, reverting completion:', insertError)
-              // Roll back original task completion to preserve series integrity
-              const { error: rollbackError } = await supabase
-                .from('tasks')
-                .update({ completed: false })
-                .eq('id', id)
-
-              if (rollbackError) {
-                console.error('CRITICAL: Rollback failed after recurrence insert failure. Database may be inconsistent:', {
-                  insertError,
-                  rollbackError,
-                })
-                onErrorRef.current?.('Critical: Failed to schedule next recurrence, and could not revert task completion. The database may be inconsistent. Please refresh.')
-                return { error: rollbackError }
-              }
-
-              setTasks(prev => prev.map(t => t.id === id ? { ...t, completed: false } : t))
-              onErrorRef.current?.('Failed to schedule next recurrence. Task completion was reverted.')
-              return { error: insertError }
-            }
-
-            if (insertedTask) {
-              // Copy subtasks if present (schema has task_id, title, completed, order_index; NO user_id column)
-              if (task.subtasks && task.subtasks.length > 0) {
-                const { error: stErr } = await supabase.from('subtasks').insert(
-                  task.subtasks.map((st, idx) => ({
-                    task_id: insertedTask.id,
-                    title: st.title,
-                    completed: false,
-                    order_index: st.order_index ?? idx,
-                  }))
-                )
-
-                if (stErr) {
-                  console.error('Failed to copy subtasks to recurring task:', stErr)
-                  onErrorRef.current?.('Recurring task scheduled, but subtasks could not be copied.')
-                }
-              }
-
-              // Copy tags if present
-              if (task.tags && task.tags.length > 0) {
-                const { error: tagErr } = await supabase.from('task_tags').insert(
-                  task.tags.map(tag => ({
-                    task_id: insertedTask.id,
-                    tag_id: tag.id,
-                  }))
-                )
-
-                if (tagErr) {
-                  console.error('Failed to copy tags to recurring task:', tagErr)
-                  onErrorRef.current?.('Recurring task scheduled, but tags could not be copied.')
-                }
-              }
-            }
-          }
+        nextTaskPayload = {
+          title: task.title,
+          description: task.description,
+          date: nextDate,
+          order_index: task.order_index,
+          recurrence: task.recurrence,
+          recurrence_parent_id: parentId,
+          priority: task.priority,
+          reminder_time: nextReminderTime,
+          reminder_enabled: task.reminder_enabled ?? (nextReminderTime ? true : false),
         }
-      } else if (!completed && task?.recurrence && task.recurrence !== 'none' && parentId) {
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline) {
+        onQueueOffline({
+          action: 'update',
+          table: 'tasks',
+          data: {
+            rpc: 'toggle_task_complete',
+            p_id: id,
+            p_expected_version: task?.version ?? 1,
+            p_completed: completed,
+            p_next_task: nextTaskPayload,
+          },
+        })
+        return { error: null }
+      }
+
+      const { data, error } = await supabase.rpc('toggle_task_complete', {
+        p_id: id,
+        p_expected_version: task?.version ?? 1,
+        p_completed: completed,
+        p_next_task: nextTaskPayload,
+      })
+
+      if (error) {
+        if (previousTask) {
+          setTasks(prev => prev.map(t => (t.id === id ? previousTask : t)))
+        }
+        if ((error as { code?: string }).code === 'PT409') {
+          onErrorRef.current?.('Task was modified elsewhere. Please refresh.')
+        } else {
+          onErrorRef.current?.('Failed to update task completion.')
+        }
+        return { error }
+      }
+
+      if (data) {
+        setTasks(prev =>
+          prev.map(t =>
+            t.id === id ? { ...(data as Task), subtasks: t.subtasks, tags: t.tags } : t
+          )
+        )
+      }
+
+      if (!completed && task?.recurrence && task.recurrence !== 'none' && parentId) {
         // Safe uncheck: preserve future occurrence and user customizations to prevent data loss.
-        // Idempotency check prevents duplicate creation on subsequent completions.
         onInfoRef.current?.('Task reopened. Upcoming scheduled occurrence remains on your calendar.')
       }
 
-      return result
+      return { data: data as Task | null, error: null }
     } finally {
       inFlightToggles.current.delete(id)
     }
@@ -524,21 +762,42 @@ export function useTasks(
     // 1. Optimistic update
     setTasks(reorderResult.nextTasks)
 
-    // 2. Persist changed tasks in parallel
+    if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
+      const reorderedById = new Map(reorderResult.nextTasks.map((t) => [t.id, t]))
+      saveDemoTasks(loadDemoTasks().map((t) => reorderedById.get(t.id) ?? t))
+      return { error: null }
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setTasks(previousTasks)
+      onError?.('Reordering tasks requires an internet connection.')
+      return { error: new Error('Offline') }
+    }
+
+    // 2. Persist changed tasks via atomic OCC RPC
     try {
-      const updatePromises = reorderResult.updatedTasks.map(u =>
-        supabase
-          .from('tasks')
-          .update({
-            order_index: u.order_index,
-            date: u.date,
-            reminder_time: u.reminder_time,
-          })
-          .eq('id', u.id)
+      const occUpdates = reorderResult.updatedTasks.map(u => {
+        const current = tasksRef.current.find(t => t.id === u.id)
+        return {
+          ...u,
+          expected_version: current?.version ?? 1,
+        }
+      })
+      const { error: rpcError } = await supabase.rpc('reorder_tasks_occ', {
+        p_updates: occUpdates,
+      })
+      if (rpcError) throw rpcError
+
+      const expectedById = new Map(occUpdates.map(u => [u.id, u.expected_version]))
+      setTasks(prevTasks =>
+        prevTasks.map(t => {
+          const expected = expectedById.get(t.id)
+          if (expected !== undefined && (t.version ?? 1) === expected) {
+            return { ...t, version: expected + 1 }
+          }
+          return t
+        })
       )
-      const results = await Promise.all(updatePromises)
-      const firstError = results.find(r => r.error)?.error
-      if (firstError) throw firstError
       return { error: null }
     } catch (err) {
       console.error('Failed to persist task reorder, reconciling with server:', err)

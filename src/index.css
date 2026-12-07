@@ -99,6 +99,13 @@
   font-size: 0.875rem !important;
   font-weight: 500 !important;
   border-radius: 0.5rem !important;
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+.dark .skip-link:focus {
+  background-color: #ffffff !important;
+  color: #000000 !important;
 }
 
 @layer components {
@@ -152,7 +159,7 @@
   /* Typography / Text (Verified WCAG AA / AAA against light canvas & card) */
   --landing-text-primary: #111827;   /* Contrast ~15.2:1 against canvas */
   --landing-text-secondary: #4B5563; /* Contrast ~6.8:1 against canvas */
-  --landing-text-tertiary: #6B7280;  /* Contrast ~5.1:1 against canvas */
+  --landing-text-tertiary: #4B5563;  /* Contrast >= 4.5:1 against inset */
   --landing-text-muted: #9CA3AF;
   --landing-text-inverse: #FFFFFF;
 
@@ -189,7 +196,7 @@
   /* Typography / Text (Verified WCAG AA / AAA against dark card & elevated) */
   --landing-text-primary: #F9FAFB;   /* Contrast > 18:1 against canvas */
   --landing-text-secondary: #9CA3AF; /* Contrast ~7.4:1 against dark card */
-  --landing-text-tertiary: #A1A1AA;  /* Contrast ~7.53:1 against dark card */
+  --landing-text-tertiary: #8B929E;  /* Contrast ~6.0:1 against dark card */
   --landing-text-muted: #71717A;
   --landing-text-inverse: #111827;
 
@@ -214,6 +221,7 @@
 }
 
 /* Landing Page Typography Levels */
+@layer components {
 .landing-display {
   font-family: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: clamp(2.25rem, 5vw, 3.75rem);
@@ -280,4 +288,5 @@
   line-height: 1.4;
   letter-spacing: -0.01em;
   font-feature-settings: 'tnum' on, 'zero' on;
+}
 }

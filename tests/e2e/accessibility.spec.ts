@@ -1,24 +1,26 @@
 import { test, expect } from '@playwright/test'
+import { format, addDays } from 'date-fns'
 import * as utils from './utils'
 
 test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () => {
   test.beforeEach(async ({ page }) => {
     const creds = await utils.createAndSignInTestUser(page)
-    if (!creds) test.skip()
+    expect(creds).toBeTruthy()
     await page.goto('/planner')
     await utils.dismissOverlays(page)
   })
 
   test('Focus Mode task completion controls have accessible names, checkbox roles, and visible state', async ({ page }) => {
     await utils.createTaskQuickAdd(page, 'A11y Focus Task')
-    await expect(page.locator('text=A11y Focus Task')).toBeVisible()
+    await expect(page.locator('[data-tour="task-card"]').filter({ hasText: 'A11y Focus Task' })).toBeVisible()
 
     // Enter Focus Mode via top nav button
     await page.locator('button[aria-label="Enter focus mode"]').click()
     await expect(page.locator('h1:has-text("Focus Mode")')).toBeVisible()
 
-    // Verify pending task checkbox control
-    const pendingCheckbox = page.locator('button[role="checkbox"][aria-label="Mark \\"A11y Focus Task\\" as complete"]')
+    // Verify pending task checkbox control in Focus Mode
+    const focusContainer = page.locator('.fixed.inset-0')
+    const pendingCheckbox = focusContainer.locator('button[role="checkbox"][aria-label="Mark \\"A11y Focus Task\\" as complete"]')
     await expect(pendingCheckbox).toBeVisible()
     expect(await pendingCheckbox.getAttribute('aria-checked')).toBe('false')
 
@@ -33,7 +35,7 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.keyboard.press('Space')
 
     // Verify moved to completed section with updated ARIA state
-    const completedCheckbox = page.locator('button[role="checkbox"][aria-label="Mark \\"A11y Focus Task\\" as incomplete"]')
+    const completedCheckbox = focusContainer.locator('button[role="checkbox"][aria-label="Mark \\"A11y Focus Task\\" as incomplete"]')
     await expect(completedCheckbox).toBeVisible()
     expect(await completedCheckbox.getAttribute('aria-checked')).toBe('true')
   })
@@ -86,18 +88,19 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     // Verify top nav icons meet >= 24px
     const navButtons = page.locator('header button, [data-tour="theme-toggle"], [data-tour="stats"], [data-tour="focus-mode"], [data-tour="shortcuts"]')
     const count = await navButtons.count()
+    expect(count).toBeGreaterThan(0)
     for (let i = 0; i < count; i++) {
-      const btnBox = await navButtons.nth(i).boundingBox()
-      if (btnBox && btnBox.width > 0) {
-        expect(btnBox.width).toBeGreaterThanOrEqual(24)
-        expect(btnBox.height).toBeGreaterThanOrEqual(24)
-      }
+      const btn = navButtons.nth(i)
+      const btnBox = await btn.boundingBox()
+      expect(btnBox).not.toBeNull()
+      expect(btnBox!.width).toBeGreaterThanOrEqual(24)
+      expect(btnBox!.height).toBeGreaterThanOrEqual(24)
     }
   })
 
   test('Hidden action buttons reveal visible focus indicators when navigated via keyboard Tab', async ({ page }) => {
     await utils.createTaskQuickAdd(page, 'Keyboard Focus Task')
-    const taskCard = page.locator('text=Keyboard Focus Task').first()
+    const taskCard = page.locator('[data-tour="task-card"]').filter({ hasText: 'Keyboard Focus Task' })
     await expect(taskCard).toBeVisible()
 
     // Focus edit button and tab into history / delete action buttons
@@ -107,24 +110,20 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
 
     const historyBtn = page.locator('button[aria-label="View history for: Keyboard Focus Task"]')
     await expect(historyBtn).toBeFocused()
-
-    // Check computed opacity when focused
-    const historyOpacity = await historyBtn.evaluate((el) => window.getComputedStyle(el).opacity)
-    expect(Number(historyOpacity)).toBe(1)
+    await expect(historyBtn).toHaveCSS('opacity', '1')
 
     // Tab to delete button
     await page.keyboard.press('Tab')
     const deleteBtn = page.locator('button[aria-label="Delete task: Keyboard Focus Task"]')
     await expect(deleteBtn).toBeFocused()
-    const deleteOpacity = await deleteBtn.evaluate((el) => window.getComputedStyle(el).opacity)
-    expect(Number(deleteOpacity)).toBe(1)
+    await expect(deleteBtn).toHaveCSS('opacity', '1')
   })
 
   test('Keyboard drag-and-drop lifts, shifts, and drops task reorder with relative position assertion', async ({ page }) => {
     await utils.createTaskQuickAdd(page, 'Task Key 1')
     await utils.createTaskQuickAdd(page, 'Task Key 2')
-    await expect(page.locator('text=Task Key 1')).toBeVisible()
-    await expect(page.locator('text=Task Key 2')).toBeVisible()
+    await expect(page.locator('[data-tour="task-card"]').filter({ hasText: 'Task Key 1' })).toBeVisible()
+    await expect(page.locator('[data-tour="task-card"]').filter({ hasText: 'Task Key 2' })).toBeVisible()
 
     // Helper to get card titles in DOM order
     const getCardTitles = async () => page.locator('[data-tour="task-card"] p.font-medium').allTextContents()
@@ -169,8 +168,8 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
   test('Keyboard drag-and-drop cancellation via Escape restores original position', async ({ page }) => {
     await utils.createTaskQuickAdd(page, 'Task Cancel A')
     await utils.createTaskQuickAdd(page, 'Task Cancel B')
-    await expect(page.locator('text=Task Cancel A')).toBeVisible()
-    await expect(page.locator('text=Task Cancel B')).toBeVisible()
+    await expect(page.locator('[data-tour="task-card"]').filter({ hasText: 'Task Cancel A' })).toBeVisible()
+    await expect(page.locator('[data-tour="task-card"]').filter({ hasText: 'Task Cancel B' })).toBeVisible()
 
     const getCardTitles = async () => page.locator('[data-tour="task-card"] p.font-medium').allTextContents()
     const initialTitles = await getCardTitles()
@@ -208,27 +207,50 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.locator('button[aria-label="Day view"]').click()
     await page.waitForTimeout(100)
 
-    await utils.createTaskQuickAdd(page, 'Day Timed Task')
-    await expect(page.locator('text=Day Timed Task')).toBeVisible()
+    await utils.createTaskQuickAdd(page, 'Day Timed Task at 9am')
 
-    // Day timed task item has accessible drag handle
+    // Day timed task item has accessible drag handle in the 9:00 AM slot
     const dayDragHandle = page.locator('button[aria-label="Drag task: Day Timed Task"]').first()
     await expect(dayDragHandle).toBeVisible()
     await dayDragHandle.focus()
     await expect(dayDragHandle).toBeFocused()
 
-    // Escape cancellation test in DayView
+    // Lift task via Space
     await page.keyboard.press('Space')
-    await page.keyboard.press('Escape')
-    await expect(page.locator('text=Day Timed Task')).toBeVisible()
+    await page.waitForTimeout(100)
+
+    // Move to next time slot (10:00 AM) via ArrowDown
+    await page.keyboard.press('ArrowDown')
+    await page.waitForTimeout(100)
+
+    // Drop task via Space
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(300)
+
+    // Assert task reordered to the new time slot (10:00 AM)
+    const slot10am = page.locator('.min-h-full > div').filter({ hasText: '10:00 AM' })
+    await expect(slot10am.getByText('Day Timed Task')).toBeVisible()
+
+    const slot9am = page.locator('.min-h-full > div').filter({ hasText: '9:00 AM' })
+    await expect(slot9am.getByText('Day Timed Task')).not.toBeVisible()
+
+    // Verify state updated with the new reminder time
+    const state = utils.getPageState(page)
+    const moved = state?.tasks.find(t => t.title === 'Day Timed Task')
+    expect(moved?.reminder_time).toBeTruthy()
+    expect(new Date(moved!.reminder_time!).getHours()).toBe(10)
+
+    // Drag handle retains focus
+    await expect(page.locator('button[aria-label="Drag task: Day Timed Task"]').first()).toBeFocused()
   })
 
   test('MonthView keyboard drag-and-drop and nested controls preserve accessibility', async ({ page }) => {
-    await page.locator('button[aria-label="Month view"]').click()
-    await page.waitForTimeout(100)
-
     await utils.createTaskQuickAdd(page, 'Month Drag Task')
-    await expect(page.locator('text=Month Drag Task')).toBeVisible()
+    await page.locator('button[aria-label="Month view"]').click()
+    await page.waitForTimeout(200)
+
+    const monthTaskBtn = page.locator('button[aria-label="Edit task: Month Drag Task"]')
+    await expect(monthTaskBtn).toBeVisible()
 
     // Month task item has accessible drag handle
     const monthDragHandle = page.locator('button[aria-label="Drag task: Month Drag Task"]').first()
@@ -242,10 +264,28 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     const editBtn = page.locator('button[aria-label="Edit task: Month Drag Task"]')
     await expect(editBtn).toBeVisible()
 
-    // Escape cancellation test in MonthView
+    // Target adjacent date
+    const targetDateStr = format(addDays(new Date(), 1), 'yyyy-MM-dd')
+
+    // Lift task via Space
     await page.keyboard.press('Space')
-    await page.keyboard.press('Escape')
-    await expect(page.locator('text=Month Drag Task')).toBeVisible()
+    await page.waitForTimeout(100)
+
+    // Move to adjacent date cell via ArrowRight
+    await page.keyboard.press('ArrowRight')
+    await page.waitForTimeout(100)
+
+    // Drop task via Space
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(300)
+
+    // Assert task moved to the adjacent date
+    const state = utils.getPageState(page)
+    const moved = state?.tasks.find(t => t.title === 'Month Drag Task')
+    expect(moved?.date).toBe(targetDateStr)
+
+    // Drag handle retains focus
+    await expect(page.locator('button[aria-label="Drag task: Month Drag Task"]').first()).toBeFocused()
   })
 
   test('Month View Add Task control reveals visible focus and satisfies WCAG AA contrast', async ({ page }) => {
@@ -253,31 +293,55 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.waitForTimeout(100)
 
     const monthAddBtn = page.locator('button[aria-label*="Add task for"]').first()
-    if (await monthAddBtn.count() > 0) {
-      await monthAddBtn.focus()
-      const opacity = await monthAddBtn.evaluate((el) => window.getComputedStyle(el).opacity)
-      expect(Number(opacity)).toBe(1)
+    await monthAddBtn.focus()
+    await expect(monthAddBtn).toBeVisible()
+    await expect(monthAddBtn).toHaveCSS('opacity', '1')
+
+    // Helper to evaluate text contrast against element background
+    const computeContrast = async () => {
+      return await page.evaluate(() => {
+        const btn = document.querySelector('button[aria-label*="Add task for"]') as HTMLElement
+        if (!btn) return 0
+        const style = window.getComputedStyle(btn)
+        const rgb = style.color.match(/\d+/g)!.map(Number)
+        const toLinear = (c: number) => {
+          const v = c / 255
+          return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        const lum = 0.2126 * toLinear(rgb[0]) + 0.7152 * toLinear(rgb[1]) + 0.0722 * toLinear(rgb[2])
+        const isDark = document.documentElement.classList.contains('dark')
+        const bgLum = isDark ? 0.0 : 1.0
+        const lighter = Math.max(lum, bgLum)
+        const darker = Math.min(lum, bgLum)
+        return (lighter + 0.05) / (darker + 0.05)
+      })
     }
+
+    const contrastRatio = await computeContrast()
+    expect(contrastRatio).toBeGreaterThanOrEqual(4.5)
   })
 
   test('Month View task checkbox and edit button hit targets do not overlap', async ({ page }) => {
-    await page.locator('button[aria-label="Month view"]').click()
     await utils.createTaskQuickAdd(page, 'Month Overlap Task')
+    await page.locator('button[aria-label="Month view"]').click()
+    await page.waitForTimeout(200)
 
     const checkbox = page.locator('input[aria-label="Toggle Month Overlap Task"]').locator('..')
     const editBtn = page.locator('button[aria-label="Edit task: Month Overlap Task"]')
 
-    if (await checkbox.count() > 0 && await editBtn.count() > 0) {
-      const checkboxBox = await checkbox.boundingBox()
-      const editBox = await editBtn.boundingBox()
+    await editBtn.scrollIntoViewIfNeeded()
+    await expect(checkbox).toBeVisible()
+    await expect(editBtn).toBeVisible()
 
-      if (checkboxBox && editBox) {
-        expect(checkboxBox.width).toBeGreaterThanOrEqual(24)
-        expect(checkboxBox.height).toBeGreaterThanOrEqual(24)
-        const checkboxRight = checkboxBox.x + checkboxBox.width
-        expect(checkboxRight).toBeLessThanOrEqual(editBox.x + 1)
-      }
-    }
+    const checkboxBox = await checkbox.boundingBox()
+    const editBox = await editBtn.boundingBox()
+
+    expect(checkboxBox).not.toBeNull()
+    expect(editBox).not.toBeNull()
+    expect(checkboxBox!.width).toBeGreaterThanOrEqual(24)
+    expect(checkboxBox!.height).toBeGreaterThanOrEqual(24)
+    const checkboxRight = checkboxBox!.x + checkboxBox!.width
+    expect(checkboxRight).toBeLessThanOrEqual(editBox!.x + 1)
   })
 
   test('Mobile planner top nav wraps without horizontal layout overflow (<480px)', async ({ page }) => {

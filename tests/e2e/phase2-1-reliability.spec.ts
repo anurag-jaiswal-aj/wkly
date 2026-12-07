@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test'
+import { setupHermeticNetwork } from './utils'
 
 test.describe('Phase 2.1 — Core Reliability & Data Integrity Regression', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupHermeticNetwork(page)
+  })
   test('UpdatePassword renders Invalid Link UI on URL query error (PKCE recovery error)', async ({ page }) => {
     // Navigate with standard PKCE query error parameters
     await page.goto('/update-password?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired')

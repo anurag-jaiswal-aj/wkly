@@ -1,292 +1,537 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { Task } from '@/types'
-import { motion, AnimatePresence } from 'framer-motion'
 import { format, isToday, parseISO } from 'date-fns'
+import { motion } from 'framer-motion'
+import {
+  DEFAULT_FOCUS_DURATIONS,
+  FocusDurations,
+  FocusTimerState,
+  formatFocusClock,
+  getFocusHistoryStorageKey,
+  getFocusProgressPercent,
+  getFocusStorageKey,
+  loadFocusState,
+  pauseFocusTimer,
+  reconcileFocusTask,
+  recordCompletedFocusSession,
+  resetFocusTimer,
+  saveFocusState,
+  selectFocusTask,
+  skipFocusPhase,
+  startFocusTimer,
+  tickFocusTimer,
+} from '@/utils/focusTimer'
 
 interface FocusModeProps {
   tasks: Task[]
   onClose: () => void
-  onToggle: (taskId: string) => void
+  onToggle: (id: string) => void
+  userId?: string | null
+  durations?: FocusDurations
+  onFocusSessionRecorded?: () => void
 }
 
-type TimerMode = 'work' | 'break'
+export default function FocusMode({
+  tasks,
+  onClose,
+  onToggle,
+  userId,
+  durations = DEFAULT_FOCUS_DURATIONS,
+  onFocusSessionRecorded,
+}: FocusModeProps) {
+  const storageKey = getFocusStorageKey(userId)
+  const hydratedCompletedRef = useRef<{ completedMode: 'work' | 'break' | null; state: FocusTimerState } | null>(null)
+  const [timerState, setTimerState] = useState<FocusTimerState>(() => {
+    const storage = typeof window !== 'undefined' ? window.localStorage : null
+    const { state, completedMode } = loadFocusState(storage, storageKey, Date.now(), durations)
+    const reconciled = reconcileFocusTask(state, tasks)
+    if (completedMode === 'work') {
+      hydratedCompletedRef.current = { completedMode, state: reconciled }
+    }
+    return reconciled
+  })
+  const [statusAnnouncement, setStatusAnnouncement] = useState<string>('')
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const soundTimeoutRef = useRef<number | null>(null)
 
-export default function FocusMode({ tasks, onClose, onToggle }: FocusModeProps) {
-  // Filter only today's tasks
-  const todayTasks = tasks.filter(task => isToday(parseISO(task.date)))
-  const pendingTasks = todayTasks.filter(t => !t.completed)
-  const completedTasks = todayTasks.filter(t => t.completed)
+  const playSound = useCallback(() => {
+    try {
+      const AudioCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtor) return
+      const audioContext = new AudioCtor()
+      audioCtxRef.current = audioContext
+      const oscillator = audioContext.createOscillator()
+      const gainNode = audioContext.createGain()
 
-  // Pomodoro Timer
-  const [timerMode, setTimerMode] = useState<TimerMode>('work')
-  const [timeLeft, setTimeLeft] = useState(25 * 60) // 25 minutes in seconds
-  const [isRunning, setIsRunning] = useState(false)
-  const [pomodoroCount, setPomodoroCount] = useState(0)
+      oscillator.connect(gainNode)
+      gainNode.connect(audioContext.destination)
 
-  const workDuration = 25 * 60
-  const breakDuration = 5 * 60
+      oscillator.frequency.value = 800
+      oscillator.type = 'sine'
+      gainNode.gain.setValueAtTime(0.3, audioContext.currentTime)
+      gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2)
 
+      oscillator.start(audioContext.currentTime)
+      soundTimeoutRef.current = window.setTimeout(() => {
+        try {
+          oscillator.stop()
+          void audioContext.close()
+        } catch {
+          // Ignore cleanup errors
+        }
+      }, 200)
+    } catch {
+      // Audio playback is best-effort and must never interrupt timer state transitions
+    }
+  }, [])
+
+  // Focus close button on mount and restore prior focus on unmount
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | null = null
-
-    if (isRunning && timeLeft > 0) {
-      interval = setInterval(() => {
-        setTimeLeft(prev => prev - 1)
-      }, 1000)
-    } else if (timeLeft === 0) {
-      // Timer finished
-      if (timerMode === 'work') {
-        setPomodoroCount(prev => prev + 1)
-        setTimerMode('break')
-        setTimeLeft(breakDuration)
-        playSound()
-      } else {
-        setTimerMode('work')
-        setTimeLeft(workDuration)
-        playSound()
+    previousFocusRef.current = document.activeElement as HTMLElement | null
+    closeButtonRef.current?.focus()
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseRef.current()
       }
-      setIsRunning(false)
     }
-
+    window.addEventListener('keydown', handleKeyDown)
     return () => {
-      if (interval) clearInterval(interval)
+      window.removeEventListener('keydown', handleKeyDown)
+      if (soundTimeoutRef.current !== null) {
+        window.clearTimeout(soundTimeoutRef.current)
+      }
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {})
+      }
+      previousFocusRef.current?.focus?.()
     }
-  }, [isRunning, timeLeft, timerMode, breakDuration, workDuration])
+  }, [])
 
-  const playSound = () => {
-    // Simple beep using Web Audio API
-    type WindowWithWebkit = Window & { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }
-    const win = window as WindowWithWebkit
-    const AudioCtor = win.AudioContext || win.webkitAudioContext
-    if (!AudioCtor) return
-    const audioContext = new AudioCtor()
-    const oscillator = audioContext.createOscillator()
-    const gainNode = audioContext.createGain()
+  const prevStorageKeyRef = useRef(storageKey)
 
-    oscillator.connect(gainNode)
-    gainNode.connect(audioContext.destination)
+  // Record any work session that expired while FocusMode was unmounted
+  useEffect(() => {
+    const pending = hydratedCompletedRef.current
+    if (!pending || pending.completedMode !== 'work') return
+    hydratedCompletedRef.current = null
+    const storage = typeof window !== 'undefined' ? window.localStorage : null
+    const durationSeconds = durations.workSeconds
+    recordCompletedFocusSession(storage, getFocusHistoryStorageKey(userId), {
+      id: `focus-hydrated-${pending.state.sessionDate}-${pending.state.pomodoroCount}`,
+      date: pending.state.sessionDate,
+      completedAtMs: Date.now(),
+      durationSeconds,
+      taskId: pending.state.focusedTaskId,
+    })
+    onFocusSessionRecorded?.()
+  }, [durations.workSeconds, onFocusSessionRecorded, userId])
 
-    oscillator.frequency.value = 800
-    oscillator.type = 'sine'
-    gainNode.gain.value = 0.1
+  // Reload timer state if userId/storageKey changes while mounted (prevents cross-user leakage)
+  useEffect(() => {
+    if (prevStorageKeyRef.current !== storageKey) {
+      prevStorageKeyRef.current = storageKey
+      const storage = typeof window !== 'undefined' ? window.localStorage : null
+      const { state, completedMode } = loadFocusState(storage, storageKey, Date.now(), durations)
+      const reconciled = reconcileFocusTask(state, tasks)
+      setTimerState(reconciled)
+      if (completedMode === 'work') {
+        recordCompletedFocusSession(storage, getFocusHistoryStorageKey(userId), {
+          id: `focus-hydrated-${reconciled.sessionDate}-${reconciled.pomodoroCount}`,
+          date: reconciled.sessionDate,
+          completedAtMs: Date.now(),
+          durationSeconds: durations.workSeconds,
+          taskId: reconciled.focusedTaskId,
+        })
+        onFocusSessionRecorded?.()
+      }
+    }
+  }, [storageKey, durations, tasks, userId, onFocusSessionRecorded])
 
-    oscillator.start()
-    setTimeout(() => oscillator.stop(), 200)
-  }
+  // Persist timer state changes
+  useEffect(() => {
+    const storage = typeof window !== 'undefined' ? window.localStorage : null
+    saveFocusState(storage, storageKey, timerState)
+  }, [storageKey, timerState])
+
+  // Clear focusedTaskId if the associated task is deleted
+  useEffect(() => {
+    setTimerState((prev) => {
+      const next = reconcileFocusTask(prev, tasks)
+      return next === prev ? prev : next
+    })
+  }, [tasks])
+
+  const advanceTimer = useCallback(() => {
+    setTimerState((prev) => {
+      const nowMs = Date.now()
+      const { state: next, completedMode } = tickFocusTimer(prev, nowMs, durations)
+      if (completedMode === 'work') {
+        const storage = typeof window !== 'undefined' ? window.localStorage : null
+        const historyKey = getFocusHistoryStorageKey(userId)
+        const sessionId = `focus-${prev.deadlineMs ?? nowMs}`
+        recordCompletedFocusSession(storage, historyKey, {
+          id: sessionId,
+          date: format(new Date(nowMs), 'yyyy-MM-dd'),
+          durationSeconds: durations.workSeconds,
+          taskId: prev.focusedTaskId,
+          completedAtMs: nowMs,
+        })
+        if (typeof BroadcastChannel !== 'undefined') {
+          try {
+            const ch = new BroadcastChannel('wkly-focus-sync')
+            ch.postMessage({ type: 'focus-history-updated', userId: userId ?? null })
+            ch.close()
+          } catch {
+            // Ignore BroadcastChannel errors
+          }
+        }
+        onFocusSessionRecorded?.()
+        playSound()
+        setStatusAnnouncement('Work session completed. Ready for break.')
+      } else if (completedMode === 'break') {
+        playSound()
+        setStatusAnnouncement('Break completed. Ready for next work session.')
+      }
+      return next
+    })
+  }, [durations, playSound, userId, onFocusSessionRecorded])
+
+  // Single interval only while running (no timeLeft dependency churn)
+  useEffect(() => {
+    if (timerState.status !== 'running') return
+    const interval = window.setInterval(advanceTimer, 250)
+    return () => window.clearInterval(interval)
+  }, [timerState.status, advanceTimer])
+
+  // Reconcile immediately when returning from a throttled background tab
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        advanceTimer()
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => document.removeEventListener('visibilitychange', handleVisibility)
+  }, [advanceTimer])
+
+  const todayTasks = tasks.filter((task) => isToday(parseISO(task.date)))
+  const pendingTasks = todayTasks.filter((t) => !t.completed)
+  const completedTasks = todayTasks.filter((t) => t.completed)
+  const focusedTask = todayTasks.find((t) => t.id === timerState.focusedTaskId) || null
 
   const toggleTimer = () => {
-    setIsRunning(!isRunning)
+    const now = Date.now()
+    if (timerState.status === 'running') {
+      setTimerState((prev) => pauseFocusTimer(prev, now))
+      setStatusAnnouncement('Timer paused.')
+    } else {
+      setTimerState((prev) => startFocusTimer(prev, now, durations))
+      setStatusAnnouncement(
+        timerState.mode === 'work' ? 'Work session started.' : 'Break timer started.'
+      )
+    }
   }
 
   const resetTimer = () => {
-    setIsRunning(false)
-    setTimeLeft(timerMode === 'work' ? workDuration : breakDuration)
+    setTimerState((prev) => resetFocusTimer(prev, durations))
+    setStatusAnnouncement('Timer reset.')
   }
 
   const skipTimer = () => {
-    setIsRunning(false)
-    if (timerMode === 'work') {
-      setPomodoroCount(prev => prev + 1)
-      setTimerMode('break')
-      setTimeLeft(breakDuration)
-    } else {
-      setTimerMode('work')
-      setTimeLeft(workDuration)
-    }
+    setTimerState((prev) => skipFocusPhase(prev, durations))
+    setStatusAnnouncement(
+      timerState.mode === 'work'
+        ? 'Work session skipped without counting. Switched to break.'
+        : 'Break skipped. Switched to work session.'
+    )
   }
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
-  }
+  const progress = getFocusProgressPercent(timerState, durations)
+  const isRunning = timerState.status === 'running'
 
-  const progress = timerMode === 'work' 
-    ? ((workDuration - timeLeft) / workDuration) * 100
-    : ((breakDuration - timeLeft) / breakDuration) * 100
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalFocusTrap(true, dialogRef, onClose)
 
   return (
     <motion.div
+      ref={dialogRef}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 bg-white dark:bg-black z-50 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="focus-mode-title"
+      className="fixed inset-0 z-50 bg-white dark:bg-black overflow-y-auto"
     >
-      <div className="min-h-screen p-8">
+      <div className="max-w-4xl mx-auto p-4 sm:p-8">
         {/* Header */}
-        <div className="flex items-center justify-between mb-12">
+        <div className="flex items-center justify-between gap-4 mb-8 sm:mb-12">
           <div>
-            <h1 className="text-2xl font-light mb-1">Focus Mode</h1>
-            <p className="text-sm text-gray-500">
-              {format(new Date(), 'EEEE, MMMM d, yyyy')}
+            <h1 id="focus-mode-title" className="text-2xl sm:text-3xl font-light tracking-tight">
+              Focus Mode
+            </h1>
+            <p className="text-sm text-gray-500 mt-1">
+              {format(new Date(), 'EEEE, MMMM d')}
             </p>
           </div>
           <button
+            ref={closeButtonRef}
+            type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-900 hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors flex items-center justify-center"
-            title="Exit Focus Mode"
+            aria-label="Exit Focus Mode"
+            className="p-2.5 sm:p-3 rounded-full hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            title="Exit Focus Mode (ESC)"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <svg
+              className="w-5 h-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
           </button>
         </div>
 
-        <div className="max-w-4xl mx-auto space-y-8">
-          {/* Pomodoro Timer */}
-          <div className="bg-gray-50 dark:bg-gray-900 rounded-2xl p-8 border border-gray-200 dark:border-gray-800">
-            <div className="text-center mb-6">
-              <div className="inline-block px-4 py-1 rounded-full bg-gray-200 dark:bg-gray-800 text-sm mb-4">
-                {timerMode === 'work' ? 'Work Session' : 'Break Time'}
-              </div>
-              <div className="text-7xl font-light mb-2 tabular-nums">
-                {formatTime(timeLeft)}
-              </div>
-              <div className="text-sm text-gray-500">
-                {pomodoroCount} {pomodoroCount === 1 ? 'pomodoro' : 'pomodoros'} completed today
-              </div>
-            </div>
+        {/* Live Region for Timer Announcements */}
+        <div role="status" aria-live="polite" className="sr-only">
+          {statusAnnouncement}
+        </div>
 
-            {/* Progress Bar */}
-            <div className="w-full h-2 bg-gray-200 dark:bg-gray-800 rounded-full mb-6 overflow-hidden">
-              <motion.div
-                className="h-full bg-gray-900 dark:bg-gray-100"
-                initial={{ width: 0 }}
-                animate={{ width: `${progress}%` }}
-                transition={{ duration: 0.3 }}
-              />
-            </div>
-
-            {/* Timer Controls */}
-            <div className="flex items-center justify-center gap-3">
-              <button
-                onClick={toggleTimer}
-                className="px-8 py-3 rounded-lg bg-gray-900 dark:bg-gray-100 text-white dark:text-black hover:bg-gray-800 dark:hover:bg-gray-200 transition-all text-sm font-medium"
-              >
-                {isRunning ? '⏸ Pause' : '▶ Start'}
-              </button>
-              <button
-                onClick={resetTimer}
-                className="px-6 py-3 rounded-lg bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors text-sm"
-              >
-                Reset
-              </button>
-              <button
-                onClick={skipTimer}
-                className="px-6 py-3 rounded-lg bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors text-sm"
-              >
-                Skip
-              </button>
-            </div>
+        {/* Pomodoro Timer */}
+        <div className="card p-5 sm:p-8 mb-8 text-center">
+          <div className="mb-4">
+            <span className="inline-block px-3 py-1 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+              {timerState.mode === 'work' ? 'Work Session' : 'Break Time'}
+            </span>
+            {focusedTask && (
+              <p className="text-xs text-gray-600 dark:text-gray-300 mt-2 truncate max-w-md mx-auto">
+                Focusing on: <span className="font-medium">{focusedTask.title}</span>
+              </p>
+            )}
           </div>
 
-          {/* Today's Progress */}
-          <div className="grid grid-cols-3 gap-4">
-            <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-4 border border-gray-200 dark:border-gray-800 text-center">
-              <div className="text-3xl font-light mb-1">{todayTasks.length}</div>
-              <div className="text-xs text-gray-500 uppercase tracking-wider">Total Tasks</div>
-            </div>
-            <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-4 border border-gray-200 dark:border-gray-800 text-center">
-              <div className="text-3xl font-light mb-1">{completedTasks.length}</div>
-              <div className="text-xs text-gray-500 uppercase tracking-wider">Completed</div>
-            </div>
-            <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-4 border border-gray-200 dark:border-gray-800 text-center">
-              <div className="text-3xl font-light mb-1">{pendingTasks.length}</div>
-              <div className="text-xs text-gray-500 uppercase tracking-wider">Remaining</div>
-            </div>
+          <div
+            role="timer"
+            aria-label="Focus timer remaining"
+            className="text-5xl sm:text-7xl font-light tracking-tight mb-4 font-mono"
+          >
+            {formatFocusClock(timerState.remainingMs)}
           </div>
 
-          {/* Pending Tasks */}
-          {pendingTasks.length > 0 && (
-            <div>
-              <h2 className="text-lg font-light mb-4 text-gray-600 dark:text-gray-400">
-                To Do ({pendingTasks.length})
-              </h2>
-              <div className="space-y-2">
-                <AnimatePresence>
-                  {pendingTasks.map(task => (
-                    <motion.div
-                      key={task.id}
-                      layout
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, x: -20 }}
-                      className="bg-gray-50 dark:bg-gray-900 rounded-lg p-4 border border-gray-200 dark:border-gray-800 hover:shadow-md transition-shadow"
-                    >
-                      <div className="flex items-start gap-3">
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={false}
-                          aria-label={`Mark "${task.title}" as complete`}
-                          onClick={() => onToggle(task.id)}
-                          className="relative mt-1 w-5 h-5 rounded border-2 border-gray-300 dark:border-gray-700 hover:border-gray-900 dark:hover:border-gray-100 transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-gray-100 after:absolute after:-inset-1.5 after:content-['']"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="text-sm leading-relaxed break-words">{task.title}</p>
-                            {task.priority && (
-                              <span className={`text-xs px-2 py-0.5 rounded flex-shrink-0 ${
-                                task.priority === 'high' ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black' :
-                                task.priority === 'medium' ? 'bg-gray-700 dark:bg-gray-300 text-white dark:text-black' :
-                                'bg-gray-300 dark:bg-gray-700'
-                              }`}>
-                                {task.priority === 'high' ? '!!!' : task.priority === 'medium' ? '!!' : '!'}
-                              </span>
+          <div className="text-xs text-gray-500 mb-6" data-testid="pomodoro-count">
+            {timerState.pomodoroCount}{' '}
+            {timerState.pomodoroCount === 1 ? 'pomodoro' : 'pomodoros'} completed today
+          </div>
+
+          {/* Progress Bar */}
+          <div
+            role="progressbar"
+            aria-label="Session progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progress}
+            className="w-full max-w-md mx-auto h-2 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden mb-6"
+          >
+            <motion.div
+              className="h-full bg-gray-900 dark:bg-gray-100"
+              initial={{ width: 0 }}
+              animate={{ width: `${progress}%` }}
+              transition={{ duration: 0.25 }}
+            />
+          </div>
+
+          {/* Timer Controls */}
+          <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={toggleTimer}
+              aria-pressed={isRunning}
+              className="px-6 sm:px-8 py-2.5 sm:py-3 rounded-lg bg-black dark:bg-white text-white dark:text-black font-medium hover:opacity-90 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            >
+              {isRunning ? 'Pause' : timerState.status === 'paused' ? 'Resume' : 'Start'}
+            </button>
+            <button
+              type="button"
+              onClick={resetTimer}
+              className="px-4 sm:px-6 py-2.5 sm:py-3 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={skipTimer}
+              className="px-4 sm:px-6 py-2.5 sm:py-3 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            >
+              Skip
+            </button>
+          </div>
+        </div>
+
+        {/* Today's Progress */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-8">
+          <div className="card p-3 sm:p-4 text-center">
+            <div className="text-2xl sm:text-3xl font-light mb-1">{todayTasks.length}</div>
+            <div className="text-[11px] sm:text-xs text-gray-500 uppercase tracking-wider">
+              Total Tasks
+            </div>
+          </div>
+          <div className="card p-3 sm:p-4 text-center">
+            <div className="text-2xl sm:text-3xl font-light mb-1">{completedTasks.length}</div>
+            <div className="text-[11px] sm:text-xs text-gray-500 uppercase tracking-wider">
+              Completed
+            </div>
+          </div>
+          <div className="card p-3 sm:p-4 text-center">
+            <div className="text-2xl sm:text-3xl font-light mb-1">{pendingTasks.length}</div>
+            <div className="text-[11px] sm:text-xs text-gray-500 uppercase tracking-wider">
+              Remaining
+            </div>
+          </div>
+        </div>
+
+        {/* Today's Tasks */}
+        <div className="card p-4 sm:p-6">
+          <h2 className="text-lg font-medium mb-4">Today's Tasks</h2>
+
+          {todayTasks.length === 0 ? (
+            <div className="text-center py-12 text-gray-500">
+              <p className="text-sm">No tasks scheduled for today</p>
+              <p className="text-xs mt-1">Enjoy your free time or add tasks in the planner</p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Pending Tasks */}
+              {pendingTasks.length > 0 && (
+                <div>
+                  <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-3 font-medium">
+                    To Do ({pendingTasks.length})
+                  </h3>
+                  <div className="space-y-2">
+                    {pendingTasks.map((task) => {
+                      const isFocused = timerState.focusedTaskId === task.id
+                      return (
+                        <div
+                          key={task.id}
+                          className={`flex items-center gap-3 p-3 sm:p-4 rounded-lg border transition-colors ${
+                            isFocused
+                              ? 'bg-gray-100 dark:bg-gray-900 border-black dark:border-white'
+                              : 'bg-gray-50 dark:bg-gray-950 border-gray-200 dark:border-gray-800 hover:bg-gray-100 dark:hover:bg-gray-900'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onToggle(task.id)}
+                            aria-label={`Mark "${task.title}" as complete`}
+                            aria-checked={false}
+                            role="checkbox"
+                            className="relative w-5 h-5 rounded border-2 border-gray-400 dark:border-gray-600 flex-shrink-0 hover:border-gray-900 dark:hover:border-gray-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white after:absolute after:-inset-1.5 after:content-['']"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                              {task.priority && (
+                                <span
+                                  aria-label={`Priority: ${task.priority}`}
+                                  title={`Priority: ${task.priority}`}
+                                  className={`text-xs font-bold px-1.5 py-0.5 rounded flex-shrink-0 ${
+                                    task.priority === 'high'
+                                      ? 'bg-black dark:bg-white text-white dark:text-black'
+                                      : task.priority === 'medium'
+                                      ? 'bg-gray-600 dark:bg-gray-400 text-white dark:text-black'
+                                      : 'bg-gray-300 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                                  }`}
+                                >
+                                  {task.priority === 'high'
+                                    ? '!!!'
+                                    : task.priority === 'medium'
+                                    ? '!!'
+                                    : '!'}
+                                </span>
+                              )}
+                              <span className="font-medium break-words min-w-0">{task.title}</span>
+                            </div>
+                            {task.description && (
+                              <p className="text-xs text-gray-500 mt-1 break-words">
+                                {task.description}
+                              </p>
                             )}
                           </div>
-                          {task.description && (
-                            <p className="text-xs text-gray-500 mt-1 break-words">{task.description}</p>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTimerState((prev) =>
+                                selectFocusTask(prev, isFocused ? null : task.id)
+                              )
+                            }
+                            aria-pressed={isFocused}
+                            aria-label={
+                              isFocused
+                                ? `Clear focus task ${task.title}`
+                                : `Focus on ${task.title}`
+                            }
+                            className={`px-2.5 py-1 text-xs rounded border transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
+                              isFocused
+                                ? 'bg-black dark:bg-white text-white dark:text-black border-black dark:border-white'
+                                : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800'
+                            }`}
+                          >
+                            {isFocused ? 'Focusing' : 'Focus'}
+                          </button>
                         </div>
-                      </div>
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-              </div>
-            </div>
-          )}
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
 
-          {/* Completed Tasks */}
-          {completedTasks.length > 0 && (
-            <div>
-              <h2 className="text-lg font-light mb-4 text-gray-400">
-                Completed ({completedTasks.length})
-              </h2>
-              <div className="space-y-2 opacity-60">
-                {completedTasks.map(task => (
-                  <motion.div
-                    key={task.id}
-                    layout
-                    className="bg-gray-50 dark:bg-gray-900 rounded-lg p-4 border border-gray-200 dark:border-gray-800"
-                  >
-                    <div className="flex items-start gap-3">
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={true}
-                        aria-label={`Mark "${task.title}" as incomplete`}
-                        onClick={() => onToggle(task.id)}
-                        className="relative mt-1 w-5 h-5 rounded bg-gray-900 dark:bg-gray-100 hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors flex-shrink-0 flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-gray-100 after:absolute after:-inset-1.5 after:content-['']"
+              {/* Completed Tasks */}
+              {completedTasks.length > 0 && (
+                <div>
+                  <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-3 font-medium">
+                    Completed ({completedTasks.length})
+                  </h3>
+                  <div className="space-y-2 opacity-60">
+                    {completedTasks.map((task) => (
+                      <div
+                        key={task.id}
+                        className="flex items-center gap-3 p-3 sm:p-4 rounded-lg bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800"
                       >
-                        <span className="material-symbols-outlined text-white dark:text-black text-xs leading-none" aria-hidden="true">
-                          check
+                        <button
+                          type="button"
+                          onClick={() => onToggle(task.id)}
+                          aria-label={`Mark "${task.title}" as incomplete`}
+                          aria-checked={true}
+                          role="checkbox"
+                          className="relative w-5 h-5 rounded border-2 border-gray-900 dark:border-gray-100 bg-gray-900 dark:bg-gray-100 flex items-center justify-center flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white after:absolute after:-inset-1.5 after:content-['']"
+                        >
+                          <svg
+                            className="w-3.5 h-3.5 text-white dark:text-black"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="3"
+                            aria-hidden="true"
+                          >
+                            <path d="M20 6L9 17l-5-5" />
+                          </svg>
+                        </button>
+                        <span className="flex-1 min-w-0 line-through text-gray-500 break-words">
+                          {task.title}
                         </span>
-                      </button>
-                      <p className="text-sm leading-relaxed line-through text-gray-500 break-words flex-1 min-w-0">
-                        {task.title}
-                      </p>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Empty State */}
-          {todayTasks.length === 0 && (
-            <div className="text-center py-16">
-              <div className="text-4xl font-light mb-4">No Tasks</div>
-              <h3 className="text-xl font-light mb-2">No tasks for today</h3>
-              <p className="text-sm text-gray-500">Exit focus mode to add tasks</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

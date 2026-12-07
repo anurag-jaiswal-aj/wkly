@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { useEffect, useRef } from 'react'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface ConfirmDialogProps {
   isOpen: boolean
@@ -23,16 +24,29 @@ export default function ConfirmDialog({
   isLoading = false,
 }: ConfirmDialogProps) {
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  useModalFocusTrap(isOpen, dialogRef, onClose)
 
   useEffect(() => {
-    if (isOpen && !isLoading) {
-      cancelBtnRef.current?.focus()
+    if (isOpen) {
+      if (!previousFocusRef.current) {
+        previousFocusRef.current = document.activeElement as HTMLElement | null
+      }
+      if (!isLoading) {
+        cancelBtnRef.current?.focus()
+      }
+    } else if (previousFocusRef.current) {
+      const target = previousFocusRef.current
+      previousFocusRef.current = null
+      requestAnimationFrame(() => target.focus())
     }
   }, [isOpen, isLoading])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen && !isLoading) {
+        e.stopPropagation()
         onClose()
       }
     }
@@ -56,6 +70,7 @@ export default function ConfirmDialog({
         aria-describedby="confirm-dialog-message"
       >
         <motion.div
+          ref={dialogRef}
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}

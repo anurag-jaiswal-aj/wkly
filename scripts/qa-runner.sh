@@ -50,6 +50,12 @@ npm run build || {
   exit 1
 }
 
+echo "[QA] Running unit tests"
+npm run test:unit || {
+  echo "[QA] ERROR: Unit tests failed (see above)" >&2
+  exit 1
+}
+
 TMP_USERS=()
 TMP_TAGS=()
 TMP_TASKS=()

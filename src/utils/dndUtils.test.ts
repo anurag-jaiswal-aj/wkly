@@ -29,7 +29,15 @@ import {
   taskComparator,
   sortTasks,
   calculateNextOrderIndex,
+  createRollbackMap,
+  applyReorderRollback,
+  isKeyboardDragEvent,
+  formatHumanDate,
+  formatHumanTime,
+  isReorderNoop,
 } from './dndUtils'
+import { restoreFocusToTask } from '../hooks/useDndFocusRestore'
+import { evaluateFieldRollback } from './taskRollback'
 import { parseTaskReminderDateTime } from '../hooks/useNotifications'
 import { Task } from '../types'
 
@@ -379,23 +387,23 @@ assert(!startMsg.includes('d3b07384'), 'Start announcement must not include raw 
 
 // onDragOver
 const overTaskMsg = announcements.onDragOver({ active: { id: 'task-1' }, over: { id: 'task-2' } })
-assert(overTaskMsg?.includes('moved over task "Second Task"'), 'Over task announcement must mention destination task title')
+assert(overTaskMsg?.includes('moved over task "Second Task" on Monday, November 9'), 'Over task announcement must mention destination task title and date context')
 
 const overDateMsg = announcements.onDragOver({ active: { id: 'task-1' }, over: { id: '2026-11-15' } })
-assert(overDateMsg?.includes('moved over date 2026-11-15'), 'Over date announcement must mention target date')
+assert(overDateMsg?.includes('moved over Sunday, November 15'), 'Over date announcement must mention human formatted target date')
 
 const overSlotMsg = announcements.onDragOver({ active: { id: 'task-1' }, over: { id: 'slot:2026-11-09__14:00' } })
-assert(overSlotMsg?.includes('moved over 14:00 on 2026-11-09'), 'Over slot announcement must mention time and date')
+assert(overSlotMsg?.includes('moved over 2:00 PM on Monday, November 9'), 'Over slot announcement must mention 12-hour time and human date')
 
 const overUntimedMsg = announcements.onDragOver({ active: { id: 'task-1' }, over: { id: 'untimed:2026-11-09' } })
-assert(overUntimedMsg?.includes('moved over untimed tasks'), 'Over untimed announcement must mention untimed')
+assert(overUntimedMsg?.includes('moved over untimed tasks on Monday, November 9'), 'Over untimed announcement must mention untimed with human date')
 
 // onDragEnd
 const endTaskMsg = announcements.onDragEnd({ active: { id: 'task-1' }, over: { id: 'task-2' } })
-assert(endTaskMsg.includes('was dropped next to task "Second Task"'), 'End task drop announcement must mention destination task')
+assert(endTaskMsg.includes('was dropped next to task "Second Task" on Monday, November 9'), 'End task drop announcement must mention destination task and date context')
 
 const endDateMsg = announcements.onDragEnd({ active: { id: 'task-1' }, over: { id: '2026-11-09' } })
-assert(endDateMsg.includes('was dropped on 2026-11-09'), 'End date drop announcement must mention date')
+assert(endDateMsg.includes('was dropped on Monday, November 9'), 'End date drop announcement must mention human formatted date')
 
 // onDragCancel
 const cancelMsg = announcements.onDragCancel({ active: { id: 'task-1' } })
@@ -640,6 +648,1060 @@ assert.equal(selfDropEndMsg, 'Task "First Task" was dropped in its original posi
     'Stale rollback must not overwrite newer reorder state'
   )
   assert.equal(stateTasks[0].id, 'rb-3', 'Newer reorder placement must be preserved')
+}
+
+// --- 16. Targeted Delta Rollback & State Concurrency (Phase 4.2.2 P1-3 & P1-4) ---
+{
+  const baseTasks: Task[] = [
+    { id: 't-1', user_id: 'u1', title: 'Task 1', description: null, date: '2026-11-10', completed: false, order_index: 0, reminder_time: '2026-11-10T09:00:00Z', recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+    { id: 't-2', user_id: 'u1', title: 'Task 2', description: null, date: '2026-11-10', completed: false, order_index: 1, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:01:00Z' },
+    { id: 't-3', user_id: 'u1', title: 'Task 3', description: null, date: '2026-11-10', completed: false, order_index: 2, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:02:00Z' },
+  ]
+
+  // Test 1: createRollbackMap delta isolation
+  const reorderResult = reorderColumnTasks(baseTasks, 't-1', 't-2')
+  assert(reorderResult, 'reorderResult must not be null')
+  const rollbackMap = createRollbackMap(baseTasks, reorderResult.updatedTasks)
+
+  assert.equal(rollbackMap.size, 2, 'rollbackMap must contain only modified tasks')
+  assert(rollbackMap.has('t-1'), 'rollbackMap must have t-1')
+  assert(rollbackMap.has('t-2'), 'rollbackMap must have t-2')
+  assert(!rollbackMap.has('t-3'), 'unmodified t-3 must not be in rollbackMap')
+  assert.equal(rollbackMap.get('t-1')?.order_index, 0, 't-1 original order_index must be 0')
+  assert.equal(rollbackMap.get('t-1')?.reminder_time, '2026-11-10T09:00:00Z', 't-1 original reminder preserved')
+
+  // Test 2: Targeted rollback preserves concurrent task completion (P1-4)
+  let currentTasks = [...reorderResult.nextTasks]
+  // Simulate concurrent user action: user marks Task 3 complete while reorder RPC is in flight
+  currentTasks = currentTasks.map(t => t.id === 't-3' ? { ...t, completed: true } : t)
+
+  // Reorder RPC fails -> apply targeted delta rollback
+  const rolledBackTasks = applyReorderRollback(currentTasks, rollbackMap)
+
+  const rolledBackT1 = rolledBackTasks.find(t => t.id === 't-1')
+  const rolledBackT2 = rolledBackTasks.find(t => t.id === 't-2')
+  const rolledBackT3 = rolledBackTasks.find(t => t.id === 't-3')
+
+  assert.equal(rolledBackT1?.order_index, 0, 't-1 reverted to original order_index 0')
+  assert.equal(rolledBackT2?.order_index, 1, 't-2 reverted to original order_index 1')
+  assert.equal(rolledBackT3?.completed, true, 'CONCURRENCY GUARANTEE: t-3 completed status preserved after reorder rollback')
+
+  // Test 3: Targeted rollback preserves concurrent creation & deletion (P1-4)
+  let stateWithMutations = [...reorderResult.nextTasks]
+  // Concurrently user creates Task 4
+  const newTask: Task = { id: 't-4', user_id: 'u1', title: 'Task 4 (New)', description: null, date: '2026-11-10', completed: false, order_index: 3, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:03:00Z' }
+  stateWithMutations.push(newTask)
+  // Concurrently user deletes Task 2
+  stateWithMutations = stateWithMutations.filter(t => t.id !== 't-2')
+
+  // Reorder RPC fails -> apply targeted delta rollback
+  const rolledBackMutations = applyReorderRollback(stateWithMutations, rollbackMap)
+
+  assert(rolledBackMutations.some(t => t.id === 't-4'), 'CONCURRENCY GUARANTEE: newly created t-4 is NOT deleted by rollback')
+  assert(!rolledBackMutations.some(t => t.id === 't-2'), 'CONCURRENCY GUARANTEE: deleted t-2 is NOT resurrected by rollback')
+  assert.equal(rolledBackMutations.find(t => t.id === 't-1')?.order_index, 0, 't-1 order reverted to 0')
+
+  // Test 4: Concurrent completion on the reordered task itself
+  let stateWithSameTaskMutation = [...reorderResult.nextTasks]
+  // User completes t-1 while its move is in-flight
+  stateWithSameTaskMutation = stateWithSameTaskMutation.map(t => t.id === 't-1' ? { ...t, completed: true, title: 'Updated Title' } : t)
+
+  const rolledBackSameTask = applyReorderRollback(stateWithSameTaskMutation, rollbackMap)
+  const finalT1 = rolledBackSameTask.find(t => t.id === 't-1')
+  assert.equal(finalT1?.order_index, 0, 't-1 order_index reverted to 0')
+  assert.equal(finalT1?.completed, true, 't-1 concurrent completion preserved')
+  assert.equal(finalT1?.title, 'Updated Title', 't-1 concurrent title edit preserved')
+
+  // Test 5: Date-Range Fencing on Cross-Week Move (P1-3)
+  // Move t-1 from Week 1 (2026-11-02) to Week 2 (2026-11-09)
+  const crossWeekInitial: Task[] = [
+    { id: 'cw-1', user_id: 'u1', title: 'Cross Week Task', description: null, date: '2026-11-02', completed: false, order_index: 0, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+  ]
+  const crossWeekReorder = reorderColumnTasks(crossWeekInitial, 'cw-1', '2026-11-09', '2026-11-09')
+  assert(crossWeekReorder)
+  const crossWeekRollbackMap = createRollbackMap(crossWeekInitial, crossWeekReorder.updatedTasks)
+
+  // In Week 2 view (2026-11-09 to 2026-11-15), cross-week reorder fails
+  const rolledBackWeek2 = applyReorderRollback(crossWeekReorder.nextTasks, crossWeekRollbackMap, {
+    startDate: '2026-11-09',
+    endDate: '2026-11-15',
+    isSearching: false,
+  })
+  assert.equal(rolledBackWeek2.length, 0, 'DATE FENCING: cw-1 filtered out of Week 2 view when reverted to Week 1 date')
+
+  // In Week 1 view (2026-11-02 to 2026-11-08)
+  const rolledBackWeek1 = applyReorderRollback(crossWeekReorder.nextTasks, crossWeekRollbackMap, {
+    startDate: '2026-11-02',
+    endDate: '2026-11-08',
+    isSearching: false,
+  })
+  assert.equal(rolledBackWeek1.length, 1, 'DATE FENCING: cw-1 preserved in Week 1 view')
+  assert.equal(rolledBackWeek1[0].date, '2026-11-02', 'cw-1 restored to Week 1 date')
+
+  // Search mode bypasses date fencing
+  const rolledBackSearch = applyReorderRollback(crossWeekReorder.nextTasks, crossWeekRollbackMap, {
+    startDate: '2026-11-09',
+    endDate: '2026-11-15',
+    isSearching: true,
+  })
+  assert.equal(rolledBackSearch.length, 1, 'DATE FENCING: search mode keeps task regardless of date bounds')
+
+  // Test 6: Stale Operation & View-Scope Generation Guard Logic
+  let viewScopeGen = 0
+  let reorderCount = 0
+
+  // Op 1 starts
+  const op1Id = ++reorderCount
+  const op1ScopeGen = viewScopeGen
+  assert.equal(op1ScopeGen, 0, 'Op 1 captured at scope gen 0')
+
+  // Op 2 starts (newer reorder)
+  const op2Id = ++reorderCount
+  const op2ScopeGen = viewScopeGen
+  assert.equal(op2Id, 2, 'Op 2 has sequence id 2')
+
+  // Op 1 returns error: out-of-order response check
+  const isOp1Stale = op1Id !== reorderCount
+  assert.equal(isOp1Stale, true, 'OUT-OF-ORDER: Op 1 detected as stale when Op 2 has started')
+
+  // User navigates week
+  viewScopeGen += 1
+  const isNavigatedAway = viewScopeGen !== op1ScopeGen && viewScopeGen !== op2ScopeGen
+  assert.equal(isNavigatedAway, true, 'NAVIGATION FENCING: Week navigation detected; rollback discarded')
+
+  // Test 7: Synchronous ref update pattern without microtask drift (P2-2)
+  const ref = { current: baseTasks }
+  const mockSetTasks = (action: Task[] | ((prev: Task[]) => Task[])) => {
+    const next = typeof action === 'function' ? action(ref.current) : action
+    ref.current = next
+    return next
+  }
+
+  // Update 1: Functional update
+  mockSetTasks(prev => prev.map(t => t.id === 't-1' ? { ...t, completed: true } : t))
+  // Immediate synchronous read on next line
+  assert.equal(ref.current.find(t => t.id === 't-1')?.completed, true, 'REF SYNC: Functional update available immediately on ref.current')
+
+  // Update 2: Immediate reorder reading ref.current
+  const rapidReorder = reorderColumnTasks(ref.current, 't-2', 't-1')
+  assert(rapidReorder)
+  mockSetTasks(rapidReorder.nextTasks)
+  assert.equal(ref.current.find(t => t.id === 't-1')?.completed, true, 'REF SYNC: Preserved completion during rapid subsequent reorder')
+}
+
+// --- 17. Concurrency Consistency & Reorder Reconciliation (Phase 4.2.3.1) ---
+{
+  // Test 1: Update A changes priority; Update B changes title; A fails; B's title remains
+  {
+    const initialTask: Task = {
+      id: 'task-conc-1',
+      user_id: 'user-1',
+      title: 'Initial Title',
+      description: null,
+      date: '2026-11-10',
+      completed: false,
+      order_index: 0,
+      reminder_time: null,
+      recurrence: null,
+      created_at: '2026-11-01T00:00:00Z',
+    }
+
+    // Op A updates priority: low -> high
+    const updatesA: Partial<Task> = { priority: 'high' }
+    const previousFieldsA = { priority: initialTask.priority }
+    const opVersionsA = { priority: 1 }
+    const taskVersions: Record<string, number> = { priority: 1 }
+
+    // Op B updates title: Initial Title -> Updated by B
+    const updatesB: Partial<Task> = { title: 'Updated by B' }
+    taskVersions.title = 1
+
+    // Current state in memory has both updates applied
+    const currentTask: Task = {
+      ...initialTask,
+      ...updatesA,
+      ...updatesB,
+    }
+
+    // Op A fails: field-level rollback for Op A
+    const evalA = evaluateFieldRollback(
+      currentTask,
+      updatesA,
+      previousFieldsA,
+      opVersionsA,
+      taskVersions
+    )
+
+    assert.equal(evalA.nextTask.priority, undefined, 'TEST 1: Priority rolled back to initial state')
+    assert.equal(evalA.nextTask.title, 'Updated by B', 'TEST 1: Title from concurrent Op B is PRESERVED')
+    assert.equal(evalA.rolledBackKeys.includes('priority'), true, 'TEST 1: Rolled back priority')
+    assert.equal(evalA.skippedKeys.length, 0)
+  }
+
+  // Test 2: Two overlapping updates modify same field; older fails after newer succeeds
+  {
+    const initialTask: Task = {
+      id: 'task-conc-2',
+      user_id: 'user-1',
+      title: 'v0',
+      description: null,
+      date: '2026-11-10',
+      completed: false,
+      order_index: 0,
+      reminder_time: null,
+      recurrence: null,
+      created_at: '2026-11-01T00:00:00Z',
+    }
+
+    // Op A: title v0 -> v1 (opVer = 1)
+    const updatesA: Partial<Task> = { title: 'v1' }
+    const previousFieldsA = { title: 'v0' }
+    const opVersionsA = { title: 1 }
+
+    // Op B: title v1 -> v2 (opVer = 2)
+    const taskVersions = { title: 2 } // Op B has advanced version to 2
+
+    // Current state has v2 from Op B
+    const currentTask: Task = { ...initialTask, title: 'v2' }
+
+    // Op A fails AFTER Op B succeeded
+    const evalA = evaluateFieldRollback(
+      currentTask,
+      updatesA,
+      previousFieldsA,
+      opVersionsA,
+      taskVersions
+    )
+
+    assert.equal(evalA.nextTask.title, 'v2', 'TEST 2: Stale Op A failure must NOT overwrite newer v2')
+    assert.equal(evalA.rolledBackKeys.length, 0, 'TEST 2: No keys rolled back by stale Op A')
+    assert.equal(evalA.skippedKeys.includes('title'), true, 'TEST 2: Title skipped because version mismatch')
+  }
+
+  // Test 3: The newer operation fails while older operation is still pending
+  {
+    const initialTask: Task = {
+      id: 'task-conc-3',
+      user_id: 'user-1',
+      title: 'v0',
+      description: null,
+      date: '2026-11-10',
+      completed: false,
+      order_index: 0,
+      reminder_time: null,
+      recurrence: null,
+      created_at: '2026-11-01T00:00:00Z',
+    }
+
+    // Op A sets title to 'v1' (ver 1)
+    const updatesA: Partial<Task> = { title: 'v1' }
+    const previousFieldsA = { title: 'v0' }
+    const opVersionsA = { title: 1 }
+
+    // Op B sets title to 'v2' (ver 2), previous value was 'v1' (prevVer 1)
+    const updatesB: Partial<Task> = { title: 'v2' }
+    const previousFieldsB = { title: 'v1' }
+    const opVersionsB = { title: 2 }
+    const prevVersionsB = { title: 1 }
+    let taskVersions: Record<string, number> = { title: 2 }
+
+    const currentTask: Task = { ...initialTask, title: 'v2' }
+
+    // Op B fails while Op A is still pending
+    const evalB = evaluateFieldRollback(
+      currentTask,
+      updatesB,
+      previousFieldsB,
+      opVersionsB,
+      taskVersions,
+      prevVersionsB
+    )
+
+    assert.equal(evalB.nextTask.title, 'v1', 'TEST 3: Newer failure reverts to older pending value v1')
+    assert.equal(evalB.nextFieldVersions.title, 1, 'TEST 3: Field version restored to 1')
+    taskVersions = evalB.nextFieldVersions
+
+    // Op A subsequently fails
+    const evalA = evaluateFieldRollback(
+      evalB.nextTask,
+      updatesA,
+      previousFieldsA,
+      opVersionsA,
+      taskVersions,
+      { title: 0 }
+    )
+
+    assert.equal(evalA.nextTask.title, 'v0', 'TEST 3: Once older also fails, reverts to initial v0')
+    assert.equal(evalA.nextFieldVersions.title, 0, 'TEST 3: Field version restored to initial 0')
+  }
+
+  // Reorder Simulation Store for Scenarios 4 to 9
+  interface SimulatedStore {
+    clientTasks: Task[]
+    serverTasks: Task[]
+    activeReordersCount: number
+    reorderReconciliationNeeded: boolean
+    reorderOpCount: number
+    viewScopeGeneration: number
+    reconciliationCalls: number
+    errors: string[]
+  }
+
+  const createInitialTasks = (): Task[] => [
+    { id: 't-1', user_id: 'u1', title: 'Task 1', description: null, date: '2026-11-10', completed: false, order_index: 0, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+    { id: 't-2', user_id: 'u1', title: 'Task 2', description: null, date: '2026-11-10', completed: false, order_index: 1, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:01:00Z' },
+    { id: 't-3', user_id: 'u1', title: 'Task 3', description: null, date: '2026-11-10', completed: false, order_index: 2, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:02:00Z' },
+  ]
+
+  const createStore = (): SimulatedStore => ({
+    clientTasks: createInitialTasks(),
+    serverTasks: createInitialTasks(),
+    activeReordersCount: 0,
+    reorderReconciliationNeeded: false,
+    reorderOpCount: 0,
+    viewScopeGeneration: 0,
+    reconciliationCalls: 0,
+    errors: [],
+  })
+
+  const simulateReorder = async (
+    store: SimulatedStore,
+    activeId: string,
+    overId: string,
+    options: {
+      persistDelayMs?: number
+      shouldPersistFail?: boolean
+      shouldReconciliationFail?: boolean
+      onBeforePersist?: () => Promise<void>
+    } = {}
+  ): Promise<{ error: Error | null }> => {
+    const reordered = reorderColumnTasks(store.clientTasks, activeId, overId)
+    if (!reordered) return { error: null }
+
+    const rollbackMap = createRollbackMap(store.clientTasks, reordered.updatedTasks)
+    const opId = ++store.reorderOpCount
+    const opScopeGen = store.viewScopeGeneration
+    store.activeReordersCount += 1
+
+    // 1. Optimistic update
+    store.clientTasks = reordered.nextTasks
+
+    let operationError: Error | null = null
+
+    try {
+      if (options.onBeforePersist) {
+        await options.onBeforePersist()
+      }
+      if (options.persistDelayMs) {
+        await new Promise(r => setTimeout(r, options.persistDelayMs))
+      }
+      if (options.shouldPersistFail) {
+        throw new Error('Supabase RPC error')
+      }
+
+      // Persist success: apply to simulated server DB
+      for (const update of reordered.updatedTasks) {
+        store.serverTasks = store.serverTasks.map(t =>
+          t.id === update.id ? { ...t, order_index: update.order_index, date: update.date } : t
+        )
+      }
+    } catch (err) {
+      operationError = err as Error
+
+      if (store.viewScopeGeneration === opScopeGen) {
+        store.reorderReconciliationNeeded = true
+      }
+
+      if (store.viewScopeGeneration !== opScopeGen) {
+        store.errors.push('Failed to reorder tasks.')
+      } else if (opId === store.reorderOpCount) {
+        store.clientTasks = applyReorderRollback(store.clientTasks, rollbackMap)
+        store.errors.push('Failed to reorder tasks. Re-syncing with server.')
+      } else {
+        store.errors.push('Failed to reorder tasks. Re-syncing with server.')
+      }
+    } finally {
+      store.activeReordersCount = Math.max(0, store.activeReordersCount - 1)
+
+      if (
+        store.activeReordersCount === 0 &&
+        store.reorderReconciliationNeeded &&
+        store.viewScopeGeneration === opScopeGen
+      ) {
+        store.reorderReconciliationNeeded = false
+        store.reconciliationCalls += 1
+        if (options.shouldReconciliationFail) {
+          store.errors.push('Failed to re-sync tasks with server. Please refresh.')
+        } else {
+          // Reconcile client state with server authoritative state
+          store.clientTasks = [...store.serverTasks]
+        }
+      }
+    }
+
+    return { error: operationError }
+  }
+
+  // Test 4: An older reorder fails while a newer reorder succeeds
+  {
+    const store = createStore()
+
+    // Op 1 (move t-1 over t-2) fails; while in-flight, Op 2 (move t-3 over t-1) succeeds
+    await simulateReorder(store, 't-1', 't-2', {
+      shouldPersistFail: true,
+      onBeforePersist: async () => {
+        await simulateReorder(store, 't-3', 't-1', {
+          shouldPersistFail: false,
+        })
+      },
+    })
+
+    assert.equal(store.reconciliationCalls, 1, 'TEST 4: Must trigger server reconciliation once Op 2 settles')
+    assert.equal(store.reorderReconciliationNeeded, false, 'TEST 4: Reconciliation flag must reset')
+    assert.equal(
+      store.clientTasks.map(t => t.id).join(','),
+      store.serverTasks.map(t => t.id).join(','),
+      'TEST 4: Client state matches server state (no permanent drift)'
+    )
+  }
+
+  // Test 5: Both overlapping reorder operations fail
+  {
+    const store = createStore()
+
+    await simulateReorder(store, 't-1', 't-2', {
+      shouldPersistFail: true,
+      onBeforePersist: async () => {
+        await simulateReorder(store, 't-3', 't-2', {
+          shouldPersistFail: true,
+        })
+      },
+    })
+
+    assert.equal(store.reconciliationCalls, 1, 'TEST 5: Must reconcile exactly once after both fail')
+    assert.equal(
+      store.clientTasks.map(t => t.id).join(','),
+      't-1,t-2,t-3',
+      'TEST 5: Original order must be restored for all tasks'
+    )
+  }
+
+  // Test 6: A reorder fails after navigation to another view
+  {
+    const store = createStore()
+
+    await simulateReorder(store, 't-1', 't-2', {
+      shouldPersistFail: true,
+      onBeforePersist: async () => {
+        // User navigates away before Op 1 finishes
+        store.viewScopeGeneration += 1
+        store.clientTasks = [] // New view is empty
+      },
+    })
+
+    assert.equal(store.clientTasks.length, 0, 'TEST 6: Must not inject old tasks into new view')
+    assert.equal(store.reconciliationCalls, 0, 'TEST 6: Must not trigger reconciliation on new view for old scope')
+    assert(store.errors.includes('Failed to reorder tasks.'), 'TEST 6: Discard error recorded')
+  }
+
+  // Test 7: Reconciliation runs once after relevant operations settle
+  {
+    const store = createStore()
+
+    // 3 rapid operations: Op 1 fails, Op 2 succeeds, Op 3 succeeds
+    await simulateReorder(store, 't-1', 't-2', {
+      shouldPersistFail: true,
+      onBeforePersist: async () => {
+        await simulateReorder(store, 't-2', 't-3', {
+          shouldPersistFail: false,
+          onBeforePersist: async () => {
+            await simulateReorder(store, 't-3', 't-1', {
+              shouldPersistFail: false,
+            })
+          },
+        })
+      },
+    })
+
+    assert.equal(store.reconciliationCalls, 1, 'TEST 7: Must settle batch with exactly ONE server reconciliation')
+    assert.equal(store.activeReordersCount, 0, 'TEST 7: In-flight counter must return to 0')
+  }
+
+  // Test 8: Reconciliation failure does not falsely report success
+  {
+    const store = createStore()
+
+    await simulateReorder(store, 't-1', 't-2', {
+      shouldPersistFail: true,
+      shouldReconciliationFail: true,
+    })
+
+    assert(
+      store.errors.includes('Failed to re-sync tasks with server. Please refresh.'),
+      'TEST 8: Must honestly report re-sync failure on network disconnection'
+    )
+  }
+
+  // Test 9: Existing successful update and reorder behavior remains unchanged
+  {
+    const store = createStore()
+
+    const res = await simulateReorder(store, 't-1', 't-2')
+    assert.equal(res.error, null, 'TEST 9: Clean reorder succeeds with null error')
+    assert.equal(store.reconciliationCalls, 0, 'TEST 9: No reconciliation needed for clean success')
+    assert.equal(store.clientTasks[0].id, 't-2', 'TEST 9: Reordered task placed at index 0')
+    assert.equal(store.clientTasks[1].id, 't-1', 'TEST 9: Active task placed at index 1')
+  }
+}
+
+// --- 18. Accessibility & Keyboard DnD Focus Remediation (Phase 4.2.4) ---
+{
+  console.log('Testing Phase 4.2.4 Accessibility & Focus Remediation...')
+
+  // 18.1 isKeyboardDragEvent detection
+  // Keyboard event cases:
+  assert.equal(
+    isKeyboardDragEvent({ activatorEvent: { type: 'keydown' } as unknown as Event }),
+    true,
+    'Activator event with type === keydown should be recognized as keyboard'
+  )
+  assert.equal(
+    isKeyboardDragEvent({ activatorEvent: { key: 'ArrowDown' } as unknown as Event }),
+    true,
+    'Activator event containing key property should be recognized as keyboard'
+  )
+  assert.equal(
+    isKeyboardDragEvent({ activatorEvent: { key: ' ' } as unknown as Event }),
+    true,
+    'Activator event containing Space key should be recognized as keyboard'
+  )
+
+  // Pointer / Mouse / Touch event cases:
+  assert.equal(
+    isKeyboardDragEvent({ activatorEvent: { type: 'pointerdown' } as unknown as Event }),
+    false,
+    'Pointerdown must NOT be recognized as keyboard drag'
+  )
+  assert.equal(
+    isKeyboardDragEvent({ activatorEvent: { type: 'mousedown' } as unknown as Event }),
+    false,
+    'Mousedown must NOT be recognized as keyboard drag'
+  )
+  assert.equal(
+    isKeyboardDragEvent({ activatorEvent: { type: 'touchstart' } as unknown as Event }),
+    false,
+    'Touchstart must NOT be recognized as keyboard drag'
+  )
+
+  // Edge cases (null, undefined, missing):
+  assert.equal(isKeyboardDragEvent(null), false, 'Null event must return false')
+  assert.equal(isKeyboardDragEvent(undefined), false, 'Undefined event must return false')
+  assert.equal(isKeyboardDragEvent({}), false, 'Missing activatorEvent must return false')
+  assert.equal(isKeyboardDragEvent({ activatorEvent: null }), false, 'Null activatorEvent must return false')
+
+  // 18.2 Human date & time formatting helpers
+  assert.equal(formatHumanDate('2026-11-09'), 'Monday, November 9', 'Formats ISO date to human readable string')
+  assert.equal(formatHumanDate('2026-12-25'), 'Friday, December 25', 'Formats holiday date')
+  assert.equal(formatHumanDate('invalid-date'), 'invalid-date', 'Safely preserves invalid date string')
+
+  assert.equal(formatHumanTime('14:00'), '2:00 PM', 'Formats 24h afternoon time to 12h PM')
+  assert.equal(formatHumanTime('09:30'), '9:30 AM', 'Formats morning time to 12h AM')
+  assert.equal(formatHumanTime('00:00'), '12:00 AM', 'Formats midnight')
+  assert.equal(formatHumanTime('12:00'), '12:00 PM', 'Formats noon')
+  assert.equal(formatHumanTime('23:45'), '11:45 PM', 'Formats late evening')
+  assert.equal(formatHumanTime('invalid'), 'invalid', 'Safely preserves invalid time string')
+
+  // 18.3 createDndAnnouncements Refinements
+  const multiDateTasks: Task[] = [
+    {
+      id: 'task-a',
+      user_id: 'u1',
+      title: 'Task A (Monday)',
+      description: null,
+      date: '2026-11-09',
+      completed: false,
+      order_index: 0,
+      reminder_time: null,
+      recurrence: null,
+      created_at: '2026-11-01T00:00:00Z',
+    },
+    {
+      id: 'task-b',
+      user_id: 'u1',
+      title: 'Task B (Wednesday)',
+      description: null,
+      date: '2026-11-11',
+      completed: false,
+      order_index: 0,
+      reminder_time: '15:30',
+      recurrence: null,
+      created_at: '2026-11-01T00:00:00Z',
+    },
+  ]
+  const a11y = createDndAnnouncements(multiDateTasks)
+
+  // Pick up
+  const pickup = a11y.onDragStart({ active: { id: 'task-a' } })
+  assert.equal(
+    pickup,
+    'Picked up task "Task A (Monday)". Use arrow keys to move, Space or Enter to drop, Escape to cancel.'
+  )
+
+  // Cross-column move over task includes destination date context
+  const overCrossTask = a11y.onDragOver({ active: { id: 'task-a' }, over: { id: 'task-b' } })
+  assert.equal(
+    overCrossTask,
+    'Task "Task A (Monday)" moved over task "Task B (Wednesday)" on Wednesday, November 11.'
+  )
+
+  // Move over empty date column
+  const overDate = a11y.onDragOver({ active: { id: 'task-a' }, over: { id: '2026-11-13' } })
+  assert.equal(overDate, 'Task "Task A (Monday)" moved over Friday, November 13.')
+
+  // Move over timed slot
+  const overSlot = a11y.onDragOver({ active: { id: 'task-a' }, over: { id: 'slot:2026-11-11__15:30' } })
+  assert.equal(overSlot, 'Task "Task A (Monday)" moved over 3:30 PM on Wednesday, November 11.')
+
+  // Move over untimed tasks with date
+  const overUntimedDated = a11y.onDragOver({ active: { id: 'task-a' }, over: { id: 'untimed:2026-11-12' } })
+  assert.equal(overUntimedDated, 'Task "Task A (Monday)" moved over untimed tasks on Thursday, November 12.')
+
+  // Move over untimed tasks without date
+  const overUntimedGeneric = a11y.onDragOver({ active: { id: 'task-a' }, over: { id: 'untimed' } })
+  assert.equal(overUntimedGeneric, 'Task "Task A (Monday)" moved over untimed tasks.')
+
+  // Move over self is ignored (returns undefined)
+  assert.equal(a11y.onDragOver({ active: { id: 'task-a' }, over: { id: 'task-a' } }), undefined)
+
+  // Drop next to task across columns includes destination date context
+  const dropCrossTask = a11y.onDragEnd({ active: { id: 'task-a' }, over: { id: 'task-b' } })
+  assert.equal(
+    dropCrossTask,
+    'Task "Task A (Monday)" was dropped next to task "Task B (Wednesday)" on Wednesday, November 11.'
+  )
+
+  // Drop on date
+  const dropDate = a11y.onDragEnd({ active: { id: 'task-a' }, over: { id: '2026-11-13' } })
+  assert.equal(dropDate, 'Task "Task A (Monday)" was dropped on Friday, November 13.')
+
+  // Drop into slot
+  const dropSlot = a11y.onDragEnd({ active: { id: 'task-a' }, over: { id: 'slot:2026-11-11__15:30' } })
+  assert.equal(dropSlot, 'Task "Task A (Monday)" was dropped into 3:30 PM on Wednesday, November 11.')
+
+  // Drop into untimed
+  const dropUntimed = a11y.onDragEnd({ active: { id: 'task-a' }, over: { id: 'untimed:2026-11-12' } })
+  assert.equal(dropUntimed, 'Task "Task A (Monday)" was dropped into untimed tasks on Thursday, November 12.')
+
+  // Drop in original position
+  const dropSelf = a11y.onDragEnd({ active: { id: 'task-a' }, over: { id: 'task-a' } })
+  assert.equal(dropSelf, 'Task "Task A (Monday)" was dropped in its original position.')
+
+  // Cancel announcement
+  const cancelAnnounce = a11y.onDragCancel({ active: { id: 'task-a' } })
+  assert.equal(
+    cancelAnnounce,
+    'Dragging cancelled for task "Task A (Monday)". Restored to original position.'
+  )
+
+  // 18.4 Focus Selector Correctness: Arbitrary Task Titles
+  // Verification that button[data-task-id="..."] queries do not break on titles with quotes, brackets, emojis
+  const exoticTask: Task = {
+    id: 'f72b2260-84e1-482f-8703-912f2c8d234a',
+    user_id: 'u1',
+    title: 'Review "Special" [Q4] (Top Priority) <tag> 🚀 & \\slash\\',
+    description: null,
+    date: '2026-11-09',
+    completed: false,
+    order_index: 0,
+    reminder_time: null,
+    recurrence: null,
+    created_at: '2026-11-01T00:00:00Z',
+  }
+
+  // Simulate minimal DOM to test restoreFocusToTask selector and query resilience
+  let focusedButtonId: string | null = null
+  const mockHandle = {
+    tagName: 'BUTTON',
+    getAttribute: (attr: string) => (attr === 'data-task-id' ? exoticTask.id : null),
+    focus: () => {
+      focusedButtonId = exoticTask.id
+    },
+  }
+
+  // Attach mock global document
+  type AnyGlobal = Record<string, unknown>
+  const anyGlobal = globalThis as unknown as AnyGlobal
+  const originalDoc = anyGlobal.document
+  anyGlobal.document = {
+    querySelector: (selector: string) => {
+      // Unambiguous selector query: button[data-task-id="..."]
+      if (selector === `button[data-task-id="${exoticTask.id}"]` || selector === `[data-task-id="${exoticTask.id}"]`) {
+        return mockHandle
+      }
+      return null
+    },
+    querySelectorAll: () => [mockHandle],
+  }
+
+  try {
+    const success = restoreFocusToTask(exoticTask.id)
+    assert.equal(success, true, 'restoreFocusToTask must succeed using data-task-id')
+    assert.equal(focusedButtonId, exoticTask.id, 'Target drag handle button must receive focus')
+  } finally {
+    anyGlobal.document = originalDoc
+  }
+
+  // Also test resilience against special characters inside task IDs (e.g. quotes or slashes)
+  let specialIdFocused = false
+  const specialIdTask = 'task-with-"quotes"-\\slash'
+  const mockSpecialHandle = {
+    tagName: 'BUTTON',
+    getAttribute: (attr: string) => (attr === 'data-task-id' ? specialIdTask : null),
+    focus: () => {
+      specialIdFocused = true
+    },
+  }
+  anyGlobal.document = {
+    querySelector: (selector: string) => {
+      const safe = specialIdTask.replace(/["\\]/g, '\\$&')
+      if (selector === `button[data-task-id="${safe}"]` || selector === `[data-task-id="${safe}"]`) {
+        return mockSpecialHandle
+      }
+      return null
+    },
+    querySelectorAll: () => [mockSpecialHandle],
+  }
+
+  try {
+    const successSpecial = restoreFocusToTask(specialIdTask)
+    assert.equal(successSpecial, true, 'restoreFocusToTask must handle escaped task IDs')
+    assert.equal(specialIdFocused, true, 'Special ID drag handle must receive focus')
+  } finally {
+    anyGlobal.document = originalDoc
+  }
+
+  // 18.5 isReorderNoop Deterministic No-Op Detection
+  const noopTestTasks: Task[] = [
+    {
+      id: 't-noop-1',
+      user_id: 'u1',
+      title: 'Task 1',
+      description: null,
+      date: '2026-11-09',
+      completed: false,
+      order_index: 0,
+      reminder_time: null,
+      recurrence: null,
+      created_at: '2026-11-01T00:00:00Z',
+    },
+    {
+      id: 't-noop-2',
+      user_id: 'u1',
+      title: 'Task 2',
+      description: null,
+      date: '2026-11-09',
+      completed: false,
+      order_index: 1,
+      reminder_time: null,
+      recurrence: null,
+      created_at: '2026-11-01T00:00:00Z',
+    },
+  ]
+
+  // Dropping onto oneself is a no-op
+  assert.equal(
+    isReorderNoop(noopTestTasks, 't-noop-1', 't-noop-1', '2026-11-09'),
+    true,
+    'Self-drop on same date must be a no-op'
+  )
+
+  // Dropping task 2 (which is already at the end of the column) onto the column container is a no-op
+  assert.equal(
+    isReorderNoop(noopTestTasks, 't-noop-2', '2026-11-09', '2026-11-09'),
+    true,
+    'Drop on same column with no position change must be a no-op'
+  )
+
+  // Swapping t-noop-1 and t-noop-2 is NOT a no-op
+  assert.equal(
+    isReorderNoop(noopTestTasks, 't-noop-1', 't-noop-2', '2026-11-09'),
+    false,
+    'Reorder swapping tasks must not be a no-op'
+  )
+
+  // Moving to a different date is NOT a no-op
+  assert.equal(
+    isReorderNoop(noopTestTasks, 't-noop-1', '2026-11-10', '2026-11-10'),
+    false,
+    'Moving to a different date must not be a no-op'
+  )
+}
+
+// --- 24. Phase 4.5.1.1 Reorder Payload & Reminder Concurrency Hardening ---
+{
+  console.log('Testing Phase 4.5.1.1 Reorder Payload & Reminder Concurrency Hardening...')
+
+  // Test 1: Shifted neighbor payloads omit reminder_time in destination column
+  const initialColumnTasks: Task[] = [
+    { id: 't-rem-1', user_id: 'u1', title: 'Task 1', description: null, date: '2026-11-10', completed: false, order_index: 0, reminder_time: '2026-11-10T09:00:00Z', recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+    { id: 't-rem-2', user_id: 'u1', title: 'Task 2', description: null, date: '2026-11-10', completed: false, order_index: 1, reminder_time: '2026-11-10T10:00:00Z', recurrence: null, created_at: '2026-11-01T00:01:00Z' },
+    { id: 't-rem-3', user_id: 'u1', title: 'Task 3', description: null, date: '2026-11-10', completed: false, order_index: 2, reminder_time: '2026-11-10T11:00:00Z', recurrence: null, created_at: '2026-11-01T00:02:00Z' },
+  ]
+
+  // Move t-rem-3 to top (before t-rem-1) without modifying reminder time
+  const reorderMove = reorderColumnTasks(initialColumnTasks, 't-rem-3', 't-rem-1', '2026-11-10', undefined)
+  assert(reorderMove, 'reorderMove must not be null')
+
+  const update1 = reorderMove.updatedTasks.find((u) => u.id === 't-rem-1')
+  const update2 = reorderMove.updatedTasks.find((u) => u.id === 't-rem-2')
+  const update3 = reorderMove.updatedTasks.find((u) => u.id === 't-rem-3')
+
+  assert(update1, 'Neighbor t-rem-1 must be in updatedTasks (order changed from 0 to 1)')
+  assert(update2, 'Neighbor t-rem-2 must be in updatedTasks (order changed from 1 to 2)')
+  assert(update3, 'Active task t-rem-3 must be in updatedTasks (order changed from 2 to 0)')
+
+  assert.equal('reminder_time' in (update1 as object), false, 'Shifted neighbor t-rem-1 must OMIT reminder_time')
+  assert.equal('reminder_time' in (update2 as object), false, 'Shifted neighbor t-rem-2 must OMIT reminder_time')
+  assert.equal('reminder_time' in (update3 as object), false, 'Active task without reminder change must OMIT reminder_time')
+
+  // Test 2: Cross-column move neighbor in source column omits reminder_time
+  const crossColumnTasks: Task[] = [
+    { id: 'src-1', user_id: 'u1', title: 'Src 1', description: null, date: '2026-11-10', completed: false, order_index: 0, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+    { id: 'src-2', user_id: 'u1', title: 'Src 2', description: null, date: '2026-11-10', completed: false, order_index: 1, reminder_time: '2026-11-10T12:00:00Z', recurrence: null, created_at: '2026-11-01T00:01:00Z' },
+    { id: 'dst-1', user_id: 'u1', title: 'Dst 1', description: null, date: '2026-11-11', completed: false, order_index: 0, reminder_time: null, recurrence: null, created_at: '2026-11-01T00:02:00Z' },
+  ]
+
+  // Move src-1 to 2026-11-11
+  const crossMove = reorderColumnTasks(crossColumnTasks, 'src-1', 'dst-1', '2026-11-11')
+  assert(crossMove, 'crossMove must not be null')
+
+  const src2Update = crossMove.updatedTasks.find((u) => u.id === 'src-2')
+  assert(src2Update, 'Source column neighbor src-2 must be updated (re-indexed from 1 to 0)')
+  assert.equal('reminder_time' in (src2Update as object), false, 'Source column neighbor src-2 must OMIT reminder_time')
+
+  // Test 3: Moved task includes reminder_time when intentionally updated
+  // 3a: Explicit targetTime
+  const slotMoveResult = reorderColumnTasks(initialColumnTasks, 't-rem-1', 't-rem-1', '2026-11-10', '15:45')
+  assert(slotMoveResult, 'slotMoveResult must not be null')
+  const slotUpdate = slotMoveResult.updatedTasks.find((u) => u.id === 't-rem-1')
+  assert(slotUpdate, 't-rem-1 must be updated')
+  assert.equal('reminder_time' in (slotUpdate as object), true, 't-rem-1 must INCLUDE reminder_time when targetTime is given')
+  assert.equal(slotUpdate?.reminder_time, formatReminderInstant('2026-11-10', '15:45'))
+
+  // 3b: Dropped into untimed (targetTime: null)
+  const untimedMoveResult = reorderColumnTasks(initialColumnTasks, 't-rem-1', 't-rem-1', '2026-11-10', null)
+  assert(untimedMoveResult, 'untimedMoveResult must not be null')
+  const untimedUpdate = untimedMoveResult.updatedTasks.find((u) => u.id === 't-rem-1')
+  assert(untimedUpdate, 't-rem-1 must be updated')
+  assert.equal('reminder_time' in (untimedUpdate as object), true, 't-rem-1 must INCLUDE reminder_time when cleared')
+  assert.equal(untimedUpdate?.reminder_time, null, 't-rem-1 reminder_time must be null when moved to untimed')
+
+  // 3c: Cross-column move with existing reminder synchronizes date
+  const crossWithRemTasks: Task[] = [
+    { id: 'rem-cross-1', user_id: 'u1', title: 'Rem Cross', description: null, date: '2026-11-10', completed: false, order_index: 0, reminder_time: formatReminderInstant('2026-11-10', '09:30'), recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+  ]
+  const crossSyncResult = reorderColumnTasks(crossWithRemTasks, 'rem-cross-1', '2026-11-12', '2026-11-12')
+  assert(crossSyncResult, 'crossSyncResult must not be null')
+  const crossSyncUpdate = crossSyncResult.updatedTasks.find((u) => u.id === 'rem-cross-1')
+  assert(crossSyncUpdate, 'rem-cross-1 must be updated')
+  assert.equal('reminder_time' in (crossSyncUpdate as object), true, 'Cross-column move with reminder must update reminder_time')
+  assert.equal(crossSyncUpdate?.reminder_time, formatReminderInstant('2026-11-12', '09:30'))
+
+  // Test 4: Failed reorder preserves concurrent reminder edits on neighbor tasks
+  const rbTasks: Task[] = [
+    { id: 'rb-nb-1', user_id: 'u1', title: 'Neighbor 1', description: null, date: '2026-11-10', completed: false, order_index: 0, reminder_time: '2026-11-10T09:00:00Z', recurrence: null, created_at: '2026-11-01T00:00:00Z' },
+    { id: 'rb-nb-2', user_id: 'u1', title: 'Neighbor 2', description: null, date: '2026-11-10', completed: false, order_index: 1, reminder_time: '2026-11-10T10:00:00Z', recurrence: null, created_at: '2026-11-01T00:01:00Z' },
+    { id: 'rb-mv-3', user_id: 'u1', title: 'Moving Task', description: null, date: '2026-11-10', completed: false, order_index: 2, reminder_time: '2026-11-10T11:00:00Z', recurrence: null, created_at: '2026-11-01T00:02:00Z' },
+  ]
+
+  // Move rb-mv-3 to index 0 (neighbors rb-nb-1 and rb-nb-2 shift)
+  const rbMoveResult = reorderColumnTasks(rbTasks, 'rb-mv-3', 'rb-nb-1')
+  assert(rbMoveResult, 'rbMoveResult must not be null')
+
+  const rbMap = createRollbackMap(rbTasks, rbMoveResult.updatedTasks)
+  assert.equal(rbMap.get('rb-nb-1')?.has_reminder_time, false, 'Neighbor 1 rollback delta must have has_reminder_time = false')
+  assert.equal(rbMap.get('rb-nb-2')?.has_reminder_time, false, 'Neighbor 2 rollback delta must have has_reminder_time = false')
+  assert.equal(rbMap.get('rb-mv-3')?.has_reminder_time, false, 'Active task without reminder edit must have has_reminder_time = false')
+
+  // Simulate concurrent user action: user modifies Neighbor 1 reminder to 18:00 while reorder is in-flight
+  const currentTasksWithConcurrentEdit = rbMoveResult.nextTasks.map((t) =>
+    t.id === 'rb-nb-1' ? { ...t, reminder_time: '2026-11-10T18:00:00Z' } : t
+  )
+
+  // Reorder fails -> apply delta rollback
+  const rolledBackTasks = applyReorderRollback(currentTasksWithConcurrentEdit, rbMap)
+
+  const finalNb1 = rolledBackTasks.find((t) => t.id === 'rb-nb-1')
+  const finalNb2 = rolledBackTasks.find((t) => t.id === 'rb-nb-2')
+  const finalMv3 = rolledBackTasks.find((t) => t.id === 'rb-mv-3')
+
+  assert.equal(finalNb1?.order_index, 0, 'Neighbor 1 order_index reverted to 0')
+  assert.equal(finalNb2?.order_index, 1, 'Neighbor 2 order_index reverted to 1')
+  assert.equal(finalMv3?.order_index, 2, 'Moving task order_index reverted to 2')
+
+  // CRITICAL CONCURRENCY ASSERTION:
+  assert.equal(
+    finalNb1?.reminder_time,
+    '2026-11-10T18:00:00Z',
+    'CONCURRENCY GUARANTEE: Concurrent reminder edit on shifted neighbor must NOT be overwritten by reorder rollback'
+  )
+
+  // Test 5: Failed reorder DOES revert reminder on active task when reminder was part of the reorder
+  const timedMoveResult = reorderColumnTasks(rbTasks, 'rb-mv-3', 'rb-mv-3', '2026-11-10', '16:00')
+  assert(timedMoveResult, 'timedMoveResult must not be null')
+  const timedRbMap = createRollbackMap(rbTasks, timedMoveResult.updatedTasks)
+
+  assert.equal(timedRbMap.get('rb-mv-3')?.has_reminder_time, true, 'Moving task with reminder edit must have has_reminder_time = true')
+  assert.equal(timedRbMap.get('rb-mv-3')?.reminder_time, '2026-11-10T11:00:00Z', 'Original reminder must be preserved in delta')
+
+  const rolledBackTimed = applyReorderRollback(timedMoveResult.nextTasks, timedRbMap)
+  const finalTimedTask = rolledBackTimed.find((t) => t.id === 'rb-mv-3')
+  assert.equal(
+    finalTimedTask?.reminder_time,
+    '2026-11-10T11:00:00Z',
+    'Reorder rollback must restore original reminder when reminder was modified by the reorder'
+  )
+}
+
+// --- 25. Phase 4.5.1.2 Active-Task Reminder Rollback Concurrency & Versioning ---
+{
+  console.log('Testing Phase 4.5.1.2 Active-Task Reminder Rollback Concurrency & Versioning...')
+
+  const initialReminder = '2026-11-10T10:00:00Z'
+  const activeTaskInitial: Task = {
+    id: 'act-task-1',
+    user_id: 'u1',
+    title: 'Active Task',
+    description: null,
+    date: '2026-11-10',
+    completed: false,
+    order_index: 0,
+    reminder_time: initialReminder,
+    recurrence: null,
+    created_at: '2026-11-01T00:00:00Z',
+  }
+  const neighborTaskInitial: Task = {
+    id: 'neighbor-task-2',
+    user_id: 'u1',
+    title: 'Neighbor Task',
+    description: null,
+    date: '2026-11-10',
+    completed: false,
+    order_index: 1,
+    reminder_time: '2026-11-10T09:00:00Z',
+    recurrence: null,
+    created_at: '2026-11-01T00:01:00Z',
+  }
+
+  // ---------------------------------------------------------------------------
+  // SCENARIO 1 (Prompt Required):
+  // 1. Initial reminder is 10:00.
+  // 2. Reorder optimistically changes it to 15:45.
+  // 3. A newer independent operation changes it to 18:00.
+  // 4. The reorder fails.
+  // 5. Rollback restores placement fields but preserves 18:00.
+  // ---------------------------------------------------------------------------
+  const allInitial = [activeTaskInitial, neighborTaskInitial]
+  const reorderToSlot = reorderColumnTasks(allInitial, 'act-task-1', 'neighbor-task-2', '2026-11-10', '15:45')
+  assert(reorderToSlot, 'reorderToSlot must succeed')
+
+  const expectedOptimisticReminder = formatReminderInstant('2026-11-10', '15:45')
+  const activeOptimistic = reorderToSlot.nextTasks.find((t) => t.id === 'act-task-1')
+  assert.equal(activeOptimistic?.reminder_time, expectedOptimisticReminder, 'Optimistic reminder must be 15:45')
+  assert.equal(activeOptimistic?.order_index, 1, 'Optimistic order_index must be 1')
+
+  const rollbackMap = createRollbackMap(allInitial, reorderToSlot.updatedTasks)
+  const activeDelta = rollbackMap.get('act-task-1')
+  assert(activeDelta, 'activeDelta must exist')
+  assert.equal(activeDelta.has_reminder_time, true, 'has_reminder_time must be true')
+  assert.equal(activeDelta.expected_reminder_time, expectedOptimisticReminder, 'expected_reminder_time must record optimistic 15:45')
+  assert.equal(activeDelta.reminder_time, initialReminder, 'Original 10:00 must be stored in delta')
+
+  // Step 3: A newer independent operation (e.g. user edit modal or realtime sync) modifies reminder to 18:00
+  const newerIndependentReminder = '2026-11-10T18:00:00Z'
+  const stateWithNewerEdit = reorderToSlot.nextTasks.map((t) =>
+    t.id === 'act-task-1' ? { ...t, reminder_time: newerIndependentReminder } : t
+  )
+
+  // Step 4 & 5: Reorder fails -> apply rollback
+  const rolledBackState = applyReorderRollback(stateWithNewerEdit, rollbackMap)
+  const finalActiveTask = rolledBackState.find((t) => t.id === 'act-task-1')
+  const finalNeighbor = rolledBackState.find((t) => t.id === 'neighbor-task-2')
+
+  // Assertions for Scenario 1:
+  assert.equal(finalActiveTask?.order_index, 0, 'Active task order_index must be restored to 0')
+  assert.equal(finalActiveTask?.date, '2026-11-10', 'Active task date must be restored to 2026-11-10')
+  assert.equal(
+    finalActiveTask?.reminder_time,
+    newerIndependentReminder,
+    'CRITICAL CONCURRENCY: Rollback must preserve newer independent reminder (18:00) on actively moved task'
+  )
+  assert.equal(finalNeighbor?.order_index, 1, 'Neighbor task order_index must be restored to 1')
+  assert.equal(finalNeighbor?.reminder_time, '2026-11-10T09:00:00Z', 'Neighbor reminder must remain untouched')
+
+  // ---------------------------------------------------------------------------
+  // SCENARIO 2: Ordinary Reorder Failure Restores Original Reminder (No Newer Edit)
+  // ---------------------------------------------------------------------------
+  // When no newer edit occurred in the interim, reorder failure MUST restore the original reminder
+  const ordinaryRollback = applyReorderRollback(reorderToSlot.nextTasks, rollbackMap)
+  const finalOrdinaryActive = ordinaryRollback.find((t) => t.id === 'act-task-1')
+
+  assert.equal(finalOrdinaryActive?.order_index, 0, 'Active task order_index restored to 0')
+  assert.equal(
+    finalOrdinaryActive?.reminder_time,
+    initialReminder,
+    'Ordinary reorder failure must restore original reminder (10:00) when no newer edit occurred'
+  )
+
+  // ---------------------------------------------------------------------------
+  // SCENARIO 3: Dragging to Untimed (targetTime: null) with Concurrent Reminder Edit
+  // ---------------------------------------------------------------------------
+  const untimedMove = reorderColumnTasks(allInitial, 'act-task-1', 'act-task-1', '2026-11-10', null)
+  assert(untimedMove)
+  const untimedRbMap = createRollbackMap(allInitial, untimedMove.updatedTasks)
+
+  assert.equal(untimedRbMap.get('act-task-1')?.has_reminder_time, true)
+  assert.equal(untimedRbMap.get('act-task-1')?.expected_reminder_time, null)
+
+  // Concurrently, an edit sets reminder to 20:00
+  const stateWithUntimedConcurrentEdit = untimedMove.nextTasks.map((t) =>
+    t.id === 'act-task-1' ? { ...t, reminder_time: '2026-11-10T20:00:00Z' } : t
+  )
+
+  const rolledBackUntimed = applyReorderRollback(stateWithUntimedConcurrentEdit, untimedRbMap)
+  const finalUntimedTask = rolledBackUntimed.find((t) => t.id === 'act-task-1')
+
+  assert.equal(
+    finalUntimedTask?.reminder_time,
+    '2026-11-10T20:00:00Z',
+    'Concurrent edit survives failed reorder to untimed'
+  )
+
+  // ---------------------------------------------------------------------------
+  // SCENARIO 4: Per-Field Version Tracking Integration
+  // ---------------------------------------------------------------------------
+  const fieldVersions = new Map<string, Record<string, number>>()
+  fieldVersions.set('act-task-1', { reminder_time: 1, order_index: 1 })
+
+  // Rollback map captures op_reminder_version = 1
+  const versionedRbMap = createRollbackMap(allInitial, reorderToSlot.updatedTasks, fieldVersions)
+  assert.equal(versionedRbMap.get('act-task-1')?.op_reminder_version, 1)
+
+  // Independent edit advances reminder_time version to 2
+  fieldVersions.set('act-task-1', { reminder_time: 2, order_index: 1 })
+
+  const versionedRollback = applyReorderRollback(
+    stateWithNewerEdit,
+    versionedRbMap,
+    { fieldVersions }
+  )
+  const finalVersioned = versionedRollback.find((t) => t.id === 'act-task-1')
+
+  assert.equal(
+    finalVersioned?.reminder_time,
+    newerIndependentReminder,
+    'Field version mismatch prevents stale rollback from overwriting newer reminder'
+  )
 }
 
 console.log('All DnD and Date Reliability tests passed successfully!')

@@ -1,6 +1,7 @@
 import { test, expect, Page, ConsoleMessage, Request, Response } from '@playwright/test'
 import path from 'path'
 import fs from 'fs'
+import * as utils from './utils'
 
 const ARTIFACTS_DIR = path.join(process.cwd(), 'tests', 'e2e', 'artifacts')
 if (!fs.existsSync(ARTIFACTS_DIR)) {
@@ -35,6 +36,11 @@ function setupConsoleAndNetworkTracking(page: Page) {
 }
 
 test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', () => {
+  test.describe.configure({ timeout: 60_000 })
+
+  test.beforeEach(async ({ page }) => {
+    await utils.setupHermeticNetwork(page)
+  })
 
   // Scenario 1: / with missing/invalid Supabase configuration
   test('Scenario 1: / renders correctly with brand logo, hero text, and CTAs', async ({ page }) => {
@@ -804,50 +810,23 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
   test('Scenario 17: authenticated user state shows Planner links on landing page', async ({ page }) => {
     const { consoleMessages, failedRequests } = setupConsoleAndNetworkTracking(page)
 
-    // Pre-populate mock Supabase session in localStorage
-    await page.addInitScript(() => {
-      const mockSession = {
-        access_token: 'mock-jwt-token-for-test',
-        refresh_token: 'mock-refresh-token',
-        expires_at: Math.floor(Date.now() / 1000) + 3600,
-        expires_in: 3600,
-        token_type: 'bearer',
-        user: {
-          id: 'user-e2e-test-123',
-          aud: 'authenticated',
-          role: 'authenticated',
-          email: 'tester@wkly.test',
-          created_at: new Date().toISOString(),
-        },
-      }
-      localStorage.setItem('sb-placeholder-auth-token', JSON.stringify(mockSession))
-    })
-
+    // Set up hermetic authenticated session
+    await utils.createAndSignInTestUser(page)
     await page.goto('/')
 
-    // When an authenticated session is active, Navbar displays "Planner" link.
-    // In an unconfigured environment (isSupabaseConfigured = false), AuthContext
-    // enforces security boundaries by refusing to trust unverified localStorage mock tokens.
+    // When an authenticated session is active, Navbar displays "Planner" link and Hero displays "Go to your Planner"
     const plannerLink = page.locator('header a[href="/planner"]')
-    const isPlannerVisible = await plannerLink.isVisible()
+    await expect(plannerLink).toBeVisible()
+    await expect(plannerLink).toContainText('Planner')
 
-    if (isPlannerVisible) {
-      await expect(plannerLink).toContainText('Planner')
-      const heroPlannerBtn = page.locator('#hero a[href="/planner"]')
-      await expect(heroPlannerBtn).toBeVisible()
-      await expect(heroPlannerBtn).toContainText('Go to your Planner')
-    } else {
-      // In unconfigured environment without live Supabase credentials, verify public state remains intact
-      const signInLink = page.locator('header a[href="/login"]')
-      await expect(signInLink).toBeVisible()
-      const getStartedLink = page.locator('header a[href="/register"]')
-      await expect(getStartedLink).toBeVisible()
-    }
+    const heroPlannerBtn = page.locator('#hero a[href="/planner"]')
+    await expect(heroPlannerBtn).toBeVisible()
+    await expect(heroPlannerBtn).toContainText('Go to your Planner')
 
     console.log('[Scenario 17 RESULT]', {
       status: 'PASS',
       authenticatedStateEvaluated: true,
-      plannerLinkVisible: isPlannerVisible,
+      plannerLinkVisible: true,
       consoleErrors: consoleMessages.filter(m => m.type === 'error'),
       failedRequests,
     })

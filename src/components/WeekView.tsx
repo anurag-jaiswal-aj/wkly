@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Task } from '@/types'
 import DayColumn from './DayColumn'
 import {
@@ -10,9 +10,12 @@ import {
 } from 'date-fns'
 import {
   DndContext,
+  DragStartEvent,
   DragEndEvent,
+  DragCancelEvent,
   DragOverlay,
   PointerSensor,
+  TouchSensor,
   KeyboardSensor,
   closestCorners,
   useSensor,
@@ -20,7 +23,9 @@ import {
 } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import TaskCard from './TaskCard'
-import { createDndAnnouncements, resolveWeekDropTarget, sortTasks } from '@/utils/dndUtils'
+import { createDndAnnouncements, resolveWeekDropTarget, sortTasks, isReorderNoop } from '@/utils/dndUtils'
+import { sortTasksByPriority } from '@/utils/priorityUtils'
+import { useDndFocusRestore } from '@/hooks/useDndFocusRestore'
 
 interface WeekViewProps {
   weekStart: Date
@@ -32,6 +37,7 @@ interface WeekViewProps {
   onAddTask: (date: string) => void
   onWeekChange: (date: Date) => void
   isSearching?: boolean
+  sortByPriority?: boolean
 }
 
 export default function WeekView({
@@ -44,13 +50,21 @@ export default function WeekView({
   onAddTask,
   onWeekChange,
   isSearching,
+  sortByPriority = false,
 }: WeekViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
+  const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
         distance: 8,
+      },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 250,
+        tolerance: 5,
       },
     }),
     useSensor(KeyboardSensor, {
@@ -64,10 +78,23 @@ export default function WeekView({
 
   const getTasksForDate = (date: Date) => {
     const dateStr = format(date, 'yyyy-MM-dd')
-    return sortTasks(tasks.filter((task) => task.date === dateStr))
+    const dayTasks = tasks.filter((task) => task.date === dateStr)
+    return sortByPriority ? sortTasksByPriority(dayTasks) : sortTasks(dayTasks)
   }
 
-  const handleDragStart = (event: DragEndEvent) => {
+  const weekGridRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const container = weekGridRef.current
+    if (!container || container.scrollWidth <= container.clientWidth) return
+    const todayColumn = container.querySelector<HTMLElement>('[data-today="true"]')
+    if (todayColumn) {
+      todayColumn.scrollIntoView({ behavior: 'auto', inline: 'start', block: 'nearest' })
+    }
+  }, [weekStart])
+
+  const handleDragStart = (event: DragStartEvent) => {
+    registerDragStart(event)
     const task = tasks.find((t) => t.id === event.active.id)
     setActiveTask(task || null)
   }
@@ -76,18 +103,32 @@ export default function WeekView({
     const { active, over } = event
     setActiveTask(null)
 
-    if (!over || active.id === over.id) return
+    if (!over || active.id === over.id) {
+      registerDragEnd(event, true)
+      return
+    }
 
     const taskId = active.id as string
     const overId = over.id as string
 
     const dropTarget = resolveWeekDropTarget(taskId, overId, tasks)
-    if (!dropTarget) return
+    if (!dropTarget) {
+      registerDragEnd(event, true)
+      return
+    }
 
+    const targetOverId = dropTarget.overTaskId || (dropTarget.targetOrderIndex >= 0 ? dropTarget.overTaskId : dropTarget.targetDate) || dropTarget.targetDate
+    if (isReorderNoop(tasks, taskId, targetOverId, dropTarget.targetDate, dropTarget.targetTime)) {
+      registerDragEnd(event, true)
+      return
+    }
+
+    registerDragEnd(event)
     onTaskReorder(taskId, dropTarget.targetDate, dropTarget.targetOrderIndex, dropTarget.targetTime, dropTarget.overTaskId)
   }
 
-  const handleDragCancel = () => {
+  const handleDragCancel = (event: DragCancelEvent) => {
+    registerDragCancel(event, activeTask?.id)
     setActiveTask(null)
   }
 
@@ -115,7 +156,7 @@ export default function WeekView({
           >
             <span className="material-symbols-outlined text-xl md:text-2xl">chevron_left</span>
           </button>
-          <h2 className="text-base md:text-lg font-light whitespace-nowrap">
+          <h2 className="text-base sm:text-lg font-medium tracking-tight whitespace-nowrap">
             {format(days[0], 'MMM d')} – {format(days[6], 'MMM d, yyyy')}
           </h2>
           <button
@@ -145,7 +186,12 @@ export default function WeekView({
           onDragCancel={handleDragCancel}
           accessibility={{ announcements: createDndAnnouncements(tasks) }}
         >
-          <div className="h-full lg:grid lg:grid-cols-7 flex overflow-x-auto snap-x snap-mandatory scroll-smooth">
+          <div
+            ref={weekGridRef}
+            role="region"
+            aria-label="Weekly schedule"
+            className="h-full xl:grid xl:grid-cols-7 xl:divide-x xl:divide-gray-200 dark:xl:divide-gray-800 flex overflow-x-auto snap-x snap-mandatory scroll-smooth"
+          >
             {days.map((day) => (
               <DayColumn
                 key={day.toISOString()}

@@ -1,13 +1,10 @@
 import { test, expect } from '@playwright/test'
 import * as utils from './utils'
 
-// Skip tests by default unless RUN_E2E is explicitly set in the environment.
-test.skip(!process.env.RUN_E2E, 'RUN_E2E environment variable not set')
-
 test.describe('Search functionality', () => {
   test('search term filters tasks', async ({ page }) => {
     const creds = await utils.createAndSignInTestUser(page)
-    if (!creds) test.skip()
+    expect(creds).toBeTruthy()
 
     await page.goto('/planner')
     await utils.dismissOverlays(page)
@@ -19,7 +16,7 @@ test.describe('Search functionality', () => {
       created = await utils.seedTask(page, creds.userId || null, uniqueTitle)
     }
     if (!created) created = await utils.createTaskQuickAdd(page, uniqueTitle)
-    if (!created) return test.skip()
+    expect(created).toBe(true)
 
     // Wait for task to be visible
     await expect(page.locator(`text=${uniqueTitle}`).first()).toBeVisible({ timeout: 5000 })

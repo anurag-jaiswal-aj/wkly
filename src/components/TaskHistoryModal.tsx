@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatDistanceToNow } from 'date-fns'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface TaskHistoryEntry {
   id: string
@@ -28,6 +29,8 @@ export default function TaskHistoryModal({
 }: TaskHistoryModalProps) {
   const [history, setHistory] = useState<TaskHistoryEntry[]>([])
   const [loading, setLoading] = useState(true)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalFocusTrap(isOpen, dialogRef, onClose)
 
   useEffect(() => {
     if (!(isOpen && taskId)) return
@@ -107,6 +110,11 @@ export default function TaskHistoryModal({
             className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50"
           />
           <motion.div
+            ref={dialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="task-history-title"
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
@@ -117,12 +125,14 @@ export default function TaskHistoryModal({
             {/* Header */}
             <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-800">
               <div>
-                <h2 className="text-xl font-light">Task History</h2>
-                <p className="text-sm text-gray-500 mt-1">{taskTitle}</p>
+                <h2 id="task-history-title" className="text-xl font-light">Task History</h2>
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{taskTitle}</p>
               </div>
               <button
+                type="button"
                 onClick={onClose}
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-900 rounded-lg transition-colors"
+                aria-label="Close task history"
+                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-900 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               >
                 <span className="material-symbols-outlined">close</span>
               </button>

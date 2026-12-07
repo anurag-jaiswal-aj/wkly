@@ -1,4 +1,6 @@
+import { useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean
@@ -20,6 +22,9 @@ const shortcuts = [
 ]
 
 export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalFocusTrap(isOpen, dialogRef, onClose)
+
   if (!isOpen) return null
 
   return (
@@ -32,6 +37,11 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
         onClick={onClose}
       >
         <motion.div
+          ref={dialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="keyboard-shortcuts-title"
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}
@@ -40,12 +50,14 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
         >
           {/* Header */}
           <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
-            <h2 className="text-xl font-light">Keyboard Shortcuts</h2>
+            <h2 id="keyboard-shortcuts-title" className="text-xl font-light">Keyboard Shortcuts</h2>
             <button
+              type="button"
               onClick={onClose}
-              className="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
+              aria-label="Close keyboard shortcuts"
+              className="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
             >
-              <span className="material-symbols-outlined">close</span>
+              <span className="material-symbols-outlined" aria-hidden="true">close</span>
             </button>
           </div>
 

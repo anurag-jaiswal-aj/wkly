@@ -1,4 +1,4 @@
-import { isSupabaseConfigured, supabase, isValidHttpUrl, isValidAnonKey } from './supabase'
+import { isSupabaseConfigured, supabase, isValidHttpUrl, isValidAnonKey, type Database } from './supabase'
 import { withTimeout, isExpiredTokenError } from './authUtils'
 import { createClient } from '@supabase/supabase-js'
 
@@ -13,6 +13,7 @@ assert(typeof supabase === 'object' && supabase !== null, 'supabase client is in
 assert(typeof supabase.auth === 'object' && supabase.auth !== null, 'supabase.auth is initialized')
 assert(typeof supabase.auth.getSession === 'function', 'getSession is a function')
 assert(typeof supabase.auth.onAuthStateChange === 'function', 'onAuthStateChange is a function')
+assert(typeof supabase.rpc === 'function', 'supabase.rpc is a function')
 
 // 2. Client is resilient regardless of environment
 console.log(`Current isSupabaseConfigured: ${isSupabaseConfigured}`)
@@ -93,10 +94,63 @@ function testSequenceAndExpirationLogic() {
   })
 }
 
+// 6. Test atomic reorder RPC signature and runtime resilience
+function testReorderTasksRpcSignature() {
+  assert(typeof supabase.rpc === 'function', 'supabase.rpc is a function')
+
+  // Type-level contract checks for Database['public']['Functions']['reorder_tasks']
+  type ReorderFn = Database['public']['Functions']['reorder_tasks']
+  type ReorderArgs = ReorderFn['Args']
+  type ReorderItem = ReorderArgs['p_updates'][number]
+
+  // Verify signature accepts full reorder payload with reminder_time
+  const itemWithReminder: ReorderItem = {
+    id: 'b5c65f21-7290-4e55-8d54-1b32f4c9c111',
+    date: '2026-11-10',
+    order_index: 0,
+    reminder_time: '2026-11-10T14:30:00+00:00',
+  }
+  assert(itemWithReminder.id === 'b5c65f21-7290-4e55-8d54-1b32f4c9c111', 'Valid item with reminder')
+  assert(itemWithReminder.reminder_time === '2026-11-10T14:30:00+00:00', 'reminder_time string accepted')
+
+  // Verify signature accepts payload without reminder_time (optional)
+  const itemWithoutReminder: ReorderItem = {
+    id: 'b5c65f21-7290-4e55-8d54-1b32f4c9c222',
+    date: '2026-11-10',
+    order_index: 1,
+  }
+  assert(itemWithoutReminder.reminder_time === undefined, 'reminder_time is optional')
+
+  // Verify signature accepts payload with reminder_time: null
+  const itemWithNullReminder: ReorderItem = {
+    id: 'b5c65f21-7290-4e55-8d54-1b32f4c9c333',
+    date: '2026-11-10',
+    order_index: 2,
+    reminder_time: null,
+  }
+  assert(itemWithNullReminder.reminder_time === null, 'reminder_time accepts explicit null')
+
+  // Runtime resilience: invocation of supabase.rpc returns a query builder (thenable)
+  // without throwing synchronously, even in an unconfigured environment
+  const builderWithUpdates = supabase.rpc('reorder_tasks', {
+    p_updates: [itemWithReminder, itemWithoutReminder, itemWithNullReminder],
+  })
+  assert(typeof builderWithUpdates === 'object' && builderWithUpdates !== null, 'rpc returns builder object')
+  assert(typeof builderWithUpdates.then === 'function', 'rpc builder is thenable (Promise-like)')
+
+  // Runtime resilience: invocation with empty array is safe and valid
+  const emptyBuilder = supabase.rpc('reorder_tasks', {
+    p_updates: [],
+  })
+  assert(typeof emptyBuilder === 'object' && emptyBuilder !== null, 'empty array rpc returns builder')
+  assert(typeof emptyBuilder.then === 'function', 'empty rpc builder is thenable')
+}
+
 async function runTests() {
   testValidationLogic()
   await testWithTimeout()
   await testSequenceAndExpirationLogic()
+  testReorderTasksRpcSignature()
   console.log('All Supabase independence and resilience tests passed!')
 }
 

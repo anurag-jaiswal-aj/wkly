@@ -52,10 +52,20 @@ if [ -z "${DATABASE_URL:-}" ]; then
   exit 1
 fi
 
-# 3. Credential sanitization to prevent leaking password via ps aux / process table
-# Libpq reads PGPASSWORD natively. By extracting the password and stripping it from
-# the connection URI passed on argv, credentials are never exposed in system process tables.
+# 3. Credential sanitization to prevent leaking password via ps aux or exported env
+# Libpq reads PGPASSFILE natively. By extracting the password into a 0600 temp
+# PGPASSFILE and stripping it from the connection URI, credentials are never
+# exposed in process tables or exported environment variables.
 CLEAN_DATABASE_URL="$DATABASE_URL"
+TEMP_PGPASSFILE=""
+cleanup_pgpassfile() {
+  if [ -n "${TEMP_PGPASSFILE:-}" ] && [ -f "$TEMP_PGPASSFILE" ]; then
+    rm -f "$TEMP_PGPASSFILE"
+  fi
+}
+trap cleanup_pgpassfile EXIT INT TERM
+
+EXTRACTED_PASSWORD=""
 if command -v node >/dev/null 2>&1; then
   PARSED_CREDENTIALS=$(DATABASE_URL="$DATABASE_URL" node -e '
     try {
@@ -72,16 +82,21 @@ if command -v node >/dev/null 2>&1; then
   if [ -n "$PARSED_CREDENTIALS" ]; then
     EXTRACTED_PASSWORD="$(echo "$PARSED_CREDENTIALS" | head -n 1)"
     CLEAN_DATABASE_URL="$(echo "$PARSED_CREDENTIALS" | sed -n '2p')"
-    if [ -n "$EXTRACTED_PASSWORD" ]; then
-      export PGPASSWORD="$EXTRACTED_PASSWORD"
-    fi
   fi
 else
   URL_REGEX="^(postgres(ql)?://[^:]+):([^@]+)@(.*)$"
   if [[ "$DATABASE_URL" =~ $URL_REGEX ]]; then
-    export PGPASSWORD="${BASH_REMATCH[3]}"
+    EXTRACTED_PASSWORD="${BASH_REMATCH[3]}"
     CLEAN_DATABASE_URL="${BASH_REMATCH[1]}@${BASH_REMATCH[4]}"
   fi
+fi
+
+if [ -n "$EXTRACTED_PASSWORD" ]; then
+  TEMP_PGPASSFILE="$(mktemp -t wkly_mig_pgpass_XXXXXX)"
+  chmod 0600 "$TEMP_PGPASSFILE"
+  printf '*:*:*:*:%s\n' "$EXTRACTED_PASSWORD" > "$TEMP_PGPASSFILE"
+  export PGPASSFILE="$TEMP_PGPASSFILE"
+  unset EXTRACTED_PASSWORD
 fi
 
 echo "=============================================================================="
@@ -90,7 +105,7 @@ echo " Target directory: $MIGRATIONS_DIR"
 echo "=============================================================================="
 
 # 4. Ensure the schema_migrations tracking table exists (Supabase CLI compatible)
-psql "$CLEAN_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "
+psql -X -w "$CLEAN_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c "
   CREATE SCHEMA IF NOT EXISTS supabase_migrations;
   CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
     version TEXT PRIMARY KEY,
@@ -127,7 +142,7 @@ for migration_file in "${MIGRATION_FILES[@]}"; do
   safe_legacy="${safe_legacy//\'/\'\'}"
 
   # Check if migration has already been applied (checks prefix and full legacy name for CLI compatibility)
-  ALREADY_APPLIED=$(psql "$CLEAN_DATABASE_URL" -v ON_ERROR_STOP=1 -t -A -c \
+  ALREADY_APPLIED=$(psql -X -w "$CLEAN_DATABASE_URL" -v ON_ERROR_STOP=1 -t -A -c \
     "SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version = '$safe_version' OR version = '$safe_legacy';")
 
   if [ "$ALREADY_APPLIED" -gt 0 ] 2>/dev/null; then
@@ -143,7 +158,7 @@ for migration_file in "${MIGRATION_FILES[@]}"; do
   {
     cat "$migration_file"
     printf "\nINSERT INTO supabase_migrations.schema_migrations (version, name) VALUES ('%s', '%s');\n" "$safe_version" "$safe_name"
-  } | psql "$CLEAN_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f -
+  } | psql -X -w "$CLEAN_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f -
 
   APPLIED_COUNT=$((APPLIED_COUNT + 1))
   echo "    Successfully applied: $filename"

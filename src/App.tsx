@@ -4,6 +4,7 @@ import { MotionConfig } from 'framer-motion'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { useAuth } from '@/hooks/useAuth'
 import { ToastProvider } from '@/contexts/ToastContext'
+import { TagsProvider } from '@/contexts/TagsContext'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import LoadingSpinner from '@/components/LoadingSpinner'
 
@@ -85,9 +86,9 @@ function App() {
       <ErrorBoundary>
         <AuthProvider>
           <ToastProvider>
-            <BrowserRouter
+            <TagsProvider>
+              <BrowserRouter
               future={{
-                v7_startTransition: true,
                 v7_relativeSplatPath: true,
               }}
             >
@@ -148,6 +149,7 @@ function App() {
                 </Routes>
               </Suspense>
             </BrowserRouter>
+            </TagsProvider>
           </ToastProvider>
         </AuthProvider>
       </ErrorBoundary>

@@ -1,12 +1,15 @@
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isToday, addMonths, subMonths, startOfWeek, endOfWeek } from 'date-fns'
+import { format, isSameMonth, isToday, addMonths, subMonths } from 'date-fns'
+import { getMonthViewGridDays } from '@/utils/calendarGrid'
 import { Task } from '@/types'
-import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, KeyboardSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
+import { DndContext, DragStartEvent, DragEndEvent, DragCancelEvent, useSensor, useSensors, PointerSensor, TouchSensor, KeyboardSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates, useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
 import { useState } from 'react'
-import { sortTasks, resolveMonthDropTarget, createDndAnnouncements } from '@/utils/dndUtils'
+import { sortTasks, resolveMonthDropTarget, createDndAnnouncements, isReorderNoop } from '@/utils/dndUtils'
+import { sortTasksByPriority } from '@/utils/priorityUtils'
+import { useDndFocusRestore } from '@/hooks/useDndFocusRestore'
 
 interface MonthViewProps {
   currentDate: Date
@@ -17,6 +20,7 @@ interface MonthViewProps {
   onTaskDelete: (id: string) => void
   onAddTask: (date: string) => void
   onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
+  sortByPriority?: boolean
 }
 
 interface CalendarDayProps {
@@ -26,6 +30,7 @@ interface CalendarDayProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onAddTask: (date: string) => void
+  sortByPriority?: boolean
 }
 
 interface MonthTaskItemProps {
@@ -63,7 +68,8 @@ function MonthTaskItem({ task, onEdit, onToggle }: MonthTaskItemProps) {
         {...listeners}
         aria-label={`Drag task: ${task.title}`}
         data-testid="month-task-drag-handle"
-        className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing p-0.5 -m-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+        data-task-id={task.id}
+        className="touch-none text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing p-0.5 -m-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
       >
         <span className="material-symbols-outlined text-sm leading-none select-none pointer-events-none" aria-hidden="true">
           drag_indicator
@@ -85,7 +91,7 @@ function MonthTaskItem({ task, onEdit, onToggle }: MonthTaskItemProps) {
 
       <button
         onClick={() => onEdit(task)}
-        className="flex-1 min-w-0 text-left truncate outline-none rounded py-0.5 focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white cursor-pointer"
+        className="flex-1 min-w-[24px] text-left truncate outline-none rounded py-0.5 focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white cursor-pointer"
         aria-label={`Edit task: ${task.title}`}
       >
         <span className={`${task.completed ? 'line-through text-gray-500' : ''}`}>
@@ -93,13 +99,26 @@ function MonthTaskItem({ task, onEdit, onToggle }: MonthTaskItemProps) {
         </span>
       </button>
 
-      {task.priority === 'high' && <span className="text-red-500 flex-shrink-0 text-xs" aria-hidden="true">●</span>}
-      {task.priority === 'medium' && <span className="text-yellow-500 flex-shrink-0 text-xs" aria-hidden="true">●</span>}
+      {task.priority && (
+        <span
+          aria-label={`Priority: ${task.priority}`}
+          className={`text-[10px] font-bold px-1 rounded flex-shrink-0 ${
+            task.priority === 'high'
+              ? 'bg-black dark:bg-white text-white dark:text-black'
+              : task.priority === 'medium'
+              ? 'bg-gray-200 dark:bg-gray-800 text-gray-800 dark:text-gray-200'
+              : 'bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-400'
+          }`}
+        >
+          {task.priority === 'high' ? '!!!' : task.priority === 'medium' ? '!!' : '!'}
+        </span>
+      )}
     </div>
   )
 }
 
-function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAddTask }: CalendarDayProps) {
+function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAddTask, sortByPriority = false }: CalendarDayProps) {
+  const [expanded, setExpanded] = useState(false)
   const dateStr = format(date, 'yyyy-MM-dd')
   const isCurrentMonth = isSameMonth(date, currentMonth)
   const today = isToday(date)
@@ -108,33 +127,35 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
     id: dateStr,
   })
 
-  const dayTasks = sortTasks(tasks.filter(t => t.date === dateStr))
+  const rawDayTasks = tasks.filter(t => t.date === dateStr)
+  const dayTasks = sortByPriority ? sortTasksByPriority(rawDayTasks) : sortTasks(rawDayTasks)
 
-  const displayedTasks = dayTasks.slice(0, 3)
+  const displayedTasks = expanded ? dayTasks : dayTasks.slice(0, 3)
   const remainingCount = dayTasks.length - 3
 
   return (
     <div
       ref={setNodeRef}
       className={`
-        min-h-[120px] max-h-[200px] border border-gray-200 dark:border-gray-800 p-2 flex flex-col
-        ${!isCurrentMonth ? 'bg-gray-50 dark:bg-gray-950 opacity-50' : 'bg-white dark:bg-black'}
-        ${today ? 'ring-2 ring-blue-500 dark:ring-blue-400' : ''}
-        ${isOver ? 'bg-blue-50 dark:bg-blue-950' : ''}
+        min-h-[120px] ${expanded ? '' : 'max-h-[200px]'} border border-gray-200 dark:border-gray-800 p-2 flex flex-col
+        ${!isCurrentMonth ? 'bg-gray-50/60 dark:bg-gray-950 opacity-50' : 'bg-white dark:bg-black'}
+        ${today ? 'ring-2 ring-inset ring-black dark:ring-white' : ''}
+        ${isOver ? 'bg-gray-100 dark:bg-gray-800/70' : ''}
         transition-colors group
       `}
     >
       <div className="flex items-center justify-between mb-1 flex-shrink-0">
-        <span className={`text-sm font-medium ${
-          today ? 'text-blue-600 dark:text-blue-400' : 
-          isCurrentMonth ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-600'
-        }`}>
+        <span className={
+          today
+            ? 'w-6 h-6 rounded-full bg-black text-white dark:bg-white dark:text-black inline-flex items-center justify-center text-xs font-semibold'
+            : `text-sm font-medium ${isCurrentMonth ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-600'}`
+        }>
           {format(date, 'd')}
         </span>
         {isCurrentMonth && (
           <button
             onClick={() => onAddTask(dateStr)}
-            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white p-1 rounded text-gray-600 dark:text-gray-400 hover:text-blue-500 dark:hover:text-blue-400 transition-opacity"
+            className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white p-1 rounded text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-opacity"
             aria-label={`Add task for ${format(date, 'MMMM d')}`}
           >
             <span className="material-symbols-outlined text-sm">add</span>
@@ -154,10 +175,15 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
           ))}
         </SortableContext>
         
-        {remainingCount > 0 && (
-          <div className="text-xs text-gray-500 pl-1">
-            +{remainingCount} more
-          </div>
+        {dayTasks.length > 3 && (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+            className="w-full text-left text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-black dark:hover:text-white pl-1 py-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white transition-colors"
+          >
+            {expanded ? 'Show less' : `+${remainingCount} more`}
+          </button>
         )}
       </div>
     </div>
@@ -171,9 +197,11 @@ export default function MonthView({
   onTaskEdit,
   onTaskToggle,
   onAddTask,
-  onTaskReorder
+  onTaskReorder,
+  sortByPriority = false,
 }: MonthViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
+  const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -181,17 +209,18 @@ export default function MonthView({
         distance: 8,
       },
     }),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 250,
+        tolerance: 5,
+      },
+    }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     })
   )
 
-  const monthStart = startOfMonth(currentDate)
-  const monthEnd = endOfMonth(currentDate)
-  const calendarStart = startOfWeek(monthStart, { weekStartsOn: 1 })
-  const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: 1 })
-
-  const days = eachDayOfInterval({ start: calendarStart, end: calendarEnd })
+  const days = getMonthViewGridDays(currentDate)
   const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
   const goToPreviousMonth = () => {
@@ -206,7 +235,8 @@ export default function MonthView({
     onDateChange(new Date())
   }
 
-  const handleDragStart = (event: DragEndEvent) => {
+  const handleDragStart = (event: DragStartEvent) => {
+    registerDragStart(event)
     const task = tasks.find(t => t.id === event.active.id)
     setActiveTask(task || null)
   }
@@ -215,30 +245,38 @@ export default function MonthView({
     const { active, over } = event
     setActiveTask(null)
 
-    if (!over || active.id === over.id) return
+    if (!over || active.id === over.id) {
+      registerDragEnd(event, true)
+      return
+    }
 
     const taskId = active.id as string
     const overId = over.id as string
 
     const resolved = resolveMonthDropTarget(taskId, overId, tasks)
-    if (!resolved) return
-
-    const currentTask = tasks.find(t => t.id === taskId)
-    if (!currentTask) return
-
-    // Self-drop is a no-op: same date and same position
-    if (
-      currentTask.date === resolved.targetDate &&
-      currentTask.order_index === resolved.targetOrderIndex &&
-      (!resolved.overTaskId || resolved.overTaskId === taskId)
-    ) {
+    if (!resolved) {
+      registerDragEnd(event, true)
       return
     }
 
+    const currentTask = tasks.find(t => t.id === taskId)
+    if (!currentTask) {
+      registerDragEnd(event, true)
+      return
+    }
+
+    const targetOverId = resolved.overTaskId || (resolved.targetOrderIndex >= 0 ? resolved.overTaskId : resolved.targetDate) || resolved.targetDate
+    if (isReorderNoop(tasks, taskId, targetOverId, resolved.targetDate, undefined)) {
+      registerDragEnd(event, true)
+      return
+    }
+
+    registerDragEnd(event)
     onTaskReorder(taskId, resolved.targetDate, resolved.targetOrderIndex, undefined, resolved.overTaskId)
   }
 
-  const handleDragCancel = () => {
+  const handleDragCancel = (event: DragCancelEvent) => {
+    registerDragCancel(event, activeTask?.id)
     setActiveTask(null)
   }
 
@@ -284,9 +322,9 @@ export default function MonthView({
           onDragCancel={handleDragCancel}
           accessibility={{ announcements: createDndAnnouncements(tasks) }}
         >
-          <div className="h-full min-w-[600px]">
+          <div role="region" aria-label="Monthly calendar" className="h-full min-w-[600px]">
             {/* Week day headers */}
-            <div className="grid grid-cols-7 mb-2">
+            <div className="grid grid-cols-7 mb-2 sticky top-0 z-10 bg-white dark:bg-black">
               {weekDays.map(day => (
                 <div
                   key={day}
@@ -308,6 +346,7 @@ export default function MonthView({
                   onTaskEdit={onTaskEdit}
                   onTaskToggle={onTaskToggle}
                   onAddTask={onAddTask}
+                  sortByPriority={sortByPriority}
                 />
               ))}
             </div>

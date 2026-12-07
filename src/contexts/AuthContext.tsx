@@ -4,6 +4,17 @@ import { User } from '@supabase/supabase-js'
 
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { withTimeout, isExpiredTokenError } from '@/lib/authUtils'
+import {
+  DEMO_EMAIL,
+  clearDemoSession,
+  createDemoAuthUser,
+  ensureDemoDataSeeded,
+  getDemoSession,
+  isDemoModeAllowed,
+  isDemoUser,
+  setDemoSession,
+  validateDemoCredentials,
+} from '@/lib/demoMode'
 
 export { withTimeout, isExpiredTokenError } from '@/lib/authUtils'
 
@@ -41,6 +52,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setError(null)
         setLoading(false)
       }
+      return
+    }
+
+    if (isDemoModeAllowed() && getDemoSession()) {
+      ensureDemoDataSeeded()
+      setUser(createDemoAuthUser())
+      setError(null)
+      setLoading(false)
       return
     }
 
@@ -85,6 +104,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isMountedRef.current = true
 
     if (!isSupabaseConfigured) {
+      if (isDemoModeAllowed()) {
+        if (getDemoSession()) {
+          setUser(createDemoAuthUser())
+        }
+      }
       setLoading(false)
       return
     }
@@ -97,6 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isMountedRef.current) return
+      if (isDemoModeAllowed() && getDemoSession()) return
 
       // Invalidate any in-flight verifySession calls
       authSeqRef.current++
@@ -151,6 +176,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const signIn = async (email: string, password: string) => {
+    if (isDemoModeAllowed() && email.trim().toLowerCase() === DEMO_EMAIL) {
+      if (validateDemoCredentials(email, password)) {
+        if (isSupabaseConfigured) {
+          const { error: signOutError } = await supabase.auth.signOut()
+          if (signOutError) {
+            return {
+              data: null,
+              error: {
+                message: signOutError.message || 'Failed to sign out of current account before switching to Demo Mode.',
+              },
+            }
+          }
+        }
+        setDemoSession()
+        ensureDemoDataSeeded()
+        const demoUser = createDemoAuthUser()
+        setUser(demoUser)
+        setError(null)
+        return { data: { user: demoUser, session: null }, error: null }
+      }
+      return { data: null, error: { message: 'Invalid demo credentials.' } }
+    }
     if (!isSupabaseConfigured) {
       return {
         data: null,
@@ -158,6 +205,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     try {
+      clearDemoSession()
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
@@ -171,6 +219,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     authSeqRef.current++
+    if (isDemoUser(user)) {
+      clearDemoSession()
+      setUser(null)
+      setError(null)
+      return { error: null }
+    }
     try {
       const { error } = await supabase.auth.signOut()
       return { error }

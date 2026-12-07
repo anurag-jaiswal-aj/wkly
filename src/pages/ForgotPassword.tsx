@@ -2,7 +2,7 @@ import { useState, FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/contexts/ToastContext'
-import { motion } from 'framer-motion'
+import PublicAuthLayout from '@/components/PublicAuthLayout'
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('')
@@ -35,77 +35,59 @@ export default function ForgotPassword() {
 
   if (isSuccess) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white dark:bg-black px-4">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="w-full max-w-md text-center"
+      <PublicAuthLayout
+        title="Check your email"
+        subtitle={`If an account exists for ${email}, we've sent a password reset link.`}
+      >
+        <Link
+          to="/login"
+          className="btn-primary w-full inline-block text-center"
         >
-          <div className="mb-8">
-            <h1 className="text-4xl font-light tracking-tight mb-2">Check your email</h1>
-            <p className="text-gray-500 mt-4">
-              If an account exists for <strong>{email}</strong>, we've sent a password reset link.
-            </p>
-          </div>
-          <Link
-            to="/login"
-            className="btn-primary w-full inline-block"
-          >
-            Return to Login
-          </Link>
-        </motion.div>
-      </div>
+          Return to Login
+        </Link>
+      </PublicAuthLayout>
     )
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-white dark:bg-black px-4">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-        className="w-full max-w-md"
-      >
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-light tracking-tight mb-2">Reset Password</h1>
-          <p className="text-gray-500">Enter your email to reset your password</p>
+    <PublicAuthLayout
+      title="Reset Password"
+      subtitle="Enter your email to receive a password reset link"
+      footer={
+        <Link
+          to="/login"
+          className="text-gray-900 dark:text-white hover:underline font-medium"
+        >
+          Back to login
+        </Link>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        <div>
+          <label htmlFor="email" className="block text-sm font-medium text-gray-900 dark:text-gray-100 mb-1.5">
+            Email
+          </label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="input-base"
+            placeholder="you@example.com"
+            required
+            autoFocus
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6" noValidate>
-          <div>
-            <label htmlFor="email" className="block text-sm font-medium mb-2">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="input-base"
-              required
-              autoFocus
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="btn-primary w-full"
-          >
-            {loading ? 'Sending link...' : 'Send Reset Link'}
-          </button>
-        </form>
-
-        <div className="mt-6 text-center text-sm">
-          <Link
-            to="/login"
-            className="text-gray-500 hover:text-black dark:hover:text-white hover:underline font-medium"
-          >
-            Back to login
-          </Link>
-        </div>
-      </motion.div>
-    </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="btn-primary w-full"
+        >
+          {loading ? 'Sending link...' : 'Send Reset Link'}
+        </button>
+      </form>
+    </PublicAuthLayout>
   )
 }

@@ -66,54 +66,47 @@ export default function LandingNav() {
   }
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-landing-border-default bg-landing-overlay backdrop-blur-md transition-colors">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        {/* Brand */}
-        <div className="flex items-center gap-3">
+    <header className="sticky top-0 z-50 w-full border-b border-landing-border-subtle bg-landing-bg/90 backdrop-blur-md transition-colors motion-reduce:transition-none">
+      <div className="max-w-[1440px] 2xl:max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 h-16 flex lg:grid lg:grid-cols-[1fr_auto_1fr] items-center justify-between gap-4">
+        {/* Brand: Text-Only Editorial Wordmark */}
+        <div className="flex items-center">
           <Link
             to="/"
-            className="flex items-center gap-2.5 text-landing-text-primary font-semibold text-base tracking-tight hover:opacity-90 transition-opacity group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded-landing-control p-1 -m-1"
+            className="text-[22px] sm:text-2xl font-bold tracking-[-0.045em] lowercase text-landing-text-primary hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded-sm px-1 -mx-1 font-landing-sans"
             aria-label="Wkly Home"
           >
-            <div className="w-7 h-7 rounded-landing-badge bg-black text-white dark:bg-white dark:text-black flex items-center justify-center font-bold text-xs shadow-landing-sm transition-transform group-hover:scale-105">
-              W
-            </div>
-            <span className="font-semibold tracking-tight text-base font-landing-sans">Wkly</span>
+            wkly
           </Link>
         </div>
 
-        {/* Desktop Navigation Links */}
-        <nav aria-label="Main Navigation" className="hidden md:flex items-center gap-1">
-          {navLinks.map((link) => (
-            <a
-              key={link.name}
-              href={link.href}
-              onClick={(e) => handleScrollTo(e, link.href)}
-              className="px-3 py-1.5 text-sm font-medium text-landing-text-secondary hover:text-landing-text-primary rounded-landing-control hover:bg-landing-inset transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-            >
-              {link.name}
-            </a>
-          ))}
-        </nav>
+        {/* Centered Editorial Tagline */}
+        <p className="hidden lg:block text-center text-[13px] tracking-[0.005em] text-landing-text-secondary font-normal font-landing-sans whitespace-nowrap">
+          Less chaos. More clarity. Better weeks.
+        </p>
 
         {/* Right side: Theme toggle + Auth action */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 lg:justify-self-end">
           <button
             type="button"
             onClick={toggleTheme}
-            className="min-w-[44px] min-h-[44px] p-2.5 rounded-landing-control text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-inset transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            className="w-9 h-9 rounded-landing-control border border-landing-border-subtle bg-landing-card/70 text-landing-text-secondary hover:text-landing-text-primary hover:border-landing-border-strong transition-colors motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           >
-            <span className="material-symbols-outlined text-xl leading-none" aria-hidden="true">
-              {isDark ? 'light_mode' : 'dark_mode'}
-            </span>
+            {isDark ? (
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+                <circle cx="10" cy="10" r="3.5" />
+                <path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1.05 1.05M14.25 14.25l1.05 1.05M15.3 4.7l-1.05 1.05M5.75 14.25 4.7 15.3" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+                <path d="M16.5 11.8A6.5 6.5 0 0 1 8.2 3.5a6.5 6.5 0 1 0 8.3 8.3Z" />
+              </svg>
+            )}
           </button>
 
-          {/* Dynamic Auth CTA */}
-          {loading ? (
-            <div className="h-9 w-24 bg-landing-inset animate-pulse rounded-landing-control" />
-          ) : user ? (
+          {/* Dynamic Auth CTA: Render public actions immediately; swap to Planner only once authenticated */}
+          {!loading && user ? (
             <ButtonLink
               to="/planner"
               variant="primary"
@@ -172,37 +165,51 @@ export default function LandingNav() {
           role="dialog"
           aria-modal="true"
           onKeyDown={handleDrawerKeyDown}
-          className="md:hidden border-t border-landing-border-subtle bg-landing-canvas px-4 py-3 space-y-2 transition-colors"
+          className="md:hidden border-t border-landing-border-subtle bg-landing-card dark:bg-landing-elevated shadow-landing-elevated px-4 py-3 space-y-1 transition-colors"
         >
           {navLinks.map((link) => (
             <a
               key={link.name}
               href={link.href}
               onClick={(e) => handleScrollTo(e, link.href)}
-              className="block px-3 py-2 text-sm font-medium text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-inset rounded-landing-control transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              className="min-h-[44px] flex items-center px-3 py-2 text-sm font-medium text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-inset rounded-landing-control transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               {link.name}
             </a>
           ))}
           <div className="pt-2 border-t border-landing-border-subtle flex flex-col gap-2">
-            <ButtonLink
-              to="/login"
-              variant="secondary"
-              size="md"
-              className="w-full text-center"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              Sign In
-            </ButtonLink>
-            <ButtonLink
-              to="/register"
-              variant="primary"
-              size="md"
-              className="w-full text-center"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              Get Started
-            </ButtonLink>
+            {user ? (
+              <ButtonLink
+                to="/planner"
+                variant="primary"
+                size="md"
+                className="w-full text-center"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                Go to Planner
+              </ButtonLink>
+            ) : (
+              <>
+                <ButtonLink
+                  to="/login"
+                  variant="secondary"
+                  size="md"
+                  className="w-full text-center"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  Sign In
+                </ButtonLink>
+                <ButtonLink
+                  to="/register"
+                  variant="primary"
+                  size="md"
+                  className="w-full text-center"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  Get Started
+                </ButtonLink>
+              </>
+            )}
           </div>
         </nav>
       )}

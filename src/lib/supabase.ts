@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
 const rawUrl = import.meta.env?.VITE_SUPABASE_URL
 const rawKey = import.meta.env?.VITE_SUPABASE_ANON_KEY
@@ -70,7 +70,22 @@ const fetchWithTimeout = (timeoutMs = 15000): typeof fetch => {
   }
 }
 
-export const supabase = createClient(safeUrl, safeKey, {
+export type TypedSupabaseClient = Omit<SupabaseClient, 'rpc'> & {
+  rpc: <
+    FnName extends keyof Database['public']['Functions'],
+    Args extends Database['public']['Functions'][FnName]['Args']
+  >(
+    fn: FnName,
+    args?: Args,
+    options?: {
+      head?: boolean
+      get?: boolean
+      count?: 'exact' | 'planned' | 'estimated'
+    }
+  ) => ReturnType<SupabaseClient['rpc']>
+}
+
+export const supabase: TypedSupabaseClient = createClient(safeUrl, safeKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: isSupabaseConfigured,
@@ -195,5 +210,130 @@ export type Database = {
         }
       }
     }
+    Functions: {
+      reorder_tasks: {
+        Args: {
+          p_updates: Array<{
+            id: string
+            date: string
+            order_index: number
+            reminder_time?: string | null
+          }>
+        }
+        Returns: void
+      }
+      create_task: {
+        Args: {
+          p_task: Record<string, unknown>
+          p_subtasks?: Array<Record<string, unknown>>
+          p_tag_ids?: string[]
+        }
+        Returns: unknown
+      }
+      update_task: {
+        Args: {
+          p_id: string
+          p_expected_version: number
+          p_patch: Record<string, unknown>
+          p_subtasks?: Array<Record<string, unknown>> | null
+          p_tag_ids?: string[] | null
+        }
+        Returns: unknown
+      }
+      delete_task: {
+        Args: {
+          p_id: string
+          p_expected_version: number
+        }
+        Returns: void
+      }
+      toggle_task_complete: {
+        Args: {
+          p_id: string
+          p_expected_version: number
+          p_completed: boolean
+          p_next_task?: Record<string, unknown> | null
+        }
+        Returns: unknown
+      }
+      add_tag_to_task: {
+        Args: {
+          p_task_id: string
+          p_tag_id: string
+        }
+        Returns: void
+      }
+      remove_tag_from_task: {
+        Args: {
+          p_task_id: string
+          p_tag_id: string
+        }
+        Returns: void
+      }
+      reorder_tasks_occ: {
+        Args: {
+          p_updates: Array<{
+            id: string
+            date: string
+            order_index: number
+            expected_version: number
+            reminder_time?: string | null
+          }>
+        }
+        Returns: void
+      }
+      create_tag: {
+        Args: {
+          p_name: string
+          p_color: string
+        }
+        Returns: unknown
+      }
+      update_tag: {
+        Args: {
+          p_id: string
+          p_name?: string | null
+          p_color?: string | null
+        }
+        Returns: unknown
+      }
+      delete_tag: {
+        Args: {
+          p_id: string
+        }
+        Returns: void
+      }
+    }
   }
+}
+
+export type NormalizedErrorKind = 'conflict' | 'not_found' | 'auth' | 'validation' | 'network' | 'unknown'
+
+export function normalizeMutationError(error: unknown): { kind: NormalizedErrorKind; code?: string; message: string } {
+  if (!error || typeof error !== 'object') {
+    return { kind: 'unknown', message: 'An unexpected error occurred.' }
+  }
+  const err = error as { code?: string; message?: string }
+  if (err.code === 'PT409') {
+    return { kind: 'conflict', code: err.code, message: 'This item was modified elsewhere. Please refresh and try again.' }
+  }
+  if (err.code === 'PT404') {
+    return { kind: 'not_found', code: err.code, message: 'This item no longer exists or is inaccessible.' }
+  }
+  if (err.code === '28000' || err.code === '42501') {
+    return { kind: 'auth', code: err.code, message: 'Authentication or permission error.' }
+  }
+  if (err.code === '22023') {
+    return { kind: 'validation', code: err.code, message: err.message || 'Invalid input.' }
+  }
+  if (err.message && /fetch|network|timeout|abort/i.test(err.message)) {
+    return { kind: 'network', code: err.code, message: 'Network error. Please check your connection.' }
+  }
+  return { kind: 'unknown', code: err.code, message: err.message || 'An unexpected error occurred.' }
+}
+
+export function isOccConflictError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const code = (error as { code?: unknown }).code
+  return code === 'PT409'
 }

@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test'
+import { setupHermeticNetwork } from './utils'
 
 test.describe('Wkly Phase 3.1: Design System Foundations Verification', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupHermeticNetwork(page)
+  })
   test('Semantic tokens resolve correctly on .landing-page in light and dark modes', async ({ page }) => {
     await page.goto('/')
 

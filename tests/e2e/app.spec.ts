@@ -1,13 +1,10 @@
 import { test, expect } from '@playwright/test'
 
-// Skip tests by default unless RUN_E2E is explicitly set in the environment.
-test.skip(!process.env.RUN_E2E, 'RUN_E2E environment variable not set')
-
 test.describe('App smoke tests', () => {
   test('loads planner and opens TagPicker', async ({ page }) => {
     const utils = await import('./utils')
     const creds = await utils.createAndSignInTestUser(page)
-    if (!creds) test.skip()
+    expect(creds).toBeTruthy()
     await page.goto('/planner')
     await expect(page).toHaveTitle(/Wkly/)
 
@@ -19,9 +16,9 @@ test.describe('App smoke tests', () => {
       created = await utils.seedTask(page, creds.userId || null, 'e2e-smoke-task')
     }
     if (!created) created = await utils.createTaskQuickAdd(page, 'e2e-smoke-task')
-    if (!created) return test.skip()
+    expect(created).toBe(true)
 
-    const taskCard = page.locator('text=e2e-smoke-task').first()
+    const taskCard = page.locator('button[aria-label^="Edit task: e2e-smoke-task"]').first()
     await expect(taskCard).toBeVisible({ timeout: 7000 })
     await taskCard.click()
 
@@ -34,7 +31,7 @@ test.describe('App smoke tests', () => {
   test('create task and add tag', async ({ page }) => {
     const utils = await import('./utils')
     const creds = await utils.createAndSignInTestUser(page)
-    if (!creds) test.skip()
+    expect(creds).toBeTruthy()
 
     await page.goto('/planner')
 
@@ -45,13 +42,13 @@ test.describe('App smoke tests', () => {
       created = await utils.seedTask(page, creds.userId || null, 'E2E test task')
     }
     if (!created) created = await utils.createTaskQuickAdd(page, 'E2E test task')
-    if (!created) return test.skip()
+    expect(created).toBe(true)
 
     // Wait for creation notification
-    await expect(page.locator('text=Task created')).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('text=Task created').first()).toBeVisible({ timeout: 5000 })
 
     // Find the task card and open it
-    const taskCard = page.locator('text=E2E test task').first()
+    const taskCard = page.locator('button[aria-label^="Edit task: E2E test task"]').first()
     await expect(taskCard).toBeVisible()
     await taskCard.click()
 

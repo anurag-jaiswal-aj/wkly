@@ -3,7 +3,7 @@ import { createAndSignInTestUser } from './utils'
 
 test('signs up and signs in with temporary credentials', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
   // Prefer UI assertion, but fall back to checking stored session in localStorage
   const uiVisible = await page.locator(`text=${creds.email}`).isVisible().catch(() => false)
   if (!uiVisible) {
@@ -24,7 +24,7 @@ test('unauthenticated user visiting /planner is redirected to /login', async ({ 
 
 test('authenticated user visiting /login is redirected to /planner', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   // After sign in, navigate to login
   await page.goto('/login')
@@ -35,7 +35,7 @@ test('authenticated user visiting /login is redirected to /planner', async ({ pa
 
 test('authenticated user visiting /register is redirected to /planner', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   // After sign in, navigate to register
   await page.goto('/register')
@@ -50,6 +50,14 @@ test('login page exposes forgot password entry point', async ({ page }) => {
 })
 
 test('forgot password validates email and shows generic success message', async ({ page }) => {
+  await page.route('**/auth/v1/recover*', (route) => {
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({}),
+    })
+  })
+
   await page.goto('/forgot-password')
 
   // Submit empty
@@ -67,7 +75,7 @@ test('forgot password validates email and shows generic success message', async 
 
 test('update password validates password confirmation', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   await page.goto('/update-password')
 
@@ -80,7 +88,7 @@ test('update password validates password confirmation', async ({ page }) => {
 
 test('update password successfully updates and navigates to planner', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   await page.goto('/update-password')
 
@@ -97,7 +105,7 @@ test('update password handles expired recovery link gracefully', async ({ page }
   await page.goto('/update-password#error=unauthorized_client&error_description=Email+link+is+invalid+or+has+expired')
 
   await expect(page.locator('text=Invalid Link')).toBeVisible()
-  await expect(page.locator('text=This password reset link is invalid or has expired')).toBeVisible()
+  await expect(page.locator('text=Email link is invalid or has expired')).toBeVisible()
 })
 
 test('unauthenticated user cannot access /settings', async ({ page }) => {
@@ -107,7 +115,7 @@ test('unauthenticated user cannot access /settings', async ({ page }) => {
 
 test('authenticated user can access /settings and see their email', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   await page.goto('/settings')
   await expect(page).toHaveURL(/.*\/settings/)
@@ -116,7 +124,7 @@ test('authenticated user can access /settings and see their email', async ({ pag
 
 test('settings validates email input', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   await page.goto('/settings')
 
@@ -128,7 +136,7 @@ test('settings validates email input', async ({ page }) => {
 
 test('settings validates password confirmation', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   await page.goto('/settings')
 
@@ -141,7 +149,7 @@ test('settings validates password confirmation', async ({ page }) => {
 
 test('settings updates email successfully', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   await page.goto('/settings')
 
@@ -154,7 +162,7 @@ test('settings updates email successfully', async ({ page }) => {
 
 test('settings updates password successfully and clears fields', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   await page.goto('/settings')
 
@@ -171,7 +179,7 @@ test('settings updates password successfully and clears fields', async ({ page }
 
 test('settings displays danger zone and requires explicit confirmation for deletion', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   await page.goto('/settings')
 
@@ -187,7 +195,7 @@ test('settings displays danger zone and requires explicit confirmation for delet
 
 test('failed deletion does not falsely show success', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   // Mock the edge function to fail
   await page.route('**/functions/v1/delete-account', route => {
@@ -209,7 +217,7 @@ test('failed deletion does not falsely show success', async ({ page }) => {
 
 test('successful deletion produces logged-out state', async ({ page }) => {
   const creds = await createAndSignInTestUser(page)
-  if (!creds) test.skip()
+  expect(creds).toBeTruthy()
 
   // Mock the edge function to succeed
   await page.route('**/functions/v1/delete-account', route => {

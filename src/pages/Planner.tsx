@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect, lazy, Suspense, useMemo, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
+import { isDemoModeAllowed, isDemoUser, resetDemoData } from '@/lib/demoMode'
 import { useTasks } from '@/hooks/useTasks'
 import { useTags } from '@/hooks/useTags'
 import { useTheme } from '@/hooks/useTheme'
 import { useToast } from '@/contexts/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
+import { createSupabaseOfflineExecutor } from '@/lib/offlineExecutor'
 import { Task, Subtask, Tag } from '@/types'
 import WeekView from '@/components/WeekView'
 import MonthView from '@/components/MonthView'
@@ -17,10 +19,15 @@ import LoadingSpinner from '@/components/LoadingSpinner'
 import OnboardingTour from '@/components/OnboardingTour'
 import QuickAddTask from '@/components/QuickAddTask'
 import { motion } from 'framer-motion'
-import { isToday, parseISO, startOfWeek } from 'date-fns'
+import { isToday, parseISO, addDays, addWeeks, addMonths, startOfWeek, endOfWeek, format } from 'date-fns'
 import { supabase } from '@/lib/supabase'
 import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
 import { calculateNextOrderIndex } from '@/utils/dndUtils'
+import { getViewDateRange } from '@/utils/calendarGrid'
+import { toSubtasksPayload } from '@/utils/subtaskUtils'
+import { reconcileFilterTag } from '@/lib/tagStore'
+import { PriorityFilter, matchesPriorityFilter, sortTasksByPriority } from '@/utils/priorityUtils'
+import { getFocusHistoryStorageKey } from '@/utils/focusTimer'
 
 // Lazy load heavy components
 const TaskModal = lazy(() => import('@/components/TaskModal'))
@@ -33,38 +40,94 @@ export default function Planner() {
   const { user, signOut } = useAuth()
   const toast = useToast()
   const [weekStart, setWeekStart] = useState(new Date())
+  const [viewMode, setViewMode] = useState<'week' | 'month' | 'day'>('week')
   const [searchQuery, setSearchQuery] = useState('')
   
   // Debounce search query for better performance
   const debouncedSearchQuery = useDebounce(searchQuery, 200)
   
   // Offline queue management
-  const { isOnline, queueCount, isSyncing } = useOfflineQueue()
+  const offlineExecutor = useMemo(() => createSupabaseOfflineExecutor(supabase), [])
+  const { isOnline, queueCount, isSyncing, addToQueue } = useOfflineQueue(user?.id, offlineExecutor)
+
+  // Compute exact query range matching the active view mode (day: 1 day, week: 7 days, month: 35-42 days)
+  const dateRange = useMemo(
+    () => getViewDateRange(weekStart, viewMode),
+    [weekStart, viewMode]
+  )
   
   const { tasks, loading, createTask, updateTask, deleteTask, toggleTaskComplete, reorderTasks, refetch } = useTasks(
-    weekStart, 
+    dateRange, 
     debouncedSearchQuery,
     (error) => toast.showError(error),
-    (info) => toast.showInfo(info)
+    (info) => toast.showInfo(info),
+    addToQueue
   )
+
+  const wasSyncingRef = useRef(false)
+  useEffect(() => {
+    if (wasSyncingRef.current && !isSyncing) {
+      void refetch({ background: true })
+    }
+    wasSyncingRef.current = isSyncing
+  }, [isSyncing, refetch])
+
+  // Reset transient modal/filter UI state on account switch
+  const prevUserIdRef = useRef<string | undefined>(user?.id)
+  useEffect(() => {
+    if (prevUserIdRef.current !== user?.id) {
+      prevUserIdRef.current = user?.id
+      setIsModalOpen(false)
+      setEditingTask(null)
+      setTaskSubtasks([])
+      setSearchQuery('')
+    }
+  }, [user?.id])
   const { isDark, toggleTheme } = useTheme()
-  const { tags: allTags } = useTags()
+  const { tags: allTags, loading: tagsLoading } = useTags()
 
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [defaultDate, setDefaultDate] = useState<string>('')
-  const [filterPriority, setFilterPriority] = useState<'all' | 'low' | 'medium' | 'high'>('all')
+  const [filterPriority, setFilterPriority] = useState<PriorityFilter>('all')
+  const [sortByPriority, setSortByPriority] = useState(false)
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'completed'>('all')
   const [filterTag, setFilterTag] = useState<string | null>(null)
   const [showCompleted, setShowCompleted] = useState(true)
   const [showTodayOnly, setShowTodayOnly] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
+  const [focusVersion, setFocusVersion] = useState(0)
+
+  // Cross-tab focus-history synchronization via storage event + BroadcastChannel
+  useEffect(() => {
+    const expectedKey = getFocusHistoryStorageKey(user?.id)
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === expectedKey) {
+        setFocusVersion((v) => v + 1)
+      }
+    }
+    window.addEventListener('storage', handleStorage)
+
+    let channel: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel('wkly-focus-sync')
+      channel.onmessage = (event) => {
+        if (event.data?.type === 'focus-history-updated' && event.data?.userId === (user?.id ?? null)) {
+          setFocusVersion((v) => v + 1)
+        }
+      }
+    }
+
+    return () => {
+      window.removeEventListener('storage', handleStorage)
+      channel?.close()
+    }
+  }, [user?.id])
   const [taskSubtasks, setTaskSubtasks] = useState<Subtask[]>([])
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
-  const [viewMode, setViewMode] = useState<'week' | 'month' | 'day'>('week')
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   // Check if user needs onboarding
@@ -76,25 +139,41 @@ export default function Planner() {
   }, [])
 
   // Memoize callbacks to prevent unnecessary re-renders
+  const editRequestIdRef = useRef(0)
   const handleTaskEdit = useCallback(async (task: Task) => {
+    const requestId = ++editRequestIdRef.current
     // If searching, jump to the week containing this task
     if (debouncedSearchQuery) {
-      const taskDate = new Date(task.date)
+      const taskDate = parseISO(task.date)
       setWeekStart(taskDate)
       setSearchQuery('') // Clear search after jumping
     }
     
+    if (isDemoUser(user) && isDemoModeAllowed()) {
+      setTaskSubtasks(task.subtasks || [])
+      setEditingTask(task)
+      setIsModalOpen(true)
+      return
+    }
+
     // Fetch subtasks for this task
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('subtasks')
       .select('*')
       .eq('task_id', task.id)
       .order('order_index')
-    
-    setTaskSubtasks(data || [])
+
+    if (requestId !== editRequestIdRef.current) return
+
+    if (error) {
+      toast.showError('Could not refresh checklist items; showing cached items')
+      setTaskSubtasks(task.subtasks || [])
+    } else {
+      setTaskSubtasks(data || [])
+    }
     setEditingTask(task)
     setIsModalOpen(true)
-  }, [debouncedSearchQuery])
+  }, [debouncedSearchQuery, toast, user])
 
   const handleAddTask = useCallback((date: string, time?: string) => {
     // consume `time` to avoid unused-var lint complaints; may be used in future
@@ -108,12 +187,15 @@ export default function Planner() {
   }, [])
 
   const goToToday = useCallback(() => {
-    setWeekStart(startOfWeek(new Date(), { weekStartsOn: 1 }))
+    setWeekStart(new Date())
   }, [])
 
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((isModalOpen || showSignOutConfirm || showShortcuts) && e.key !== 'Escape') {
+        return
+      }
       // Don't trigger shortcuts when typing in input fields
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         // Allow Escape and Ctrl shortcuts even in inputs
@@ -128,7 +210,7 @@ export default function Planner() {
       // Ctrl/Cmd + N: New task
       if (cmdOrCtrl && e.key === 'n') {
         e.preventDefault()
-        handleAddTask(new Date().toISOString().split('T')[0])
+        handleAddTask(format(new Date(), 'yyyy-MM-dd'))
       }
       // Ctrl/Cmd + K or /: Focus search
       else if ((cmdOrCtrl && e.key === 'k') || e.key === '/') {
@@ -155,28 +237,25 @@ export default function Planner() {
         e.preventDefault()
         goToToday()
       }
-      // Ctrl/Cmd + Arrow: Navigate weeks
+      // Ctrl/Cmd + Arrow: Navigate by active viewMode
       else if (cmdOrCtrl && e.key === 'ArrowLeft') {
         e.preventDefault()
-        const newDate = new Date(weekStart)
-        newDate.setDate(newDate.getDate() - 7)
-        setWeekStart(newDate)
+        setWeekStart((prev) =>
+          viewMode === 'day' ? addDays(prev, -1) : viewMode === 'month' ? addMonths(prev, -1) : addWeeks(prev, -1)
+        )
       }
       else if (cmdOrCtrl && e.key === 'ArrowRight') {
         e.preventDefault()
-        const newDate = new Date(weekStart)
-        newDate.setDate(newDate.getDate() + 7)
-        setWeekStart(newDate)
+        setWeekStart((prev) =>
+          viewMode === 'day' ? addDays(prev, 1) : viewMode === 'month' ? addMonths(prev, 1) : addWeeks(prev, 1)
+        )
       }
-      // Escape: Close modals
+      // Escape: Close non-TaskModal overlays (TaskModal handles its own Escape)
       else if (e.key === 'Escape') {
         if (showShortcuts) {
           setShowShortcuts(false)
         } else if (focusMode) {
           setFocusMode(false)
-        } else if (isModalOpen) {
-          setIsModalOpen(false)
-          setEditingTask(null)
         }
       }
       // ?: Show shortcuts
@@ -188,7 +267,7 @@ export default function Planner() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [focusMode, isModalOpen, showShortcuts, statsOpen, weekStart, toggleTheme, handleAddTask, goToToday])
+  }, [focusMode, isModalOpen, showShortcuts, showSignOutConfirm, statsOpen, viewMode, toggleTheme, handleAddTask, goToToday])
 
   const handleSaveTask = async (taskData: Partial<Task>, subtasks: Partial<Subtask>[] = [], tags: Tag[] = []) => {
     try {
@@ -204,61 +283,16 @@ export default function Planner() {
           }
         }
 
-        const result = await updateTask(editingTask.id, updates)
-        
+        const subtasksPayload = toSubtasksPayload(subtasks)
+        const tagIds = tags.map(tag => tag.id)
+
+        const result = await updateTask(editingTask.id, updates, subtasksPayload, tagIds, tags)
+
         if (result.error) {
           toast.showError('Failed to update task')
-          return
-        }
-        
-        // Handle subtasks
-        // Delete removed subtasks
-        const existingIds = taskSubtasks.map(st => st.id)
-        const newIds = subtasks.filter(st => st.id).map(st => st.id)
-        const toDelete = existingIds.filter(id => !newIds.includes(id))
-        
-        if (toDelete.length > 0) {
-          const { error: delError } = await supabase.from('subtasks').delete().in('id', toDelete)
-          if (delError) throw delError
-        }
-        
-        // Update or create subtasks in bulk if possible
-        const toUpdate = subtasks.filter(st => st.id).map(st => ({
-          id: st.id,
-          task_id: editingTask.id,
-          title: st.title,
-          completed: st.completed,
-          order_index: st.order_index
-        }))
-
-        const toInsert = subtasks.filter(st => !st.id).map(st => ({
-          task_id: editingTask.id,
-          title: st.title,
-          completed: st.completed || false,
-          order_index: st.order_index || 0
-        }))
-
-        if (toUpdate.length > 0) {
-          const { error: updateError } = await supabase.from('subtasks').upsert(toUpdate)
-          if (updateError) throw updateError
+          throw result.error
         }
 
-        if (toInsert.length > 0) {
-          const { error: insertError } = await supabase.from('subtasks').insert(toInsert)
-          if (insertError) throw insertError
-        }
-        
-        // Handle tags - delete all and recreate
-        const { error: tagDelError } = await supabase.from('task_tags').delete().eq('task_id', editingTask.id)
-        if (tagDelError) throw tagDelError
-
-        if (tags.length > 0) {
-          const { error: tagInsError } = await supabase.from('task_tags').insert(
-            tags.map(tag => ({ task_id: editingTask.id, tag_id: tag.id }))
-          )
-          if (tagInsError) throw tagInsError
-        }
-        
         toast.showSuccess('Task updated successfully')
         refetch({ background: true })
       } else {
@@ -274,36 +308,19 @@ export default function Planner() {
         // Only add optional fields if they have values
         if (taskData.recurrence) taskToCreate.recurrence = taskData.recurrence
         if (taskData.recurrence_parent_id) taskToCreate.recurrence_parent_id = taskData.recurrence_parent_id
-        if (taskData.priority) taskToCreate.priority = taskData.priority
+        if ('priority' in taskData) taskToCreate.priority = taskData.priority ?? null
         if (taskData.reminder_time) taskToCreate.reminder_time = taskData.reminder_time
         
-        const result = await createTask(taskToCreate as Omit<Task, 'id' | 'user_id' | 'created_at'>)
-        
+        const subtasksPayload = toSubtasksPayload(subtasks)
+        const tagIds = tags.map(tag => tag.id)
+
+        const result = await createTask(taskToCreate as Omit<Task, 'id' | 'user_id' | 'created_at'>, subtasksPayload, tagIds, tags)
+
         if (result.error) {
           toast.showError('Failed to create task')
-          return
+          throw result.error
         }
-        
-        // Create subtasks for new task
-        if (result.data && subtasks.length > 0) {
-          const toInsert = subtasks.map(st => ({
-            task_id: result.data.id,
-            title: st.title,
-            completed: st.completed || false,
-            order_index: st.order_index || 0
-          }))
-          const { error: subtaskError } = await supabase.from('subtasks').insert(toInsert)
-          if (subtaskError) throw subtaskError
-        }
-        
-        // Create task tags
-        if (result.data && tags.length > 0) {
-          const { error: tagError } = await supabase.from('task_tags').insert(
-            tags.map(tag => ({ task_id: result.data.id, tag_id: tag.id }))
-          )
-          if (tagError) throw tagError
-        }
-        
+
         toast.showSuccess('Task created successfully')
         refetch({ background: true })
       }
@@ -312,7 +329,7 @@ export default function Planner() {
       setTaskSubtasks([])
     } catch (error) {
       console.error('Error saving task:', error)
-      toast.showError('An unexpected error occurred')
+      throw error
     }
   }
 
@@ -344,7 +361,7 @@ export default function Planner() {
 
     // Filter by priority
     if (filterPriority !== 'all') {
-      filtered = filtered.filter(t => t.priority === filterPriority)
+      filtered = filtered.filter(t => matchesPriorityFilter(t, filterPriority))
     }
 
     // Filter by tag
@@ -360,17 +377,36 @@ export default function Planner() {
     return filtered
   }, [showCompleted, filterStatus, filterPriority, filterTag, showTodayOnly])
 
+  // Keep active tag filter valid if the selected tag is deleted
+  useEffect(() => {
+    setFilterTag((prev) => reconcileFilterTag(prev, allTags, tagsLoading))
+  }, [allTags, tagsLoading])
+
+  // Sync task.tags display with shared tag store (reflects renames, recolors, and deletions immediately)
+  const tasksWithSyncedTags = useMemo(() => {
+    if (tagsLoading) return tasks
+    const tagMap = new Map(allTags.map((t) => [t.id, t]))
+    return tasks.map((task) => {
+      if (!task.tags || task.tags.length === 0) return task
+      const syncedTags = task.tags
+        .map((t) => tagMap.get(t.id))
+        .filter((t): t is Tag => Boolean(t))
+      return { ...task, tags: syncedTags }
+    })
+  }, [tasks, allTags, tagsLoading])
+
   // Memoize filtered tasks to avoid recomputing on every render
   const filteredTasks = useMemo(() => {
     const searchFiltered = searchQuery
-      ? tasks.filter(task =>
+      ? tasksWithSyncedTags.filter(task =>
           task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
           task.description?.toLowerCase().includes(searchQuery.toLowerCase())
         )
-      : tasks
+      : tasksWithSyncedTags
     
-    return applyFilters(searchFiltered)
-  }, [tasks, searchQuery, applyFilters])
+    const result = applyFilters(searchFiltered)
+    return sortByPriority ? sortTasksByPriority(result) : result
+  }, [tasksWithSyncedTags, searchQuery, applyFilters, sortByPriority])
 
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
@@ -380,7 +416,7 @@ export default function Planner() {
     highPriority: filteredTasks.filter(t => t.priority === 'high').length,
   }), [filteredTasks])
 
-  if (loading) {
+  if (loading && tasks.length === 0 && !debouncedSearchQuery) {
     return <LoadingSpinner fullScreen />
   }
 
@@ -399,51 +435,155 @@ export default function Planner() {
         animate={{ opacity: 1, y: 0 }}
         className="border-b border-gray-200 dark:border-gray-800 px-4 md:px-6 py-3 md:py-4 flex-shrink-0"
       >
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-0 mb-3 md:mb-4">
-          <h1 className="text-xl md:text-2xl font-light tracking-tight">Wkly</h1>
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 mb-3 md:mb-4">
+          <div className="flex flex-wrap items-center justify-between w-full lg:w-auto gap-2 sm:gap-3">
+            <h1 className="text-xl md:text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
+              Wkly
+            </h1>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTask(null)
+                setDefaultDate(format(new Date(), 'yyyy-MM-dd'))
+                setIsModalOpen(true)
+              }}
+              aria-label="New task"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white shadow-sm"
+            >
+              <span className="material-symbols-outlined text-sm" aria-hidden="true">add</span>
+              <span>New Task</span>
+            </button>
+            {import.meta.env.DEV && isDemoModeAllowed() && isDemoUser(user) && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-800">
+                <span className="font-medium">Demo Mode</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetDemoData()
+                    refetch({ background: true })
+                    setFocusVersion((v) => v + 1)
+                    toast.showInfo('Demo data reset to defaults.')
+                  }}
+                  className="underline hover:no-underline font-medium"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
+
+            {/* Unified Date Navigation */}
+            <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 rounded-lg p-1 border border-gray-200 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() =>
+                  setWeekStart((prev) =>
+                    viewMode === 'day'
+                      ? addDays(prev, -1)
+                      : viewMode === 'week'
+                      ? addWeeks(prev, -1)
+                      : addMonths(prev, -1)
+                  )
+                }
+                aria-label="Previous period"
+                title="Previous period"
+                className="p-1 rounded-md text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-black transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white"
+              >
+                <span className="material-symbols-outlined text-base" aria-hidden="true">chevron_left</span>
+              </button>
+              <span
+                data-testid="planner-period-label"
+                className="px-2 text-xs font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap"
+              >
+                {viewMode === 'day'
+                  ? format(weekStart, 'EEE, MMM d, yyyy')
+                  : viewMode === 'week'
+                  ? `${format(startOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d')} – ${format(endOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d, yyyy')}`
+                  : format(weekStart, 'MMMM yyyy')}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setWeekStart((prev) =>
+                    viewMode === 'day'
+                      ? addDays(prev, 1)
+                      : viewMode === 'week'
+                      ? addWeeks(prev, 1)
+                      : addMonths(prev, 1)
+                  )
+                }
+                aria-label="Next period"
+                title="Next period"
+                className="p-1 rounded-md text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-black transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white"
+              >
+                <span className="material-symbols-outlined text-base" aria-hidden="true">chevron_right</span>
+              </button>
+              <button
+                type="button"
+                onClick={goToToday}
+                aria-label="Go to today"
+                title="Go to today"
+                className="ml-0.5 px-2 py-1 text-xs font-medium rounded-md text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-black transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white"
+              >
+                Today
+              </button>
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 md:gap-4 text-xs md:text-sm">
-            <div className="text-gray-500 truncate max-w-[110px] sm:max-w-[160px] md:max-w-none">
+            <div className="hidden sm:block text-gray-500 dark:text-gray-400 truncate max-w-[140px] lg:max-w-[200px]">
               {user?.email}
             </div>
 
             {/* View Toggle */}
-            <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 rounded p-1">
+            <div
+              role="group"
+              aria-label="Calendar view"
+              className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 rounded-lg p-1 border border-gray-200 dark:border-gray-800"
+            >
               <button
+                type="button"
                 onClick={() => setViewMode('day')}
-                className={`px-2 py-1 text-xs rounded transition-colors ${
+                aria-pressed={viewMode === 'day'}
+                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white ${
                   viewMode === 'day'
-                    ? 'bg-white dark:bg-black shadow-sm'
+                    ? 'bg-white dark:bg-black text-gray-900 dark:text-white shadow-sm'
                     : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'
                 }`}
                 aria-label="Day view"
                 title="Day view"
               >
-                <span className="material-symbols-outlined text-sm">today</span>
+                <span className="material-symbols-outlined text-sm" aria-hidden="true">today</span>
+                <span className="hidden sm:inline">Day</span>
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode('week')}
-                className={`px-2 py-1 text-xs rounded transition-colors ${
+                aria-pressed={viewMode === 'week'}
+                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white ${
                   viewMode === 'week'
-                    ? 'bg-white dark:bg-black shadow-sm'
+                    ? 'bg-white dark:bg-black text-gray-900 dark:text-white shadow-sm'
                     : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'
                 }`}
                 aria-label="Week view"
                 title="Week view"
               >
-                <span className="material-symbols-outlined text-sm">view_week</span>
+                <span className="material-symbols-outlined text-sm" aria-hidden="true">view_week</span>
+                <span className="hidden sm:inline">Week</span>
               </button>
               <button
+                type="button"
                 onClick={() => setViewMode('month')}
-                className={`px-2 py-1 text-xs rounded transition-colors ${
+                aria-pressed={viewMode === 'month'}
+                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white ${
                   viewMode === 'month'
-                    ? 'bg-white dark:bg-black shadow-sm'
+                    ? 'bg-white dark:bg-black text-gray-900 dark:text-white shadow-sm'
                     : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'
                 }`}
                 aria-label="Month view"
                 title="Month view"
               >
-                <span className="material-symbols-outlined text-sm">calendar_month</span>
+                <span className="material-symbols-outlined text-sm" aria-hidden="true">calendar_month</span>
+                <span className="hidden sm:inline">Month</span>
               </button>
             </div>
 
@@ -458,8 +598,10 @@ export default function Planner() {
             </button>
 
             <button
+              type="button"
               onClick={() => setStatsOpen(!statsOpen)}
               aria-label="View weekly statistics"
+              aria-expanded={statsOpen}
               className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
               title="Weekly stats (Ctrl+S)"
               data-tour="stats"
@@ -468,6 +610,7 @@ export default function Planner() {
             </button>
 
             <button
+              type="button"
               onClick={() => setFocusMode(true)}
               aria-label="Enter focus mode"
               className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
@@ -517,8 +660,9 @@ export default function Planner() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex-1 max-w-2xl" data-tour="quick-add">
+        {/* Row 2: Quick Add + Search side-by-side on desktop */}
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
+          <div className="flex-1 min-w-0" data-tour="quick-add">
             <QuickAddTask 
               onCreateTask={async (parsed) => {
                 // Convert local time string to full ISO timestamp preserving user local timezone
@@ -547,46 +691,44 @@ export default function Planner() {
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                setFilterPriority('all')
-                setFilterStatus('all')
-                setFilterTag(null)
-                setShowTodayOnly(false)
-                setShowCompleted(true)
-                setSearchQuery('')
-              }}
-              aria-label="Clear all filters"
-              className="px-3 py-1.5 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 
-                       hover:bg-gray-100 dark:hover:bg-gray-900 rounded transition-colors"
-              title="Clear all filters"
+          {/* Search */}
+          <div className="relative w-full md:w-72 lg:w-80 flex-shrink-0">
+            <span
+              className="material-symbols-outlined text-lg text-gray-400 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
             >
-              Clear filters
-            </button>
+              search
+            </span>
+            <input
+              ref={searchInputRef}
+              type="text"
+              placeholder="Search tasks... (Ctrl+K or /)"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search tasks"
+              className="w-full pl-9 pr-9 py-2 text-sm border border-gray-300 dark:border-gray-700 
+                         rounded-lg bg-white dark:bg-gray-950 
+                         focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white focus:border-black dark:focus:border-white
+                         transition-all"
+              data-tour="search"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                title="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-black dark:hover:text-white rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              >
+                <span className="material-symbols-outlined text-base" aria-hidden="true">close</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Search */}
-        <div className="mt-3">
-          <input
-            ref={searchInputRef}
-            type="text"
-            placeholder="Search tasks... (Ctrl+K or /)"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            aria-label="Search tasks"
-            className="w-full px-4 py-2 text-sm border border-gray-300 dark:border-gray-700 
-                       rounded-lg bg-white dark:bg-gray-900 
-                       focus:outline-none focus:ring-2 focus:ring-gray-400 dark:focus:ring-gray-600
-                       transition-all"
-            data-tour="search"
-          />
-        </div>
-
         {/* Quick Filters */}
-        <div className="flex items-center justify-between gap-3 mt-4 pt-4 border-t border-gray-200 dark:border-gray-800">
-          <div className="flex items-center gap-2" data-tour="filters">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 mt-3 pt-3 border-t border-gray-200 dark:border-gray-800">
+          <div className="flex flex-wrap items-center gap-2" data-tour="filters">
             <button
               onClick={() => setFilterPriority(filterPriority === 'high' ? 'all' : 'high')}
               aria-label={filterPriority === 'high' ? 'Show all priorities' : 'Show only high priority tasks'}
@@ -598,6 +740,19 @@ export default function Planner() {
               }`}
             >
               !!! High Priority
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortByPriority(!sortByPriority)}
+              aria-label={sortByPriority ? 'Disable priority sorting' : 'Sort tasks by priority'}
+              aria-pressed={sortByPriority}
+              className={`px-3 py-1.5 text-xs rounded transition-all flex items-center gap-1 ${
+                sortByPriority
+                  ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black'
+                  : 'bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800'
+              }`}
+            >
+              Sort: Priority
             </button>
             <button
               onClick={() => setShowTodayOnly(!showTodayOnly)}
@@ -641,32 +796,61 @@ export default function Planner() {
                 ))}
               </select>
             )}
+            {(filterPriority !== 'all' ||
+              filterStatus !== 'all' ||
+              filterTag !== null ||
+              showTodayOnly ||
+              !showCompleted ||
+              sortByPriority ||
+              searchQuery.trim().length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterPriority('all')
+                  setFilterStatus('all')
+                  setFilterTag(null)
+                  setShowTodayOnly(false)
+                  setShowCompleted(true)
+                  setSortByPriority(false)
+                  setSearchQuery('')
+                }}
+                aria-label="Clear all filters"
+                className="px-2.5 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-black dark:hover:text-white border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 rounded transition-colors"
+                title="Clear all filters"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
           
           <div className="text-xs text-gray-500">
-            {weekStats.total} tasks · {weekStats.completed} done · {weekStats.pending} pending
+            {weekStats.total} {weekStats.total === 1 ? 'task' : 'tasks'} · {weekStats.completed} done · {weekStats.pending} pending
           </div>
         </div>
       </motion.header>
 
       {/* Stats Panel */}
       <Suspense fallback={null}>
-        <StatsPanel 
+        <StatsPanel
           tasks={tasks}
           weekStart={weekStart}
           isOpen={statsOpen}
           onToggle={() => setStatsOpen(!statsOpen)}
+          userId={user?.id}
+          focusVersion={focusVersion}
         />
       </Suspense>
 
       {/* Main Content */}
-      <main id="main-content" className="flex-1 min-h-0 overflow-hidden" role="main" aria-label="Task planner">
+      <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden focus:outline-none" role="main" aria-label="Task planner">
         {searchQuery ? (
           <div className="h-full overflow-y-auto p-6">
             <div className="max-w-4xl mx-auto">
-              <h2 className="text-lg font-light mb-4 text-gray-600 dark:text-gray-400">
-                Found {filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}
-              </h2>
+              {filteredTasks.length > 0 && (
+                <h2 className="text-lg font-light mb-4 text-gray-600 dark:text-gray-400">
+                  Found {filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}
+                </h2>
+              )}
               <div className="space-y-2">
                 {filteredTasks.length === 0 ? (
                   <div className="text-center py-12 text-gray-400">
@@ -699,6 +883,7 @@ export default function Planner() {
             onTaskDelete={deleteTask}
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}
+            sortByPriority={sortByPriority}
           />
         ) : viewMode === 'week' ? (
           <WeekView
@@ -711,6 +896,7 @@ export default function Planner() {
             onAddTask={handleAddTask}
             onWeekChange={setWeekStart}
             isSearching={false}
+            sortByPriority={sortByPriority}
           />
         ) : (
           <MonthView
@@ -722,6 +908,7 @@ export default function Planner() {
             onTaskDelete={deleteTask}
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}
+            sortByPriority={sortByPriority}
           />
         )}
       </main>
@@ -747,8 +934,10 @@ export default function Planner() {
         <Suspense fallback={null}>
           <FocusMode
             tasks={tasks}
+            userId={user?.id}
             onClose={() => setFocusMode(false)}
             onToggle={(taskId) => toggleTaskComplete(taskId, !tasks.find(t => t.id === taskId)?.completed)}
+            onFocusSessionRecorded={() => setFocusVersion(v => v + 1)}
           />
         </Suspense>
       )}

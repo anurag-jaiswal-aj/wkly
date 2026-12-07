@@ -3,7 +3,9 @@ import { motion } from 'framer-motion'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/contexts/ToastContext'
 import { supabase } from '@/lib/supabase'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { isDemoUser } from '@/lib/demoMode'
+import { useTheme } from '@/hooks/useTheme'
 
 const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
 
@@ -11,6 +13,7 @@ export default function Settings() {
   const { user, updatePassword, signOut } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
+  const { isDark, toggleTheme } = useTheme()
 
   // Email state
   const [newEmail, setNewEmail] = useState('')
@@ -27,28 +30,43 @@ export default function Settings() {
   const handleEmailUpdate = async (e: FormEvent) => {
     e.preventDefault()
 
-    if (!newEmail || newEmail === user?.email) {
+    if (isDemoUser(user)) {
+      toast.showInfo('Account mutations are disabled in Demo Mode.')
+      return
+    }
+
+    const trimmedEmail = newEmail.trim()
+    if (!trimmedEmail || trimmedEmail === user?.email) {
       toast.showError('Please enter a new email address.')
       return
     }
 
     setEmailLoading(true)
 
-    // Using Supabase client directly for email update as it's not in useAuth yet
-    const { error } = await supabase.auth.updateUser({ email: newEmail })
+    try {
+      // Using Supabase client directly for email update as it's not in useAuth yet
+      const { error } = await supabase.auth.updateUser({ email: trimmedEmail })
 
-    if (error) {
-      toast.showError(error.message)
-    } else {
-      toast.showSuccess('Check your new email address to confirm the change.')
-      setNewEmail('')
+      if (error) {
+        toast.showError(error.message)
+      } else {
+        toast.showSuccess('Check your new email address to confirm the change.')
+        setNewEmail('')
+      }
+    } catch (err) {
+      toast.showError(err instanceof Error ? err.message : 'Failed to update email.')
+    } finally {
+      setEmailLoading(false)
     }
-    
-    setEmailLoading(false)
   }
 
   const handlePasswordUpdate = async (e: FormEvent) => {
     e.preventDefault()
+
+    if (isDemoUser(user)) {
+      toast.showInfo('Account mutations are disabled in Demo Mode.')
+      return
+    }
 
     if (newPassword !== confirmPassword) {
       toast.showError('Passwords do not match')
@@ -76,6 +94,11 @@ export default function Settings() {
   }
 
   const handleDeleteAccount = async () => {
+    if (isDemoUser(user)) {
+      toast.showInfo('Account deletion is disabled in Demo Mode.')
+      setShowDeleteConfirm(false)
+      return
+    }
     setDeleteLoading(true)
     try {
       // Get current session token for authorization
@@ -114,20 +137,50 @@ export default function Settings() {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    <main className="flex-1 overflow-y-auto">
       <div className="max-w-2xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
         >
-          <h1 className="text-3xl font-light tracking-tight text-gray-900 dark:text-white mb-8">
-            Account Settings
-          </h1>
+          <div className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <Link
+                to="/planner"
+                className="inline-flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
+              >
+                <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_back</span>
+                <span>Back to Planner</span>
+              </Link>
+              <span className="text-lg font-bold tracking-tight text-black dark:text-white">wkly</span>
+            </div>
+            <h1 className="text-3xl font-light tracking-tight text-gray-900 dark:text-white">
+              Account Settings
+            </h1>
+          </div>
 
           <div className="space-y-10">
+            {/* Appearance Section */}
+            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-medium text-gray-900 dark:text-white">Appearance</h2>
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+                  Switch between light and dark mode.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-pressed={isDark}
+                className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              >
+                {isDark ? 'Dark Mode' : 'Light Mode'}
+              </button>
+            </section>
+
             {/* Email Section */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 shadow-sm border border-gray-100 dark:border-gray-800">
+            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800">
               <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">Email Address</h2>
               
               <div className="mb-6">
@@ -145,6 +198,7 @@ export default function Settings() {
                   <input
                     id="email"
                     type="email"
+                    autoComplete="email"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
                     className="input-base"
@@ -164,7 +218,7 @@ export default function Settings() {
             </section>
 
             {/* Password Section */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 shadow-sm border border-gray-100 dark:border-gray-800">
+            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800">
               <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">Change Password</h2>
               
               <form onSubmit={handlePasswordUpdate} className="space-y-4">
@@ -175,6 +229,8 @@ export default function Settings() {
                   <input
                     id="newPassword"
                     type="password"
+                    autoComplete="new-password"
+                    minLength={6}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="input-base"
@@ -190,6 +246,8 @@ export default function Settings() {
                   <input
                     id="confirmPassword"
                     type="password"
+                    autoComplete="new-password"
+                    minLength={6}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className="input-base"
@@ -242,6 +300,6 @@ export default function Settings() {
           isLoading={deleteLoading}
         />
       </Suspense>
-    </div>
+    </main>
   )
 }

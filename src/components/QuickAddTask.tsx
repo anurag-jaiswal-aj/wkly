@@ -58,9 +58,9 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
             onFocus={() => !input && setShowExamples(true)}
             onBlur={() => setTimeout(() => setShowExamples(false), 200)}
             placeholder="Type naturally: 'Buy milk tomorrow at 3pm high priority'"
-            className="w-full px-4 py-3 pr-12 text-sm border-2 border-gray-300 dark:border-gray-700 rounded-lg
-                     focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
-                     bg-white dark:bg-gray-900
+            className="w-full px-3.5 py-2 pr-11 text-sm border border-gray-300 dark:border-gray-700 rounded-lg
+                     focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white focus:border-black dark:focus:border-white
+                     bg-white dark:bg-gray-950
                      transition-all"
             autoComplete="off"
             aria-label="Quick add task"
@@ -68,10 +68,10 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
           <button
             type="submit"
             disabled={!input.trim()}
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-2 
-                     text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300
-                     disabled:text-gray-300 dark:disabled:text-gray-600
-                     disabled:cursor-not-allowed transition-colors"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md
+                     text-gray-900 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800
+                     disabled:text-gray-300 dark:disabled:text-gray-700
+                     disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             aria-label="Create task"
           >
             <span className="material-symbols-outlined">add_circle</span>

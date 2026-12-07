@@ -1,241 +1,97 @@
-# Wkly - Minimalist Weekly Planner
+# Wkly — Minimalist Weekly Planner
 
-A modern, distraction-free weekly planner with a monochrome UI, built with React, TypeScript, and Supabase.
+**Less chaos. More clarity. Better weeks.**
 
-## ✨ Features
-
-### Core Task Management
-- **Clean Weekly View**: Monday-to-Sunday layout with today highlighted
-- **Drag & Drop**: Seamlessly move tasks between days
-- **Real-time Sync**: Instant updates across all devices via Supabase Realtime
-- **Search**: Find tasks across all weeks instantly
-- **Filters**: Filter by priority, status, or show today's tasks only
-
-### Advanced Task Features
-- **Priorities**: Set tasks as low (!), medium (!!), or high (!!!) priority
-- **Subtasks/Checklists**: Break down tasks into smaller actionable items with progress tracking
-- **Recurring Tasks**: Auto-create tasks daily, weekly, bi-weekly, or monthly
-- **Task Templates**: Quick-start with 8 pre-built templates (Meeting, Code Review, Workout, Content Creation, Shopping, Project Setup, Study Session, Blog Post)
-- **Task Descriptions**: Add detailed notes to your tasks
-
-### Productivity Tools
-- **Focus Mode**: Pomodoro timer with today's tasks for deep work sessions
-- **Weekly Stats**: Track completion rates and productivity trends
-- **Keyboard Shortcuts**: Navigate and create tasks without touching the mouse (press `?` to see all shortcuts)
-- **Dark Mode**: Easy on the eyes, works in any lighting
-
-## ⌨️ Keyboard Shortcuts
-
-| Shortcut | Action |
-|----------|--------|
-| `Ctrl+N` | Create new task |
-| `Ctrl+K` or `/` | Focus search |
-| `Ctrl+F` | Toggle focus mode |
-| `Ctrl+S` | Toggle weekly stats |
-| `Ctrl+D` | Toggle dark mode |
-| `Ctrl+T` | Go to today |
-| `Ctrl+←/→` | Navigate weeks |
-| `Esc` | Close modal/focus mode |
-| `?` | Show keyboard shortcuts help |
-
-## 🛠 Tech Stack
-
-### Frontend
-- **React 18** with TypeScript
-- **Vite** for blazing-fast development
-- **Tailwind CSS** with custom grayscale palette
-- **Framer Motion** for smooth animations
-- **@dnd-kit** for drag-and-drop functionality
-- **date-fns** for date manipulation
-- **Google Fonts** (Inter) and **Material Symbols** for typography and icons
-- **React Router** for navigation
-
-### Backend
-- **Supabase** for:
-  - PostgreSQL database
-  - Authentication
-  - Real-time subscriptions
-  - Row Level Security
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js 18+ and npm/yarn/pnpm
-- A Supabase account (free tier works)
-
-### 1. Clone and Install
-
-```bash
-cd wkly
-npm install
-```
-
-### 2. Set Up Supabase
-
-1. Create a new project at [supabase.com](https://supabase.com)
-2. Apply database migrations:
-
-```bash
-# Set DATABASE_URL and run migrations (Canonical)
-DATABASE_URL="postgres://postgres:[PASSWORD]@db.[REF].supabase.co:5432/postgres" npm run migrate
-```
-
-Alternatively, execute migration files `001` through `005` in order in the Supabase SQL Editor. *(Note: `npx supabase db push` strictly requires 14-digit timestamp filenames and skips 3-digit migrations; it is reserved for future timestamped migrations).*
-
-This sets up:
-- `tasks` table with priorities, recurrence, and reminders
-- `subtasks` table with ordering support
-- `tags` and `task_tags` tables with dual-ownership verification
-- Row Level Security (RLS) on all tables
-- Realtime publication with `REPLICA IDENTITY DEFAULT` and multi-client synchronization
-
-### 3. Configure Environment Variables
-
-Create a `.env` file in the root directory:
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` and add your Supabase credentials:
-
-```env
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-key
-```
-
-**Where to find these:**
-- Go to your Supabase project dashboard
-- Click **Settings** > **API**
-- Copy the **Project URL** and **anon/public** key
-
-### 4. Run the Development Server
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173) in your browser.
-
-### 5. Build for Production
-
-```bash
-npm run build
-npm run preview
-```
-
-## 📁 Project Structure
-
-```
-wkly/
-├── src/
-│   ├── components/
-│   │   ├── TaskCard.tsx       # Individual task display
-│   │   ├── DayColumn.tsx      # Single day column
-│   │   ├── WeekView.tsx       # Full week layout
-│   │   └── TaskModal.tsx      # Create/edit modal
-│   ├── pages/
-│   │   ├── Login.tsx          # Login page
-│   │   ├── Register.tsx       # Registration page
-│   │   └── Planner.tsx        # Main planner view
-│   ├── hooks/
-│   │   ├── useAuth.ts         # Authentication hook
-│   │   ├── useTasks.ts        # Task CRUD + realtime
-│   │   └── useTheme.ts        # Dark mode toggle
-│   ├── lib/
-│   │   └── supabase.ts        # Supabase client
-│   ├── types/
-│   │   └── index.ts           # TypeScript types
-│   ├── App.tsx                # Main app component
-│   ├── main.tsx               # Entry point
-│   └── index.css              # Global styles
-├── supabase/
-│   ├── migrations/            # Ordered SQL migrations (001-005)
-│   └── functions/             # Supabase Edge Functions (delete-account)
-├── tailwind.config.js         # Tailwind configuration
-├── vite.config.ts             # Vite configuration
-└── package.json
-```
-
-## 🎨 Design Philosophy
-
-### Monochrome Only
-- Black (#000000)
-- White (#FFFFFF)
-- Greys (#111, #222, #333, #666, #999, #DDD)
-- **No colors, no gradients, no illustrations**
-
-### Typography First
-- Clean, readable fonts
-- Generous whitespace
-- Clear hierarchy
-
-### Calm & Minimal
-- Subtle animations (Framer Motion)
-- No unnecessary UI elements
-- Focus on content
-
-## 🔐 Security
-
-### Row Level Security (RLS)
-All database tables have RLS enabled. Users can only:
-- Read their own tasks
-- Create tasks for themselves
-- Update/delete their own tasks
-- Access subtasks through owned tasks
-
-### Authentication
-- Email/password authentication via Supabase Auth
-- Session persistence
-- Automatic redirect for unauthenticated users
-
-## 📱 Usage
-
-### Creating a Task
-1. Click **"+ Add task"** under any day
-2. Enter title and optional description
-3. Select the date
-4. Click **"Create"**
-
-### Editing a Task
-- Click on any task card to edit
-
-### Completing a Task
-- Click the checkbox next to the task
-
-### Moving a Task
-- Drag and drop tasks between days or reorder within a day
-
-### Deleting a Task
-- Hover over a task and click the **×** button
-
-### Week Navigation
-- Use **←** and **→** arrows to navigate weeks
-- Click **"Today"** to jump to the current week
-
-### Dark Mode
-- Click the theme toggle (☾/☀) in the top-right corner
-
-## 🚧 Future Enhancements
-
-Potential features for future versions:
-- Subtasks UI implementation
-- Recurring tasks
-- Task reminders
-- Search and filtering
-- Monthly/yearly views
-- Export to PDF
-- Mobile app (React Native)
-
-## 📝 License
-
-This project is open source and available under the MIT License.
-
-## 🙏 Acknowledgments
-
-Design inspired by minimalist paper planners and modern productivity tools like Notion and Linear.
+Wkly is a minimalist, keyboard-first weekly task planner built with React, TypeScript, Tailwind CSS, and Supabase. It bounds your focus to a clear 7-day planning horizon (Monday–Sunday) with natural-language quick add, subtasks, tags, recurring tasks, a built-in Pomodoro Focus Mode, and weekly completion analytics.
 
 ---
 
-Built with ♥ using React, TypeScript, and Supabase
+## Key Features
+
+- **Day, Week, and Month Views:** Switch between a 7-day weekly board, a focused single-day schedule, and a full monthly calendar grid.
+- **Natural-Language Quick Add:** Parse dates, times, and priority flags client-side as you type (e.g., `"Team sync Friday 2pm high priority"`).
+- **Task Lifecycle & Organization:** Rich task editor with title, description, priority (`low`, `medium`, `high`), color-coded tags, ordered subtasks, and drag-and-drop reordering.
+- **Recurring Tasks:** Daily, weekly, bi-weekly, and monthly recurrence with automatic next-occurrence creation on completion.
+- **Built-In Focus Mode:** Fullscreen Pomodoro sprint timer (`25m` work / `5m` break) with deadline-based wall-clock accuracy, task association, and local session history.
+- **Weekly Statistics:** Real-time completion rate, average tasks per day, focus time, active streak, and daily breakdown bar chart.
+- **Light & Dark Themes:** Restrained monochrome and warm-neutral design system with persisted theme preference.
+- **Demo Mode & Offline Support:** Local demo preview mode (`localStorage`-backed) and user-scoped offline queue (`useOfflineQueue`) with transient retry capping and permanent failure retention.
+
+---
+
+## Technology Stack
+
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Framer Motion, `@dnd-kit/core` & `@dnd-kit/sortable`, `date-fns`, React Router
+- **Backend / Data:** Supabase (PostgreSQL, Auth, Row-Level Security, `SECURITY DEFINER` RPCs, Realtime)
+- **Testing & Quality:** `tsx` unit test suites, Playwright E2E, ESLint (`--max-warnings 0`), TypeScript (`tsc --noEmit`)
+
+---
+
+## Architecture Overview
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full diagrams and details, [docs/FEATURES.md](docs/FEATURES.md) for the feature guide, and [docs/PORTFOLIO.md](docs/PORTFOLIO.md) for the portfolio summary.
+
+---
+
+## Getting Started
+
+### Prerequisites
+- Node.js 22+ (`v22.23.5` verified)
+- npm
+
+### Installation & Local Development
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` (or the port printed by Vite). On `/login`, click **Autofill Demo Credentials** and **Sign In** to explore the application locally without a Supabase backend.
+
+### Configuration
+Configure your Supabase project URL and anonymous key via Vite environment variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) in a local `.env` file (never commit `.env` files).
+
+---
+
+## Testing Commands
+
+```bash
+# Run unit test suites
+npm run test:unit
+
+# Run TypeScript typecheck
+npm run typecheck
+
+# Run ESLint (zero warnings allowed)
+npm run lint
+
+# Build production bundle
+npm run build
+
+# Run full CI check (unit tests + typecheck + lint + build + staging check)
+npm run ci:check
+```
+
+---
+
+## Offline Functionality & Known Limitations
+
+- **Demo Mode:** Fully functional offline using `localStorage` (`wkly_demo_tasks`).
+- **Authenticated Supabase Mode:** `createTask`, `updateTask`, `toggleTaskComplete`, and `deleteTask` enqueue into user-scoped `localStorage` (`wkly_offline_queue_<userId>`) when offline and replay via `createSupabaseOfflineExecutor` on reconnect (with a 3-attempt transient retry cap and `PT404`/`PT409` permanent failure retention). `reorderTasks` (`reorder_tasks_occ`) is intentionally online-only.
+- **Verification Boundaries:** Local CI, unit tests, and Demo-mode Playwright journeys are verified. Live hosted Supabase RPC replay, remote RLS, and hosted Realtime have **not** been executed in this local environment.
+
+---
+
+## Screenshots
+
+| Landing (Desktop) | Planner (Desktop) |
+| :---: | :---: |
+| ![Landing Desktop](docs/screenshots/landing-desktop.png) | ![Planner Desktop](docs/screenshots/planner-desktop.png) |
+
+| Focus Mode | Weekly Stats |
+| :---: | :---: |
+| ![Focus Mode](docs/screenshots/focus-mode.png) | ![Weekly Stats](docs/screenshots/planner-stats.png) |
+
+| Landing (Mobile) | Planner (Mobile) |
+| :---: | :---: |
+| ![Landing Mobile](docs/screenshots/landing-mobile.png) | ![Planner Mobile](docs/screenshots/planner-mobile.png) |

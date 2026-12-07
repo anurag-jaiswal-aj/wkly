@@ -1,11 +1,13 @@
-import { Task } from '@/types'
+import { Task, ReorderTaskUpdate } from '@/types'
 import { arrayMove } from '@dnd-kit/sortable'
+import { format, parseISO, isValid } from 'date-fns'
 import { isValidDateString, parseReminderHour, syncReminderDate, formatReminderInstant } from './reminderUtils'
+import { FieldVersions } from './taskRollback'
 
 export { isValidDateString, parseReminderHour, syncReminderDate, formatReminderInstant }
 
 export interface ReorderResult {
-  updatedTasks: Array<{ id: string; date: string; order_index: number; reminder_time?: string | null }>
+  updatedTasks: ReorderTaskUpdate[]
   nextTasks: Task[]
 }
 
@@ -126,22 +128,27 @@ export function reorderColumnTasks(
   }
 
   // Re-index destination column to contiguous integers 0, 1, 2, ...
-  const updatedTasks: Array<{ id: string; date: string; order_index: number; reminder_time?: string | null }> = []
+  const updatedTasks: ReorderTaskUpdate[] = []
 
   newDestColumnTasks = newDestColumnTasks.map((task, idx) => {
     const originalTask = allTasks.find((t) => t.id === task.id)
-    const changed =
-      task.order_index !== idx ||
-      task.date !== (originalTask?.date ?? destDate) ||
-      task.reminder_time !== (originalTask?.reminder_time ?? null)
+    const isActivelyMoved = task.id === activeId
+    const orderChanged = task.order_index !== idx
+    const dateChanged = task.date !== (originalTask?.date ?? destDate)
+    const reminderChanged = isActivelyMoved && task.reminder_time !== (originalTask?.reminder_time ?? null)
+
+    const changed = orderChanged || dateChanged || reminderChanged
 
     if (changed) {
-      updatedTasks.push({
+      const updatePayload: ReorderTaskUpdate = {
         id: task.id,
         date: destDate,
         order_index: idx,
-        reminder_time: task.reminder_time,
-      })
+      }
+      if (reminderChanged) {
+        updatePayload.reminder_time = task.reminder_time
+      }
+      updatedTasks.push(updatePayload)
     }
     return { ...task, order_index: idx, date: destDate }
   })
@@ -153,7 +160,6 @@ export function reorderColumnTasks(
         id: task.id,
         date: task.date,
         order_index: idx,
-        reminder_time: task.reminder_time,
       })
     }
     return { ...task, order_index: idx }
@@ -166,6 +172,21 @@ export function reorderColumnTasks(
   const nextTasks = [...otherTasks, ...newDestColumnTasks, ...newSourceColumnTasks]
 
   return { updatedTasks, nextTasks }
+}
+
+/**
+ * Evaluates whether a proposed reorder operation is a deterministic no-op
+ * (no order index changes and no reminder time changes).
+ */
+export function isReorderNoop(
+  allTasks: Task[],
+  activeId: string,
+  overId: string,
+  targetDate?: string,
+  targetTime?: string | null
+): boolean {
+  const result = reorderColumnTasks(allTasks, activeId, overId, targetDate, targetTime)
+  return !result || result.updatedTasks.length === 0
 }
 
 /**
@@ -392,6 +413,55 @@ export function resolveMonthDropTarget(
 }
 
 /**
+ * Detects whether a drag-and-drop event was initiated via a keyboard interaction.
+ * Safely inspects activatorEvent across browser, synthetic, and test environments.
+ */
+export function isKeyboardDragEvent(event?: { activatorEvent?: Event | null } | null): boolean {
+  if (!event || !event.activatorEvent) return false
+  const act = event.activatorEvent
+  if (typeof KeyboardEvent !== 'undefined' && act instanceof KeyboardEvent) {
+    return true
+  }
+  const anyAct = act as unknown as Record<string, unknown>
+  if (anyAct.type === 'keydown' || 'key' in anyAct) {
+    return true
+  }
+  return false
+}
+
+/**
+ * Formats an ISO date string (YYYY-MM-DD) into a human-friendly string (e.g. 'Monday, November 9').
+ * Safely returns original string if parsing fails.
+ */
+export function formatHumanDate(dateStr: string): string {
+  try {
+    const parsed = parseISO(dateStr)
+    if (!isValid(parsed)) return dateStr
+    return format(parsed, 'EEEE, MMMM d')
+  } catch {
+    return dateStr
+  }
+}
+
+/**
+ * Formats a 24-hour time string ('HH:mm') into human-readable 12-hour format ('h:mm A', e.g. '2:00 PM').
+ */
+export function formatHumanTime(timeStr: string): string {
+  const parts = timeStr.split(':')
+  if (parts.length >= 2) {
+    const hour = parseInt(parts[0], 10)
+    const minute = parseInt(parts[1], 10)
+    if (!isNaN(hour) && !isNaN(minute)) {
+      const ampm = hour >= 12 ? 'PM' : 'AM'
+      const h12 = hour % 12 === 0 ? 12 : hour % 12
+      const mStr = minute.toString().padStart(2, '0')
+      return `${h12}:${mStr} ${ampm}`
+    }
+  }
+  return timeStr
+}
+
+/**
  * Creates accessible, screen-reader-friendly announcements for @dnd-kit DndContext.
  * Replaces raw internal UUID strings with human-readable task titles and target destinations.
  */
@@ -411,21 +481,32 @@ export function createDndAnnouncements(tasks: Task[]) {
 
       const overTask = tasks.find((t) => t.id === overId)
       if (overTask) {
-        return `Task ${title} moved over task "${overTask.title}".`
+        const targetDate = overTask.date && isValidDateString(overTask.date) ? formatHumanDate(overTask.date) : ''
+        return targetDate
+          ? `Task ${title} moved over task "${overTask.title}" on ${targetDate}.`
+          : `Task ${title} moved over task "${overTask.title}".`
       }
 
       if (isValidDateString(overId)) {
-        return `Task ${title} moved over date ${overId}.`
+        return `Task ${title} moved over ${formatHumanDate(overId)}.`
       }
 
       if (overId.startsWith('slot:')) {
         const parts = overId.slice('slot:'.length).split('__')
         if (parts.length === 2) {
-          return `Task ${title} moved over ${parts[1]} on ${parts[0]}.`
+          const dateText = isValidDateString(parts[0]) ? formatHumanDate(parts[0]) : parts[0]
+          const timeText = formatHumanTime(parts[1])
+          return `Task ${title} moved over ${timeText} on ${dateText}.`
         }
       }
 
       if (overId.startsWith('untimed')) {
+        if (overId.startsWith('untimed:')) {
+          const datePart = overId.slice('untimed:'.length)
+          if (isValidDateString(datePart)) {
+            return `Task ${title} moved over untimed tasks on ${formatHumanDate(datePart)}.`
+          }
+        }
         return `Task ${title} moved over untimed tasks.`
       }
 
@@ -446,21 +527,32 @@ export function createDndAnnouncements(tasks: Task[]) {
       const overId = String(over.id)
       const overTask = tasks.find((t) => t.id === overId)
       if (overTask) {
-        return `Task ${title} was dropped next to task "${overTask.title}".`
+        const targetDate = overTask.date && isValidDateString(overTask.date) ? formatHumanDate(overTask.date) : ''
+        return targetDate
+          ? `Task ${title} was dropped next to task "${overTask.title}" on ${targetDate}.`
+          : `Task ${title} was dropped next to task "${overTask.title}".`
       }
 
       if (isValidDateString(overId)) {
-        return `Task ${title} was dropped on ${overId}.`
+        return `Task ${title} was dropped on ${formatHumanDate(overId)}.`
       }
 
       if (overId.startsWith('slot:')) {
         const parts = overId.slice('slot:'.length).split('__')
         if (parts.length === 2) {
-          return `Task ${title} was dropped into ${parts[1]} on ${parts[0]}.`
+          const dateText = isValidDateString(parts[0]) ? formatHumanDate(parts[0]) : parts[0]
+          const timeText = formatHumanTime(parts[1])
+          return `Task ${title} was dropped into ${timeText} on ${dateText}.`
         }
       }
 
       if (overId.startsWith('untimed')) {
+        if (overId.startsWith('untimed:')) {
+          const datePart = overId.slice('untimed:'.length)
+          if (isValidDateString(datePart)) {
+            return `Task ${title} was dropped into untimed tasks on ${formatHumanDate(datePart)}.`
+          }
+        }
         return `Task ${title} was dropped into untimed tasks.`
       }
 
@@ -472,4 +564,119 @@ export function createDndAnnouncements(tasks: Task[]) {
       return `Dragging cancelled for task ${title}. Restored to original position.`
     },
   }
+}
+
+export interface TaskReorderDelta {
+  id: string
+  date: string
+  order_index: number
+  reminder_time: string | null
+  has_reminder_time: boolean
+  expected_reminder_time?: string | null
+  op_reminder_version?: number
+}
+
+/**
+ * Builds a rollback delta map capturing pre-reorder placement properties
+ * (date, order_index, reminder_time) for only those tasks modified by reorderColumnTasks.
+ * Optionally snapshots operation field version for optimistic reminder concurrency tracking.
+ */
+export function createRollbackMap(
+  previousTasks: Task[],
+  updatedTasks: Array<{ id: string; reminder_time?: string | null }>,
+  fieldVersions?: Map<string, FieldVersions>
+): Map<string, TaskReorderDelta> {
+  const rollbackMap = new Map<string, TaskReorderDelta>()
+  for (const updated of updatedTasks) {
+    const original = previousTasks.find((t) => t.id === updated.id)
+    if (original) {
+      const hasReminder = 'reminder_time' in updated
+      const currentVersions = fieldVersions?.get(original.id)
+      rollbackMap.set(original.id, {
+        id: original.id,
+        date: original.date,
+        order_index: original.order_index,
+        reminder_time: original.reminder_time ?? null,
+        has_reminder_time: hasReminder,
+        expected_reminder_time: hasReminder ? (updated.reminder_time ?? null) : undefined,
+        op_reminder_version: hasReminder && currentVersions ? currentVersions['reminder_time'] : undefined,
+      })
+    }
+  }
+  return rollbackMap
+}
+
+/**
+ * Applies targeted delta rollback on reorder RPC failure.
+ * - Reverts ONLY date, order_index, and reminder_time for affected tasks.
+ * - Preserves concurrent completions, additions, deletions, and title/tag edits.
+ * - Enforces date fencing: tasks whose reverted date falls outside [startDate, endDate]
+ *   are filtered out from the current view (unless searching).
+ * - Concurrency Guard for reminder_time:
+ *   Reverts reminder_time only if the reorder operation modified it AND no newer independent
+ *   mutation has changed reminder_time in the interim.
+ *   Uses dual verification:
+ *   1. Field version check (when fieldVersions is supplied): current version must match op_reminder_version.
+ *   2. Compare-before-restore: task.reminder_time must still match expected_reminder_time
+ *      (the optimistic value set by this reorder). If another edit set it to a newer value
+ *      (e.g. 18:00), the newer value is preserved.
+ */
+export function applyReorderRollback(
+  currentTasks: Task[],
+  rollbackMap: Map<string, TaskReorderDelta>,
+  options?: {
+    startDate?: string
+    endDate?: string
+    isSearching?: boolean
+    fieldVersions?: Map<string, FieldVersions>
+  }
+): Task[] {
+  const { startDate, endDate, isSearching, fieldVersions } = options || {}
+
+  return currentTasks
+    .map((task) => {
+      const delta = rollbackMap.get(task.id)
+      if (!delta) {
+        // Untouched by this reorder: preserve completely intact
+        return task
+      }
+
+      // Date fencing check: if task's reverted original date is outside visible week
+      if (!isSearching && startDate && endDate) {
+        const inRange = delta.date >= startDate && delta.date <= endDate
+        if (!inRange) {
+          return null
+        }
+      }
+
+      let nextReminderTime = task.reminder_time
+
+      if (delta.has_reminder_time) {
+        // Check 1: Field version staleness (if fieldVersions map is available)
+        let isVersionStale = false
+        if (fieldVersions && delta.op_reminder_version !== undefined) {
+          const currentVer = fieldVersions.get(task.id)?.['reminder_time']
+          if (currentVer !== undefined && currentVer !== delta.op_reminder_version) {
+            isVersionStale = true
+          }
+        }
+
+        // Check 2: Compare-before-restore (value equality)
+        // If current task's reminder_time does not match what this reorder set it to,
+        // an independent newer edit (e.g. user edit or realtime sync) occurred in the interim.
+        const isValueOverridden = task.reminder_time !== delta.expected_reminder_time
+
+        if (!isVersionStale && !isValueOverridden) {
+          nextReminderTime = delta.reminder_time
+        }
+      }
+
+      return {
+        ...task,
+        date: delta.date,
+        order_index: delta.order_index,
+        reminder_time: nextReminderTime,
+      }
+    })
+    .filter((t): t is Task => t !== null)
 }

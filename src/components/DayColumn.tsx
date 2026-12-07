@@ -39,22 +39,34 @@ const DayColumn = memo(function DayColumn({
       role="region"
       aria-label={`Tasks for ${format(date, 'EEEE, MMMM d, yyyy')}`}
       className={`
-        w-full min-w-full sm:min-w-[320px] md:min-w-[280px] lg:min-w-0 lg:w-auto
+        w-full min-w-full sm:min-w-[320px] md:min-w-[280px] xl:min-w-0 xl:w-auto
         snap-start shrink-0
-        border-r border-gray-200 dark:border-gray-800 last:border-r-0
+        border-r border-gray-200 dark:border-gray-800 xl:border-r-0 last:border-r-0
         flex flex-col h-full
         ${today ? 'bg-gray-50 dark:bg-gray-900' : ''}
         ${isOver ? 'bg-gray-100 dark:bg-gray-800' : ''}
         transition-colors
       `}
     >
-      <div className="p-2 sm:p-3 md:p-4 border-b border-gray-200 dark:border-gray-800 flex-shrink-0
+      <div className="p-2.5 sm:p-3 border-b border-gray-200 dark:border-gray-800 flex-shrink-0
                       bg-white dark:bg-black">
-        <div className="text-center">
-          <div className="text-xs uppercase tracking-wider text-gray-500 mb-0.5 md:mb-1">
-            {format(date, 'EEE')}
+        <div className="flex flex-col items-center gap-1">
+          <div className="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+            <span>{format(date, 'EEE')}</span>
+            {tasks.length > 0 && (
+              <span className="text-[10px] font-medium text-gray-500 dark:text-gray-400">
+                ({tasks.length})
+              </span>
+            )}
           </div>
-          <div className={`text-xl md:text-2xl font-light ${today ? 'font-medium' : ''}`}>
+          <div
+            data-today={today ? 'true' : undefined}
+            className={`w-8 h-8 flex items-center justify-center rounded-full text-base md:text-lg transition-colors ${
+              today
+                ? 'bg-black text-white dark:bg-white dark:text-black font-semibold'
+                : 'font-light text-gray-900 dark:text-gray-100'
+            }`}
+          >
             {format(date, 'd')}
           </div>
         </div>

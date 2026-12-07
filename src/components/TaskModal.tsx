@@ -1,10 +1,22 @@
-import { useState, FormEvent, useEffect, useCallback } from 'react'
+import { useState, FormEvent, useEffect, useCallback, useRef } from 'react'
+import { format } from 'date-fns'
 import { Task, Subtask, Tag } from '@/types'
 import { motion, AnimatePresence } from 'framer-motion'
 import { DEFAULT_TEMPLATES, TaskTemplate } from '@/data/templates'
 import { parseNaturalLanguage } from '@/utils/naturalLanguageParser'
 import { useTags } from '@/hooks/useTags'
 import TagPicker from './TagPicker'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import {
+  SubtaskDraft,
+  toSubtaskDrafts,
+  appendSubtaskDraft,
+  removeSubtaskAt,
+  moveSubtask,
+  renameSubtaskAt,
+  toSubtasksPayload,
+  getSubtaskProgress,
+} from '@/utils/subtaskUtils'
 
 interface TaskModalProps {
   isOpen: boolean
@@ -19,17 +31,36 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
-  const [priority, setPriority] = useState<'low' | 'medium' | 'high' | undefined>(undefined)
+  const [priority, setPriority] = useState<'low' | 'medium' | 'high' | null | undefined>(undefined)
   const [recurrence, setRecurrence] = useState<'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly'>('none')
-  const [subtasks, setSubtasks] = useState<Partial<Subtask>[]>([])
+  const [subtasks, setSubtasks] = useState<SubtaskDraft[]>([])
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
-  const [showTemplates, setShowTemplates] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [selectedTags, setSelectedTags] = useState<Tag[]>([])
-  
-  const { tags, createTag, getTaskTags } = useTags()
+  const [editingSubtaskKey, setEditingSubtaskKey] = useState<string | null>(null)
+  const [editingSubtaskTitle, setEditingSubtaskTitle] = useState('')
+  const subtaskEditInputRef = useRef<HTMLInputElement>(null)
+  const modalRef = useRef<HTMLDivElement>(null)
+  useModalFocusTrap(isOpen, modalRef, onClose)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
+    if (isOpen) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null
+    } else if (previousFocusRef.current) {
+      const target = previousFocusRef.current
+      previousFocusRef.current = null
+      requestAnimationFrame(() => target.focus())
+    }
+  }, [isOpen])
+  const [showTemplates, setShowTemplates] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [titleError, setTitleError] = useState<string | null>(null)
+  const [selectedTags, setSelectedTags] = useState<Tag[]>([])
+  
+  const { tags, createTag, updateTag, deleteTag, getTaskTags } = useTags()
+
+  useEffect(() => {
+    let active = true
     const loadData = async () => {
       if (task) {
         setTitle(task.title)
@@ -37,11 +68,14 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
         setDate(task.date)
         setPriority(task.priority)
         setRecurrence(task.recurrence || 'none')
-        setSubtasks(existingSubtasks)
-        
-        // Load task tags
-        const taskTags = await getTaskTags(task.id)
-        setSelectedTags(taskTags)
+        setSubtasks(toSubtaskDrafts(existingSubtasks))
+        setSelectedTags(task.tags || [])
+
+        // Load task tags (fall back to cached task.tags on error so existing tags are never wiped)
+        const { data: taskTags, error: tagError } = await getTaskTags(task.id)
+        if (active) {
+          setSelectedTags(!tagError && taskTags ? taskTags : (task.tags || []))
+        }
       } else if (defaultDate) {
         setTitle('')
         setDescription('')
@@ -53,40 +87,59 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
       } else {
         setTitle('')
         setDescription('')
-        setDate(new Date().toISOString().split('T')[0])
+        setDate(format(new Date(), 'yyyy-MM-dd'))
         setPriority(undefined)
         setRecurrence('none')
         setSubtasks([])
         setSelectedTags([])
       }
-      setNewSubtaskTitle('')
+      if (active) {
+        setNewSubtaskTitle('')
+        setEditingSubtaskKey(null)
+        setEditingSubtaskTitle('')
+        setTitleError(null)
+      }
     }
-    
+
     if (isOpen) {
       loadData()
+    }
+    return () => {
+      active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.id, defaultDate, isOpen])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!title.trim()) return
+    if (saving) return
+    if (!title.trim()) {
+      setTitleError('Task title is required')
+      return
+    }
+    setTitleError(null)
 
     setSaving(true)
+    setSaveError(null)
     try {
       await onSave({
-        ...(task && { id: task.id }),
+        ...(task && { id: task.id, version: task.version }),
         title: title.trim(),
         description: description.trim() || null,
         date,
         completed: task?.completed || false,
         order_index: task?.order_index || 0,
-        priority: priority,
+        priority: priority ?? null,
         recurrence: recurrence === 'none' ? null : recurrence,
         recurrence_parent_id: task?.recurrence_parent_id || null,
-      }, subtasks, selectedTags)
+      }, toSubtasksPayload(subtasks), selectedTags)
 
       handleClose()
+    } catch (err: unknown) {
+      const msg = err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'PT409'
+        ? 'This task was updated elsewhere. Refresh to load the latest version before saving.'
+        : 'Failed to save task. Your changes have been preserved.'
+      setSaveError(msg)
     } finally {
       setSaving(false)
     }
@@ -94,22 +147,22 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
 
   const handleClose = useCallback(() => {
     if (saving) return // Prevent closing while saving
+    setSaveError(null)
+    setTitleError(null)
     setTitle('')
     setDescription('')
     setSubtasks([])
+    setSelectedTags([])
     setNewSubtaskTitle('')
+    setEditingSubtaskKey(null)
+    setEditingSubtaskTitle('')
     onClose()
   }, [saving, onClose])
 
   const addSubtask = () => {
-    if (!newSubtaskTitle.trim()) return
-    
-    setSubtasks([...subtasks, {
-      title: newSubtaskTitle.trim(),
-      completed: false,
-      order_index: subtasks.length,
-      task_id: task?.id
-    }])
+    const next = appendSubtaskDraft(subtasks, newSubtaskTitle, task?.id)
+    if (!next) return
+    setSubtasks(next)
     setNewSubtaskTitle('')
   }
 
@@ -125,17 +178,26 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
     setDescription(template.description || '')
     setPriority(template.priority)
     if (template.subtasks) {
-      setSubtasks(template.subtasks.map((title, index) => ({
-        title,
-        completed: false,
-        order_index: index
-      })))
+      setSubtasks(
+        toSubtaskDrafts(
+          template.subtasks.map((stTitle, index) => ({
+            title: stTitle,
+            completed: false,
+            order_index: index,
+          }))
+        )
+      )
     }
     setShowTemplates(false)
   }
 
   const removeSubtask = (index: number) => {
-    setSubtasks(subtasks.filter((_, i) => i !== index))
+    const target = subtasks[index]
+    if (target && target.clientKey === editingSubtaskKey) {
+      setEditingSubtaskKey(null)
+      setEditingSubtaskTitle('')
+    }
+    setSubtasks(removeSubtaskAt(subtasks, index))
   }
 
   const toggleSubtask = (index: number) => {
@@ -144,15 +206,46 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
     ))
   }
 
+  const handleMoveSubtask = (index: number, direction: 'up' | 'down') => {
+    setSubtasks((prev) => moveSubtask(prev, index, direction))
+  }
+
+  const startEditingSubtask = (subtask: SubtaskDraft) => {
+    setEditingSubtaskKey(subtask.clientKey)
+    setEditingSubtaskTitle(subtask.title ?? '')
+    requestAnimationFrame(() => {
+      subtaskEditInputRef.current?.focus()
+      subtaskEditInputRef.current?.select()
+    })
+  }
+
+  const commitSubtaskEdit = (index: number) => {
+    if (editingSubtaskKey === null) return
+    const { items } = renameSubtaskAt(subtasks, index, editingSubtaskTitle)
+    setSubtasks(items)
+    setEditingSubtaskKey(null)
+    setEditingSubtaskTitle('')
+  }
+
+  const cancelSubtaskEdit = () => {
+    setEditingSubtaskKey(null)
+    setEditingSubtaskTitle('')
+  }
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen && !saving) {
+        if (editingSubtaskKey !== null) {
+          e.preventDefault()
+          cancelSubtaskEdit()
+          return
+        }
         handleClose()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, saving, handleClose])
+  }, [isOpen, saving, editingSubtaskKey, handleClose])
 
   if (!isOpen) return null
 
@@ -168,6 +261,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
         />
 
         <motion.div
+          ref={modalRef}
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -234,7 +328,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
             </motion.div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4" aria-label={task ? 'Edit task form' : 'Create task form'}>
+          <form onSubmit={handleSubmit} noValidate className="space-y-4" aria-label={task ? 'Edit task form' : 'Create task form'}>
             <div>
               <label htmlFor="title" className="block text-sm font-medium mb-2">
                 Title
@@ -246,6 +340,9 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                 onChange={(e) => {
                   const value = e.target.value
                   setTitle(value)
+                  if (titleError && value.trim()) {
+                    setTitleError(null)
+                  }
                   
                   // Auto-parse natural language if creating new task
                   if (!task && value.length > 5) {
@@ -258,13 +355,20 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                     }
                   }
                 }}
-                className="input-base"
+                className={`input-base ${titleError ? 'border-red-500 dark:border-red-500' : ''}`}
                 placeholder="e.g., 'Team meeting Friday at 2pm high priority'"
+                aria-invalid={Boolean(titleError)}
+                aria-describedby={titleError ? 'title-error' : undefined}
                 autoFocus
                 required
               />
-              <p className="text-xs text-gray-500 mt-1">
-                💡 Tip: Include dates, times, and priorities in your title
+              {titleError && (
+                <p id="title-error" role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1">
+                  {titleError}
+                </p>
+              )}
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+                Tip: Include dates, times, or priorities in your title
               </p>
             </div>
 
@@ -282,27 +386,29 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
               />
             </div>
 
-            <div>
-              <label htmlFor="date" className="block text-sm font-medium mb-2">
-                Date
-              </label>
-              <input
-                id="date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="input-base"
-                required
-              />
-            </div>
+            <div className="grid grid-cols-1 gap-4">
+              <div>
+                <label htmlFor="date" className="block text-sm font-medium mb-2">
+                  Date
+                </label>
+                <input
+                  id="date"
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="input-base"
+                  required
+                />
+              </div>
 
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                Priority <span className="text-gray-400 font-normal">(optional)</span>
-              </label>
-              <div className="flex gap-2">
+              <div>
+                <span id="task-priority-label" className="block text-sm font-medium mb-2">
+                  Priority <span className="text-gray-400 font-normal">(optional)</span>
+                </span>
+              <div className="flex gap-2" role="group" aria-labelledby="task-priority-label">
                 <button
                   type="button"
+                  aria-pressed={priority === 'low'}
                   onClick={() => setPriority(priority === 'low' ? undefined : 'low')}
                   className={`flex-1 py-2 px-3 text-sm rounded border transition-all ${
                     priority === 'low'
@@ -314,6 +420,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                 </button>
                 <button
                   type="button"
+                  aria-pressed={priority === 'medium'}
                   onClick={() => setPriority(priority === 'medium' ? undefined : 'medium')}
                   className={`flex-1 py-2 px-3 text-sm rounded border transition-all ${
                     priority === 'medium'
@@ -325,6 +432,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                 </button>
                 <button
                   type="button"
+                  aria-pressed={priority === 'high'}
                   onClick={() => setPriority(priority === 'high' ? undefined : 'high')}
                   className={`flex-1 py-2 px-3 text-sm rounded border transition-all ${
                     priority === 'high'
@@ -335,13 +443,15 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                   !!! High
                 </button>
               </div>
+              </div>
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-2">
+              <label htmlFor="task-recurrence" className="block text-sm font-medium mb-2">
                 Repeat <span className="text-gray-400 font-normal">(optional)</span>
               </label>
               <select
+                id="task-recurrence"
                 value={recurrence}
                 onChange={(e) => setRecurrence(e.target.value as 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly')}
                 className="input-base"
@@ -363,13 +473,28 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
             <TagPicker
               selectedTags={selectedTags}
               availableTags={tags}
-              onTagAdd={(tag) => setSelectedTags(prev => [...prev, tag])}
+              onTagAdd={(tag) => setSelectedTags(prev => prev.some(t => t.id === tag.id) ? prev : [...prev, tag])}
               onTagRemove={(tagId) => setSelectedTags(prev => prev.filter(t => t.id !== tagId))}
               onTagCreate={async (name, color) => {
                 const result = await createTag(name, color)
                 if (result.data) {
-                  setSelectedTags(prev => [...prev, result.data])
+                  setSelectedTags(prev => [...prev, result.data!])
                 }
+                return result
+              }}
+              onTagUpdate={async (id, updates) => {
+                const result = await updateTag(id, updates)
+                if (result.data) {
+                  setSelectedTags(prev => prev.map(t => (t.id === id ? result.data! : t)))
+                }
+                return result
+              }}
+              onTagDelete={async (id) => {
+                const result = await deleteTag(id)
+                if (!result.error) {
+                  setSelectedTags(prev => prev.filter(t => t.id !== id))
+                }
+                return result
               }}
             />
 
@@ -381,40 +506,100 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
               {/* Existing subtasks */}
               {subtasks.length > 0 && (
                 <div className="space-y-2 mb-3">
-                  <AnimatePresence>
-                    {subtasks.map((subtask, index) => (
-                      <motion.div
-                        key={index}
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="flex items-center gap-2 p-2 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => toggleSubtask(index)}
-                          aria-label={`Toggle checklist item: ${subtask.title}`}
-                          aria-checked={subtask.completed}
-                          role="checkbox"
-                          className="relative w-4 h-4 rounded border-2 border-gray-400 dark:border-gray-600 flex items-center justify-center flex-shrink-0 hover:border-gray-900 dark:hover:border-gray-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white after:absolute after:-inset-2 after:content-['']"
+                  <AnimatePresence initial={false}>
+                    {subtasks.map((subtask, index) => {
+                      const isEditingItem = editingSubtaskKey === subtask.clientKey
+                      const subtaskTitle = subtask.title ?? ''
+                      return (
+                        <motion.div
+                          key={subtask.clientKey}
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          className="flex items-center gap-2 p-2 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800"
                         >
-                          {subtask.completed && (
-                            <div className="w-2 h-2 bg-gray-900 dark:bg-gray-100 rounded-sm" />
+                          <button
+                            type="button"
+                            onClick={() => toggleSubtask(index)}
+                            aria-label={`Toggle checklist item: ${subtaskTitle}`}
+                            aria-checked={Boolean(subtask.completed)}
+                            role="checkbox"
+                            className="relative w-4 h-4 rounded border-2 border-gray-400 dark:border-gray-600 flex items-center justify-center flex-shrink-0 hover:border-gray-900 dark:hover:border-gray-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white after:absolute after:-inset-2 after:content-['']"
+                          >
+                            {subtask.completed && (
+                              <div className="w-2 h-2 bg-gray-900 dark:bg-gray-100 rounded-sm" />
+                            )}
+                          </button>
+
+                          {isEditingItem ? (
+                            <input
+                              ref={subtaskEditInputRef}
+                              type="text"
+                              value={editingSubtaskTitle}
+                              onChange={(e) => setEditingSubtaskTitle(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault()
+                                  commitSubtaskEdit(index)
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  cancelSubtaskEdit()
+                                }
+                              }}
+                              onBlur={() => commitSubtaskEdit(index)}
+                              aria-label="Edit checklist item title"
+                              className="flex-1 min-w-0 px-2 py-1 text-sm bg-white dark:bg-black border border-gray-300 dark:border-gray-700 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => startEditingSubtask(subtask)}
+                              aria-label={`Edit checklist item: ${subtaskTitle}`}
+                              className={`flex-1 min-w-0 text-left text-sm truncate rounded px-1 py-0.5 hover:bg-gray-200/60 dark:hover:bg-gray-800/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${subtask.completed ? 'line-through text-gray-500' : ''}`}
+                              title="Click to rename checklist item"
+                            >
+                              {subtaskTitle}
+                            </button>
                           )}
-                        </button>
-                        <span className={`flex-1 text-sm ${subtask.completed ? 'line-through text-gray-500' : ''}`}>
-                          {subtask.title}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => removeSubtask(index)}
-                          aria-label={`Remove checklist item: ${subtask.title}`}
-                          className="text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 flex-shrink-0 p-1.5 -m-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-                        >
-                          <span className="material-symbols-outlined text-base">close</span>
-                        </button>
-                      </motion.div>
-                    ))}
+
+                          <div className="flex items-center gap-0.5 flex-shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveSubtask(index, 'up')}
+                              disabled={index === 0}
+                              aria-label={`Move checklist item up: ${subtaskTitle}`}
+                              className="text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-30 disabled:cursor-not-allowed p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                            >
+                              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M12 19V5M5 12l7-7 7 7" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveSubtask(index, 'down')}
+                              disabled={index === subtasks.length - 1}
+                              aria-label={`Move checklist item down: ${subtaskTitle}`}
+                              className="text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-30 disabled:cursor-not-allowed p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                            >
+                              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M12 5v14M19 12l-7 7-7-7" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeSubtask(index)}
+                              aria-label={`Remove checklist item: ${subtaskTitle}`}
+                              className="text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                            >
+                              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M18 6L6 18M6 6l12 12" />
+                              </svg>
+                            </button>
+                          </div>
+                        </motion.div>
+                      )
+                    })}
                   </AnimatePresence>
                 </div>
               )}
@@ -440,14 +625,26 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                   Add
                 </button>
               </div>
-              {subtasks.length > 0 && (
-                <p className="text-xs text-gray-500 mt-2">
-                  {subtasks.filter(st => st.completed).length}/{subtasks.length} items completed
-                </p>
-              )}
+              {subtasks.length > 0 && (() => {
+                const progress = getSubtaskProgress(subtasks.map((st) => ({ completed: Boolean(st.completed) })))
+                return (
+                  <p className="text-xs text-gray-500 mt-2">
+                    {progress.completed}/{progress.total} items completed ({progress.percentage}%)
+                  </p>
+                )
+              })()}
             </div>
 
-            <div className="flex gap-3 pt-4">
+            {saveError && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-300"
+              >
+                {saveError}
+              </div>
+            )}
+
+            <div className="sticky bottom-0 -mx-6 px-6 -mb-6 pb-6 bg-white dark:bg-gray-950 flex gap-3 pt-4 border-t border-gray-200 dark:border-gray-800">
               <button
                 type="button"
                 onClick={handleClose}
