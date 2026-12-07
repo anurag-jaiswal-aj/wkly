@@ -8,15 +8,15 @@ import {
   dismissOverlays,
 } from './utils'
 
-const SCREENSHOT_DIR = path.resolve('docs/frontend-audit/milestone-5b')
-const MILESTONE_5D_DIR = path.resolve('docs/frontend-audit/milestone-5d')
-const MILESTONE_5E_DIR = path.resolve('docs/frontend-audit/milestone-5e')
-const MILESTONE_5F_DIR = path.resolve('docs/frontend-audit/milestone-5f')
-const MILESTONE_5G_DIR = path.resolve('docs/frontend-audit/milestone-5g')
-const MILESTONE_5H_DIR = path.resolve('docs/frontend-audit/milestone-5h')
-const MILESTONE_5I_DIR = path.resolve('docs/frontend-audit/milestone-5i')
-const MILESTONE_5J_DIR = path.resolve('docs/frontend-audit/milestone-5j')
-const MILESTONE_6A_DIR = path.resolve('docs/frontend-audit/milestone-6a')
+const SCREENSHOT_DIR = path.resolve('test-results/e2e-screenshots/milestone-5b')
+const MILESTONE_5D_DIR = path.resolve('test-results/e2e-screenshots/milestone-5d')
+const MILESTONE_5E_DIR = path.resolve('test-results/e2e-screenshots/milestone-5e')
+const MILESTONE_5F_DIR = path.resolve('test-results/e2e-screenshots/milestone-5f')
+const MILESTONE_5G_DIR = path.resolve('test-results/e2e-screenshots/milestone-5g')
+const MILESTONE_5H_DIR = path.resolve('test-results/e2e-screenshots/milestone-5h')
+const MILESTONE_5I_DIR = path.resolve('test-results/e2e-screenshots/milestone-5i')
+const MILESTONE_5J_DIR = path.resolve('test-results/e2e-screenshots/milestone-5j')
+const MILESTONE_6A_DIR = path.resolve('test-results/e2e-screenshots/milestone-6a')
 
 test.describe('Isolated Local Workspace Preview', () => {
   test.beforeAll(() => {
@@ -846,8 +846,8 @@ test.describe('Isolated Local Workspace Preview', () => {
     // 2. Week View: navigation & desktop screenshot
     await page.locator('button[aria-label="Week view"]').click()
     await expect(page.locator('[data-today="true"]')).toBeVisible()
-    await page.getByRole('button', { name: 'Next week' }).click()
-    await page.getByRole('button', { name: 'Previous week' }).click()
+    await page.locator('button[aria-label="Next period"]').click()
+    await page.locator('button[aria-label="Previous period"]').click()
     await expect(page.locator('[data-today="true"]')).toBeVisible()
     await page.screenshot({ path: path.join(MILESTONE_6B_DIR, 'week-desktop-1440.png'), fullPage: true })
 
@@ -934,7 +934,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await page.locator('button[aria-label="Week view"]').click()
     await expect(page.getByText('Edited Across Views').first()).toBeAttached()
     await page.locator('button[aria-label="Day view"]').click()
-    await page.locator('button[aria-label="Next day"]').click()
+    await page.locator('button[aria-label="Next period"]').click()
     await expect(page.getByText('Edited Across Views').first()).toBeAttached()
 
     // 5. Complete & Reopen across views
@@ -959,7 +959,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await expect(page.getByText('Edited Across Views')).toHaveCount(0)
 
     // 7. Create from Week View & Month View
-    await page.getByRole('button', { name: 'Today', exact: true }).first().click()
+    await page.locator('button[aria-label="Go to today"]').click()
     await page.locator('[data-tour="add-task"]').first().click()
     await page.locator('[role="dialog"] input[type="text"]').first().fill('Week Created Task')
     await page.locator('[role="dialog"] button[type="submit"]').click()
@@ -1008,7 +1008,7 @@ test.describe('Isolated Local Workspace Preview', () => {
 
     // Week View cross-day DnD
     const dragHandle = page.locator('button[aria-label*="Drag task: DnD Filter Task"]').first()
-    const targetColumn = page.locator('[data-testid^="day-column-"]').nth(1)
+    const targetColumn = page.locator('div[role="region"][aria-label^="Tasks for "]').nth(1)
     if (await targetColumn.count() > 0) {
       const boxA = await dragHandle.boundingBox()
       const boxB = await targetColumn.boundingBox()
@@ -1025,7 +1025,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await page.route('**/rest/v1/rpc/delete_task', route =>
       route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Simulated delete failure' }) })
     )
-    await page.locator('button[aria-label="Delete task: DnD Filter Task"]').click()
+    await page.locator('button[aria-label="Delete task: DnD Filter Task"]').first().click()
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(page.getByText('Failed to delete task')).toBeVisible()
     await expect(page.locator('button[aria-label="Edit task: DnD Filter Task"]').first()).toBeAttached()

@@ -217,6 +217,8 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     // Move to next time slot (10:00 AM) via ArrowDown
     await page.keyboard.press('ArrowDown')
     await page.waitForTimeout(100)
+    await page.keyboard.press('ArrowDown')
+    await page.waitForTimeout(100)
 
     // Drop task via Space
     await page.keyboard.press('Space')
