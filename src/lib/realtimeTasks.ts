@@ -31,6 +31,17 @@ export function applyRealtimeEvent(
   if (eventType === 'UPDATE') {
     const updatedTask = newRow as unknown as Task;
     const exists = currentTasks.some((t) => t.id === updatedTask.id);
+    const mergeIfNewer = (t: Task) => {
+      if (t.id !== updatedTask.id) return t;
+      if (
+        typeof updatedTask.version === 'number' &&
+        typeof t.version === 'number' &&
+        updatedTask.version < t.version
+      ) {
+        return t;
+      }
+      return { ...t, ...updatedTask };
+    };
 
     if (searchQuery) {
       const safeQuery = searchQuery.toLowerCase();
@@ -41,7 +52,7 @@ export function applyRealtimeEvent(
       if (matches) {
         if (exists) {
           return {
-            tasks: currentTasks.map((t) => (t.id === updatedTask.id ? { ...t, ...updatedTask } : t)),
+            tasks: currentTasks.map(mergeIfNewer),
             requireTagsForIds
           };
         } else {
@@ -66,7 +77,7 @@ export function applyRealtimeEvent(
 
     if (exists && isWithinWeek) {
       return {
-        tasks: currentTasks.map((t) => (t.id === updatedTask.id ? { ...t, ...updatedTask } : t)),
+        tasks: currentTasks.map(mergeIfNewer),
         requireTagsForIds
       };
     } else if (exists && !isWithinWeek) {

@@ -32,7 +32,7 @@ async function setupTestEnvironment(page: Page, options: TestSetupOptions) {
   })
 
   if (options.failReorderRpc) {
-    await page.route('**/rest/v1/rpc/reorder_tasks', async (route) => {
+    await page.route('**/rest/v1/rpc/reorder_tasks_occ', async (route) => {
       return route.fulfill({
         status: 500,
         contentType: 'application/json',
@@ -44,7 +44,7 @@ async function setupTestEnvironment(page: Page, options: TestSetupOptions) {
   return {
     setFailRpc: async (fail: boolean) => {
       if (fail) {
-        await page.route('**/rest/v1/rpc/reorder_tasks', async (route) => {
+        await page.route('**/rest/v1/rpc/reorder_tasks_occ', async (route) => {
           return route.fulfill({
             status: 500,
             contentType: 'application/json',
@@ -52,7 +52,7 @@ async function setupTestEnvironment(page: Page, options: TestSetupOptions) {
           })
         })
       } else {
-        await page.unroute('**/rest/v1/rpc/reorder_tasks')
+        await page.unroute('**/rest/v1/rpc/reorder_tasks_occ')
       }
     },
     getTasks: () => inMemTasks,

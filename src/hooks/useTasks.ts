@@ -338,20 +338,37 @@ export function useTasks(
           handleSubtaskPayload
         )
         .subscribe((status, err) => {
-          if (status === 'CHANNEL_ERROR') {
-            console.error('Realtime tasks subscription error:', err)
+          if (status === 'SUBSCRIBED') {
+            if (hasSubscribedOnce) {
+              void fetchTasks({ background: true })
+            }
+            hasSubscribedOnce = true
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            console.error('Realtime tasks subscription error:', status, err)
             onErrorRef.current?.('Realtime connection error. Please refresh the page.')
           }
         })
     };
 
+    let hasSubscribedOnce = false
     setupSubscription();
+
+    const handleReconnectSync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return
+      void fetchTasks({ background: true })
+    }
+
+    window.addEventListener('online', handleReconnectSync)
+    document.addEventListener('visibilitychange', handleReconnectSync)
 
     return () => {
       isMounted = false;
+      window.removeEventListener('online', handleReconnectSync)
+      document.removeEventListener('visibilitychange', handleReconnectSync)
       if (channel) supabase.removeChannel(channel)
     }
-  }, [userId, setTasks, fetchTaskTags, fetchTaskSubtasks])
+  }, [userId, setTasks, fetchTaskTags, fetchTaskSubtasks, fetchTasks])
 
   const createTask = async (
     task: Omit<Task, 'id' | 'user_id' | 'created_at'>,

@@ -7,7 +7,7 @@ import { parseNaturalLanguage } from '@/utils/naturalLanguageParser'
 import { useTags } from '@/hooks/useTags'
 import TagPicker from './TagPicker'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
-import { formatReminderInstant } from '@/utils/reminderUtils'
+import { formatReminderInstant, parseTaskReminderDateTime } from '@/utils/reminderUtils'
 import {
   SubtaskDraft,
   toSubtaskDrafts,
@@ -60,8 +60,8 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
         setDescription(task.description || '')
         setDate(task.date)
         if (task.reminder_time) {
-          const parsedReminder = new Date(task.reminder_time)
-          setReminderTime(Number.isNaN(parsedReminder.getTime()) ? '' : format(parsedReminder, 'HH:mm'))
+          const parsedReminder = parseTaskReminderDateTime(task.date, task.reminder_time)
+          setReminderTime(parsedReminder ? format(parsedReminder, 'HH:mm') : '')
         } else {
           setReminderTime('')
         }
@@ -87,7 +87,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
         setDescription('')
         setDate(defaultDate)
         setReminderTime(defaultTime || '')
-        setIsDateUserEdited(false)
+        setIsDateUserEdited(true)
         setPriority(undefined)
         setRecurrence('none')
         setSubtasks([])
@@ -424,6 +424,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                     <button
                       type="button"
                       onClick={() => setReminderTime('')}
+                      aria-label="Clear reminder time"
                       className="text-xs text-gray-500 hover:text-gray-900 dark:hover:text-gray-100"
                     >
                       Clear

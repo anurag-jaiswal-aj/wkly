@@ -281,11 +281,11 @@ export default function Planner() {
       if (editingTask) {
         const updates: Partial<Task> = { ...taskData }
 
-        // Synchronize reminder_time with updated date if a reminder already exists
-        if (editingTask.reminder_time) {
+        // Synchronize reminder_time with updated date only if TaskModal didn't explicitly set/clear it
+        if (editingTask.reminder_time && taskData.reminder_time === undefined) {
           if (taskData.date && taskData.date !== editingTask.date) {
             updates.reminder_time = syncReminderDate(editingTask.reminder_time, taskData.date)
-          } else if (taskData.reminder_time === undefined) {
+          } else {
             updates.reminder_time = editingTask.reminder_time
           }
         }
@@ -317,6 +317,7 @@ export default function Planner() {
         if (taskData.recurrence_parent_id) taskToCreate.recurrence_parent_id = taskData.recurrence_parent_id
         if ('priority' in taskData) taskToCreate.priority = taskData.priority ?? null
         if (taskData.reminder_time) taskToCreate.reminder_time = taskData.reminder_time
+        if ('reminder_enabled' in taskData) taskToCreate.reminder_enabled = taskData.reminder_enabled
         
         const subtasksPayload = toSubtasksPayload(subtasks)
         const tagIds = tags.map(tag => tag.id)
@@ -481,7 +482,7 @@ export default function Planner() {
             )}
 
             {/* Unified Date Navigation */}
-            <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 rounded-lg p-1 border border-gray-200 dark:border-gray-800">
+            <div data-tour="week-navigation" className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 rounded-lg p-1 border border-gray-200 dark:border-gray-800">
               <button
                 type="button"
                 onClick={() =>

@@ -25,7 +25,7 @@ test.describe('App smoke tests', () => {
     const addTag = page.locator('text=Add tag').first()
     await expect(addTag).toBeVisible({ timeout: 5000 })
     await addTag.click()
-    await expect(page.locator('text=Create New Tag')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create new tag' })).toBeVisible()
   })
 
   test('create task and add tag', async ({ page }) => {
@@ -64,7 +64,7 @@ test.describe('App smoke tests', () => {
     await expect(page.locator('text=Task updated successfully')).toBeVisible({ timeout: 5000 })
 
     // Verify tag appears on task card in planner
-    await expect(page.locator('text=e2e-temp')).toBeVisible()
+    await expect(page.locator('[data-tour="task-card"]').filter({ hasText: 'E2E test task' }).getByText('e2e-temp')).toBeVisible()
   })
 })
 

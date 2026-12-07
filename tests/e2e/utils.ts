@@ -759,6 +759,20 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
               }
             }
 
+            // Check OCC version if reorder_tasks_occ
+            if (url.includes('/reorder_tasks_occ')) {
+              for (const update of body.p_updates) {
+                const task = state.tasks.find(t => t.id === update.id && t.user_id === state.user.id)
+                if (task && typeof update.expected_version === 'number' && (task.version ?? 1) !== update.expected_version) {
+                  return route.fulfill({
+                    status: 409,
+                    contentType: 'application/json',
+                    body: JSON.stringify({ message: 'Conflict: task was modified elsewhere', code: 'PT409' }),
+                  })
+                }
+              }
+            }
+
             // Apply atomic updates
             for (const update of body.p_updates) {
               const task = state.tasks.find(t => t.id === update.id)
@@ -766,6 +780,9 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
                 if (update.date !== undefined) task.date = update.date
                 if (update.order_index !== undefined) task.order_index = update.order_index
                 if ('reminder_time' in update) task.reminder_time = update.reminder_time ?? null
+                if (url.includes('/reorder_tasks_occ')) {
+                  task.version = (task.version ?? 1) + 1
+                }
               }
             }
             state.tasks.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.order_index ?? 0) - (b.order_index ?? 0))
@@ -1277,7 +1294,7 @@ export async function createTaskQuickAdd(page: Page, text: string) {
   if ((await addButton.count()) > 0) {
     try {
       await addButton.click()
-      const titleInput = await page.waitForSelector('input[placeholder*="Title"], input[placeholder*="Team meeting"], input[placeholder*="Task title"]', { timeout: 5000 }).catch(() => null)
+      const titleInput = await page.waitForSelector('#title, input[placeholder*="Title"], input[placeholder*="Team meeting"], input[placeholder*="Task title"]', { timeout: 5000 }).catch(() => null)
       if (titleInput) {
         await titleInput.fill(text)
         await page.getByRole('button', { name: /Create|Save|Add/i }).last().click().catch(() => {})
@@ -1293,7 +1310,7 @@ export async function createTaskQuickAdd(page: Page, text: string) {
   try {
     await page.keyboard.press('Control+N').catch(() => {})
     await page.keyboard.press('Meta+N').catch(() => {})
-    const modalInput = await page.waitForSelector('input[placeholder*="Team meeting"], input[placeholder*="Title"], input[placeholder*="Task title"]', { timeout: 2000 }).catch(() => null)
+    const modalInput = await page.waitForSelector('#title, input[placeholder*="Team meeting"], input[placeholder*="Title"], input[placeholder*="Task title"]', { timeout: 2000 }).catch(() => null)
     if (modalInput) {
       await modalInput.fill(text).catch(() => {})
       await page.getByRole('button', { name: /Create|Save|Add/i }).last().click().catch(() => {})
