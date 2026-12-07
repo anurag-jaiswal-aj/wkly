@@ -2,6 +2,7 @@ import { useState, FormEvent } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { DEMO_EMAIL, DEMO_PASSWORD, isDemoModeAllowed } from '@/lib/demoMode'
+import { getRedirectDestination } from '@/lib/authUtils'
 import { useToast } from '@/contexts/ToastContext'
 import PublicAuthLayout from '@/components/PublicAuthLayout'
 
@@ -9,39 +10,24 @@ export default function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const { signIn } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
   const location = useLocation()
 
-  const getRedirectDestination = (): string => {
-    const fromState = location.state?.from
-    if (!fromState) return '/planner'
-    const path =
-      typeof fromState === 'string'
-        ? fromState
-        : (fromState.pathname || '') + (fromState.search || '') + (fromState.hash || '')
-    if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/\\')) {
-      return '/planner'
-    }
-    const pathname = typeof fromState === 'string' ? path.split(/[?#]/)[0] : fromState.pathname
-    const authRoutes = ['/login', '/register', '/forgot-password']
-    if (authRoutes.includes(pathname)) {
-      return '/planner'
-    }
-    return path
-  }
-
-  const from = getRedirectDestination()
+  const from = getRedirectDestination(location.state)
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    setFormError(null)
     setLoading(true)
 
     const { error } = await signIn(email, password)
 
     if (error) {
+      setFormError(error.message)
       toast.showError(error.message)
       setLoading(false)
     } else {
@@ -59,7 +45,7 @@ export default function Login() {
           <span>Don&apos;t have an account? </span>
           <Link
             to="/register"
-            className="text-gray-900 dark:text-white hover:underline font-medium"
+            className="text-landing-text-primary hover:underline font-medium"
           >
             Sign up
           </Link>
@@ -67,6 +53,14 @@ export default function Login() {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-5">
+        {formError && (
+          <div
+            role="alert"
+            className="rounded-landing-control border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300"
+          >
+            {formError}
+          </div>
+        )}
         <div>
           <label htmlFor="email" className="block text-sm font-medium text-landing-text-primary mb-1.5">
             Email

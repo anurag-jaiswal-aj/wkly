@@ -2,8 +2,8 @@ import { useState, FormEvent, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/contexts/ToastContext'
-import { motion } from 'framer-motion'
 import LoadingSpinner from '@/components/LoadingSpinner'
+import PublicAuthLayout from '@/components/PublicAuthLayout'
 
 function hasRecoveryError(): boolean {
   if (typeof window === 'undefined') return false
@@ -15,6 +15,9 @@ function hasRecoveryError(): boolean {
 export default function UpdatePassword() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
   const [loadingLocal, setLoadingLocal] = useState(false)
   
   const { user, loading: authLoading, error: authError, isPasswordRecovery, updatePassword } = useAuth()
@@ -32,14 +35,19 @@ export default function UpdatePassword() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    setFormError(null)
 
     if (password !== confirmPassword) {
-      toast.showError('Passwords do not match')
+      const msg = 'Passwords do not match'
+      setFormError(msg)
+      toast.showError(msg)
       return
     }
 
     if (password.length < 6) {
-      toast.showError('Password must be at least 6 characters')
+      const msg = 'Password must be at least 6 characters'
+      setFormError(msg)
+      toast.showError(msg)
       return
     }
 
@@ -48,6 +56,7 @@ export default function UpdatePassword() {
     const { error } = await updatePassword(password)
 
     if (error) {
+      setFormError(error.message)
       toast.showError(error.message)
       setLoadingLocal(false)
     } else {
@@ -83,30 +92,24 @@ export default function UpdatePassword() {
     }
 
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white dark:bg-black px-4">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="w-full max-w-md text-center"
-        >
-          <div className="mb-8">
-            <span className="material-symbols-outlined text-5xl text-red-500 mb-4 inline-block">error</span>
-            <h1 className="text-3xl font-light tracking-tight mb-2">Invalid Link</h1>
-            <p className="text-gray-500 mt-4">
-              {displayMessage}
-            </p>
+      <PublicAuthLayout
+        title="Invalid Link"
+        subtitle={displayMessage}
+        footer={
+          <Link to="/login" className="text-landing-text-primary hover:underline font-medium">
+            Back to Login
+          </Link>
+        }
+      >
+        <div className="space-y-4 text-center">
+          <div className="w-12 h-12 rounded-full bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 mx-auto flex items-center justify-center">
+            <span className="material-symbols-outlined text-2xl" aria-hidden="true">error</span>
           </div>
-          <div className="space-y-4">
-            <Link to="/forgot-password" className="btn-primary w-full inline-block">
-              Request New Link
-            </Link>
-            <Link to="/login" className="text-gray-500 hover:text-black dark:hover:text-white hover:underline block text-sm">
-              Back to Login
-            </Link>
-          </div>
-        </motion.div>
-      </div>
+          <Link to="/forgot-password" className="btn-primary w-full inline-block text-center">
+            Request New Link
+          </Link>
+        </div>
+      </PublicAuthLayout>
     )
   }
 
@@ -114,75 +117,92 @@ export default function UpdatePassword() {
   if (!user) return null
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-white dark:bg-black px-4">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-        className="w-full max-w-md"
-      >
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-light tracking-tight mb-2">
-            {isPasswordRecovery ? 'Set New Password' : 'Update Password'}
-          </h1>
-          <p className="text-gray-500">
-            {isPasswordRecovery 
-              ? 'Please enter your new password below.' 
-              : 'Enter a new password for your account.'}
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium mb-2">
-              New Password
-            </label>
+    <PublicAuthLayout
+      title={isPasswordRecovery ? 'Set New Password' : 'Update Password'}
+      subtitle={
+        isPasswordRecovery
+          ? 'Please enter your new password below.'
+          : 'Enter a new password for your account.'
+      }
+      footer={
+        !isPasswordRecovery ? (
+          <Link
+            to="/planner"
+            className="text-landing-text-primary hover:underline font-medium"
+          >
+            Cancel and return to planner
+          </Link>
+        ) : undefined
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {formError && (
+          <div
+            role="alert"
+            className="rounded-landing-control border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300"
+          >
+            {formError}
+          </div>
+        )}
+        <div>
+          <label htmlFor="password" className="block text-sm font-medium text-landing-text-primary mb-1.5">
+            New Password
+          </label>
+          <div className="relative">
             <input
               id="password"
-              type="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="input-base"
+              className="input-base pr-14"
               required
               autoFocus
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary transition-colors"
+            >
+              {showPassword ? 'Hide' : 'Show'}
+            </button>
           </div>
+        </div>
 
-          <div>
-            <label htmlFor="confirmPassword" className="block text-sm font-medium mb-2">
-              Confirm New Password
-            </label>
+        <div>
+          <label htmlFor="confirmPassword" className="block text-sm font-medium text-landing-text-primary mb-1.5">
+            Confirm New Password
+          </label>
+          <div className="relative">
             <input
               id="confirmPassword"
-              type="password"
+              type={showConfirmPassword ? 'text' : 'password'}
+              autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="input-base"
+              className="input-base pr-14"
               required
             />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loadingLocal}
-            className="btn-primary w-full"
-          >
-            {loadingLocal ? 'Updating...' : 'Update Password'}
-          </button>
-        </form>
-        
-        {/* If this was not a recovery flow but a manual update, provide a way back */}
-        {!isPasswordRecovery && (
-          <div className="mt-6 text-center text-sm">
-            <Link
-              to="/planner"
-              className="text-gray-500 hover:text-black dark:hover:text-white hover:underline font-medium"
+            <button
+              type="button"
+              onClick={() => setShowConfirmPassword((prev) => !prev)}
+              aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary transition-colors"
             >
-              Cancel and return to planner
-            </Link>
+              {showConfirmPassword ? 'Hide' : 'Show'}
+            </button>
           </div>
-        )}
-      </motion.div>
-    </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={loadingLocal}
+          className="btn-primary w-full"
+        >
+          {loadingLocal ? 'Updating...' : 'Update Password'}
+        </button>
+      </form>
+    </PublicAuthLayout>
   )
 }

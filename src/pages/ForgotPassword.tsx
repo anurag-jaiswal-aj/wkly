@@ -6,6 +6,7 @@ import PublicAuthLayout from '@/components/PublicAuthLayout'
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [isSuccess, setIsSuccess] = useState(false)
   const { resetPasswordForEmail } = useAuth()
@@ -13,18 +14,22 @@ export default function ForgotPassword() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    
-    if (!email) {
-      toast.showError('Please enter your email')
+    setFormError(null)
+
+    const trimmedEmail = email.trim()
+    if (!trimmedEmail) {
+      const msg = 'Please enter your email'
+      setFormError(msg)
+      toast.showError(msg)
       return
     }
 
     setLoading(true)
 
-    const { error } = await resetPasswordForEmail(email)
+    const { error } = await resetPasswordForEmail(trimmedEmail)
 
     if (error) {
-      // Do not leak account existence if possible, but handle actual API errors
+      setFormError(error.message)
       toast.showError(error.message)
       setLoading(false)
     } else {
@@ -56,15 +61,23 @@ export default function ForgotPassword() {
       footer={
         <Link
           to="/login"
-          className="text-gray-900 dark:text-white hover:underline font-medium"
+          className="text-landing-text-primary hover:underline font-medium"
         >
           Back to login
         </Link>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {formError && (
+          <div
+            role="alert"
+            className="rounded-landing-control border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300"
+          >
+            {formError}
+          </div>
+        )}
         <div>
-          <label htmlFor="email" className="block text-sm font-medium text-gray-900 dark:text-gray-100 mb-1.5">
+          <label htmlFor="email" className="block text-sm font-medium text-landing-text-primary mb-1.5">
             Email
           </label>
           <input

@@ -79,10 +79,19 @@ export default function LandingNav() {
           </Link>
         </div>
 
-        {/* Centered Editorial Tagline */}
-        <p className="hidden lg:block text-center text-[13px] tracking-[0.005em] text-landing-text-secondary font-normal font-landing-sans whitespace-nowrap">
-          Less chaos. More clarity. Better weeks.
-        </p>
+        {/* Centered Desktop Section Navigation */}
+        <nav aria-label="Primary" className="hidden md:flex items-center justify-center gap-6">
+          {navLinks.map((link) => (
+            <a
+              key={link.name}
+              href={link.href}
+              onClick={(e) => handleScrollTo(e, link.href)}
+              className="text-[13px] tracking-[0.005em] text-landing-text-secondary hover:text-landing-text-primary transition-colors font-medium font-landing-sans whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded-sm px-1.5 py-1"
+            >
+              {link.name}
+            </a>
+          ))}
+        </nav>
 
         {/* Right side: Theme toggle + Auth action */}
         <div className="flex items-center gap-2 sm:gap-3 lg:justify-self-end">
@@ -120,7 +129,7 @@ export default function LandingNav() {
               Planner
             </ButtonLink>
           ) : (
-            <div className="hidden sm:flex items-center gap-2">
+            <div className="hidden md:flex items-center gap-2">
               <ButtonLink
                 to="/login"
                 variant="secondary"
