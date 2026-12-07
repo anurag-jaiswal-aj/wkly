@@ -5,8 +5,6 @@ import {
   addDays,
   startOfWeek,
   format,
-  addWeeks,
-  subWeeks,
 } from 'date-fns'
 import {
   DndContext,
@@ -48,7 +46,6 @@ export default function WeekView({
   onTaskDelete,
   onTaskReorder,
   onAddTask,
-  onWeekChange,
   isSearching,
   sortByPriority = false,
 }: WeekViewProps) {
@@ -132,50 +129,8 @@ export default function WeekView({
     setActiveTask(null)
   }
 
-  const goToPreviousWeek = () => {
-    onWeekChange(subWeeks(weekStart, 1))
-  }
-
-  const goToNextWeek = () => {
-    onWeekChange(addWeeks(weekStart, 1))
-  }
-
-  const goToToday = () => {
-    onWeekChange(new Date())
-  }
-
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="border-b border-gray-200 dark:border-gray-800 p-3 md:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0">
-        <div className="flex items-center gap-2 md:gap-4" data-tour="week-navigation">
-          <button
-            onClick={goToPreviousWeek}
-            className="text-gray-500 hover:text-black dark:hover:text-white p-1"
-            aria-label="Previous week"
-          >
-            <span className="material-symbols-outlined text-xl md:text-2xl">chevron_left</span>
-          </button>
-          <h2 className="text-base sm:text-lg font-medium tracking-tight whitespace-nowrap">
-            {format(days[0], 'MMM d')} – {format(days[6], 'MMM d, yyyy')}
-          </h2>
-          <button
-            onClick={goToNextWeek}
-            className="text-gray-500 hover:text-black dark:hover:text-white p-1"
-            aria-label="Next week"
-          >
-            <span className="material-symbols-outlined text-xl md:text-2xl">chevron_right</span>
-          </button>
-        </div>
-
-        <button
-          onClick={goToToday}
-          className="btn-secondary text-xs md:text-sm px-3 py-1.5 md:py-2 w-full sm:w-auto"
-        >
-          Today
-        </button>
-      </div>
-
       {/* Week Grid */}
       <div className="flex-1 min-h-0 overflow-hidden">
         <DndContext

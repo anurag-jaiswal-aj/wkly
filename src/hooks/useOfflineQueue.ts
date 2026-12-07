@@ -9,6 +9,7 @@ export interface OfflineQueueItem {
   retryCount?: number
   status?: 'pending' | 'failed'
   lastError?: string
+  nextRetryAt?: number
 }
 
 export type ReplayErrorKind = 'transient' | 'permanent'
@@ -18,6 +19,7 @@ export interface ReplayResult {
   succeededIds: string[]
   transientFailedIds: string[]
   permanentFailedIds: string[]
+  idRemap: Record<string, string>
 }
 
 export type OfflineQueueExecutor = (item: OfflineQueueItem) => Promise<void | { createdId?: string }>
@@ -94,6 +96,12 @@ export function classifyReplayError(error: unknown): ReplayErrorKind {
     code === 'PT404' ||
     code === '23505' ||
     code === '23503' ||
+    code === '23514' ||
+    code === '23502' ||
+    code === '22023' ||
+    code === '22007' ||
+    code === '22003' ||
+    code === '22P02' ||
     code === '42501' ||
     code.startsWith('PGRST')
   ) {
@@ -200,17 +208,25 @@ export async function replayOfflineQueue(
           })
         } else {
           transientFailedIds.push(item.id)
+          const backoffMs = Math.min(30000, 1000 * Math.pow(2, nextRetryCount))
           remaining.push({
             ...item,
             retryCount: nextRetryCount,
             lastError: message,
+            nextRetryAt: Date.now() + backoffMs,
           })
         }
       }
     }
   }
 
-  return { remaining, succeededIds, transientFailedIds, permanentFailedIds }
+  return {
+    remaining,
+    succeededIds,
+    transientFailedIds,
+    permanentFailedIds,
+    idRemap: Object.fromEntries(idRemap),
+  }
 }
 
 const defaultExecutor: OfflineQueueExecutor = async () => {
@@ -229,6 +245,8 @@ export function useOfflineQueue(
   const [isSyncing, setIsSyncing] = useState(false)
 
   const hasHydratedRef = useRef(false)
+  const hydratedKeyRef = useRef<string | null>(null)
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncingRef = useRef(false)
   const isMountedRef = useRef(true)
   const epochRef = useRef(0)
@@ -243,6 +261,10 @@ export function useOfflineQueue(
     return () => {
       isMountedRef.current = false
       epochRef.current += 1
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = null
+      }
     }
   }, [])
 
@@ -250,6 +272,11 @@ export function useOfflineQueue(
   useEffect(() => {
     epochRef.current += 1
     hasHydratedRef.current = false
+    hydratedKeyRef.current = null
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
     if (!storageKey) {
       setQueue([])
       return
@@ -261,12 +288,13 @@ export function useOfflineQueue(
       setQueue([])
     } finally {
       hasHydratedRef.current = true
+      hydratedKeyRef.current = storageKey
     }
   }, [storageKey])
 
-  // Save queue to localStorage only after hydration and with valid userId
+  // Save queue to localStorage only after hydration for the matching storageKey
   useEffect(() => {
-    if (!hasHydratedRef.current || !storageKey) return
+    if (!hasHydratedRef.current || !storageKey || hydratedKeyRef.current !== storageKey) return
     try {
       localStorage.setItem(storageKey, JSON.stringify(queue))
     } catch {
@@ -291,8 +319,12 @@ export function useOfflineQueue(
   // Auto-sync when coming back online (with synchronous mutex & epoch/unmount fencing)
   const syncQueue = useCallback(async () => {
     const activeKey = storageKeyRef.current
-    const pendingItems = queueRef.current.filter((item) => item.status !== 'failed')
-    if (!activeKey || pendingItems.length === 0 || syncingRef.current) return
+    if (!activeKey || hydratedKeyRef.current !== activeKey || syncingRef.current) return
+    const now = Date.now()
+    const readyItems = queueRef.current.filter(
+      (item) => item.status !== 'failed' && (typeof item.nextRetryAt !== 'number' || item.nextRetryAt <= now)
+    )
+    if (readyItems.length === 0) return
 
     const opEpoch = epochRef.current
     const snapshotIds = new Set(queueRef.current.map((i) => i.id))
@@ -326,9 +358,36 @@ export function useOfflineQueue(
   }, [executor])
 
   useEffect(() => {
-    const hasPending = queue.some((item) => item.status !== 'failed')
-    if (isOnline && storageKey && hasPending && !syncingRef.current) {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
+    if (!isOnline || !storageKey || hydratedKeyRef.current !== storageKey || syncingRef.current) {
+      return
+    }
+    const pendingItems = queue.filter((item) => item.status !== 'failed')
+    if (pendingItems.length === 0) return
+
+    const now = Date.now()
+    const hasReady = pendingItems.some(
+      (item) => typeof item.nextRetryAt !== 'number' || item.nextRetryAt <= now
+    )
+    if (hasReady) {
       syncQueue()
+      return
+    }
+
+    const earliestRetryAt = Math.min(
+      ...pendingItems
+        .map((item) => item.nextRetryAt)
+        .filter((t): t is number => typeof t === 'number')
+    )
+    if (Number.isFinite(earliestRetryAt)) {
+      const delay = Math.max(50, earliestRetryAt - now)
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null
+        syncQueue()
+      }, delay)
     }
   }, [isOnline, storageKey, queue, syncQueue])
 
@@ -348,6 +407,22 @@ export function useOfflineQueue(
     }
   }, [])
 
+  const retryFailedItems = useCallback(() => {
+    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current) return
+    setQueue((prev) =>
+      prev.map((item) =>
+        item.status === 'failed'
+          ? { ...item, status: 'pending', retryCount: 0, lastError: undefined, nextRetryAt: undefined }
+          : item
+      )
+    )
+  }, [])
+
+  const discardQueueItem = useCallback((id: string) => {
+    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current) return
+    setQueue((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
   return {
     isOnline,
     queue,
@@ -355,6 +430,9 @@ export function useOfflineQueue(
     addToQueue,
     syncQueue,
     clearQueue,
+    retryFailedItems,
+    discardQueueItem,
     queueCount: queue.length,
+    failedCount: queue.filter((item) => item.status === 'failed').length,
   }
 }

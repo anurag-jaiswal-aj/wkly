@@ -53,7 +53,6 @@ export default function FocusMode({
   })
   const [statusAnnouncement, setStatusAnnouncement] = useState<string>('')
   const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const previousFocusRef = useRef<HTMLElement | null>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const audioCtxRef = useRef<AudioContext | null>(null)
@@ -92,25 +91,15 @@ export default function FocusMode({
     }
   }, [])
 
-  // Focus close button on mount and restore prior focus on unmount
+  // Cleanup audio resources on unmount
   useEffect(() => {
-    previousFocusRef.current = document.activeElement as HTMLElement | null
-    closeButtonRef.current?.focus()
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
     return () => {
-      window.removeEventListener('keydown', handleKeyDown)
       if (soundTimeoutRef.current !== null) {
         window.clearTimeout(soundTimeoutRef.current)
       }
       if (audioCtxRef.current) {
         void audioCtxRef.current.close().catch(() => {})
       }
-      previousFocusRef.current?.focus?.()
     }
   }, [])
 
@@ -168,40 +157,61 @@ export default function FocusMode({
     })
   }, [tasks])
 
+  const [pendingCompletion, setPendingCompletion] = useState<{
+    completedMode: 'work' | 'break'
+    sessionId: string
+    nowMs: number
+    focusedTaskId: string | null
+  } | null>(null)
+
   const advanceTimer = useCallback(() => {
     setTimerState((prev) => {
       const nowMs = Date.now()
       const { state: next, completedMode } = tickFocusTimer(prev, nowMs, durations)
-      if (completedMode === 'work') {
-        const storage = typeof window !== 'undefined' ? window.localStorage : null
-        const historyKey = getFocusHistoryStorageKey(userId)
-        const sessionId = `focus-${prev.deadlineMs ?? nowMs}`
-        recordCompletedFocusSession(storage, historyKey, {
-          id: sessionId,
-          date: format(new Date(nowMs), 'yyyy-MM-dd'),
-          durationSeconds: durations.workSeconds,
-          taskId: prev.focusedTaskId,
-          completedAtMs: nowMs,
+      if (completedMode) {
+        setPendingCompletion({
+          completedMode,
+          sessionId: `focus-${prev.deadlineMs ?? nowMs}`,
+          nowMs,
+          focusedTaskId: prev.focusedTaskId,
         })
-        if (typeof BroadcastChannel !== 'undefined') {
-          try {
-            const ch = new BroadcastChannel('wkly-focus-sync')
-            ch.postMessage({ type: 'focus-history-updated', userId: userId ?? null })
-            ch.close()
-          } catch {
-            // Ignore BroadcastChannel errors
-          }
-        }
-        onFocusSessionRecorded?.()
-        playSound()
-        setStatusAnnouncement('Work session completed. Ready for break.')
-      } else if (completedMode === 'break') {
-        playSound()
-        setStatusAnnouncement('Break completed. Ready for next work session.')
       }
       return next
     })
-  }, [durations, playSound, userId, onFocusSessionRecorded])
+  }, [durations])
+
+  useEffect(() => {
+    if (!pendingCompletion) return
+    const { completedMode, sessionId, nowMs, focusedTaskId } = pendingCompletion
+    setPendingCompletion(null)
+
+    if (completedMode === 'work') {
+      const storage = typeof window !== 'undefined' ? window.localStorage : null
+      const historyKey = getFocusHistoryStorageKey(userId)
+      recordCompletedFocusSession(storage, historyKey, {
+        id: sessionId,
+        date: format(new Date(nowMs), 'yyyy-MM-dd'),
+        durationSeconds: durations.workSeconds,
+        taskId: focusedTaskId,
+        completedAtMs: nowMs,
+      })
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          const ch = new BroadcastChannel('wkly-focus-sync')
+          ch.postMessage({ type: 'focus-history-updated', userId: userId ?? null })
+          ch.close()
+        } catch {
+          // Ignore BroadcastChannel errors
+        }
+      }
+      onFocusSessionRecorded?.()
+      playSound()
+      setStatusAnnouncement('Work session completed. Ready for break.')
+    } else if (completedMode === 'break') {
+      playSound()
+      setStatusAnnouncement('Break completed. Ready for next work session.')
+    }
+  }, [pendingCompletion, durations.workSeconds, playSound, userId, onFocusSessionRecorded])
 
   // Single interval only while running (no timeLeft dependency churn)
   useEffect(() => {
@@ -257,7 +267,7 @@ export default function FocusMode({
   const isRunning = timerState.status === 'running'
 
   const dialogRef = useRef<HTMLDivElement>(null)
-  useModalFocusTrap(true, dialogRef, onClose)
+  useModalFocusTrap(true, dialogRef, onClose, closeButtonRef)
 
   return (
     <motion.div

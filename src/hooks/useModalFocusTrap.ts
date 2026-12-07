@@ -10,7 +10,8 @@ const FOCUSABLE_SELECTOR =
 export function useModalFocusTrap(
   isOpen: boolean,
   containerRef: RefObject<HTMLElement | null>,
-  onClose: () => void
+  onClose: () => void,
+  initialFocusRef?: RefObject<HTMLElement | null>
 ) {
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
@@ -20,7 +21,9 @@ export function useModalFocusTrap(
     const previousFocus = document.activeElement as HTMLElement | null
     const container = containerRef.current
 
-    if (container) {
+    if (initialFocusRef?.current) {
+      initialFocusRef.current.focus()
+    } else if (container) {
       const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
       if (focusables.length > 0) {
         focusables[0].focus()
@@ -57,5 +60,5 @@ export function useModalFocusTrap(
       window.removeEventListener('keydown', handleKeyDown)
       previousFocus?.focus?.()
     }
-  }, [isOpen, containerRef])
+  }, [isOpen, containerRef, initialFocusRef])
 }

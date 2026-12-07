@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion'
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface ConfirmDialogProps {
@@ -25,45 +25,20 @@ export default function ConfirmDialog({
 }: ConfirmDialogProps) {
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
-  const previousFocusRef = useRef<HTMLElement | null>(null)
-  useModalFocusTrap(isOpen, dialogRef, onClose)
-
-  useEffect(() => {
-    if (isOpen) {
-      if (!previousFocusRef.current) {
-        previousFocusRef.current = document.activeElement as HTMLElement | null
-      }
-      if (!isLoading) {
-        cancelBtnRef.current?.focus()
-      }
-    } else if (previousFocusRef.current) {
-      const target = previousFocusRef.current
-      previousFocusRef.current = null
-      requestAnimationFrame(() => target.focus())
-    }
-  }, [isOpen, isLoading])
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !isLoading) {
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, isLoading, onClose])
-
-  if (!isOpen) return null
+  const handleSafeClose = () => {
+    if (!isLoading) onClose()
+  }
+  useModalFocusTrap(isOpen, dialogRef, handleSafeClose, cancelBtnRef)
 
   return (
     <AnimatePresence>
+      {isOpen && (
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-        onClick={onClose}
+        onClick={handleSafeClose}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
@@ -102,12 +77,16 @@ export default function ConfirmDialog({
                        transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
             >
               {isLoading ? (
-                <span className="w-4 h-4 border-2 border-white dark:border-black border-t-transparent rounded-full animate-spin"></span>
+                <>
+                  <span className="w-4 h-4 border-2 border-white dark:border-black border-t-transparent rounded-full animate-spin" aria-hidden="true"></span>
+                  <span className="sr-only">Loading</span>
+                </>
               ) : confirmText}
             </button>
           </div>
         </motion.div>
       </motion.div>
+      )}
     </AnimatePresence>
   )
 }

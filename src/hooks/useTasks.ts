@@ -149,6 +149,7 @@ export function useTasks(
 
   const inFlightTags = useRef<Set<string>>(new Set())
   const inFlightToggles = useRef<Set<string>>(new Set())
+  const inFlightDeletes = useRef<Set<string>>(new Set())
 
   const fetchTaskTags = useCallback(async (taskId: string) => {
     if (inFlightTags.current.has(taskId)) return;
@@ -412,7 +413,7 @@ export function useTasks(
           created_at: nowIso,
           updated_at: nowIso,
         })),
-        tags: [],
+        tags: optimisticTags || [],
       }
       setTasks((prev) => [...prev, optimisticTask])
       onQueueOffline({
@@ -426,47 +427,51 @@ export function useTasks(
       })
       return { data: optimisticTask, error: null }
     }
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return { error: 'Not authenticated' }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return { error: 'Not authenticated' }
 
-    // Clean task object - remove undefined values
-    const cleanTask = Object.fromEntries(
-      Object.entries({ ...task, user_id: user.id }).filter(([, v]) => v !== undefined)
-    )
-
-    const { data, error } = await supabase.rpc('create_task', {
-      p_task: cleanTask,
-      p_subtasks: subtasks || [],
-      p_tag_ids: _tagIds || [],
-    })
-
-    if (error) {
-      console.error('Error creating task:', {
-        message: error.message,
-        code: (error as { code?: string }).code,
-      })
-    }
-
-    if (!error && data) {
-      const created = data as Task
-      const enrichedTask: Task = {
-        ...created,
-        subtasks: (subtasks || []).map((st, idx) => ({
-          id: `temp-subtask-${created.id}-${idx}`,
-          task_id: created.id,
-          title: st.title,
-          completed: st.completed,
-          order_index: st.order_index,
-          created_at: created.created_at,
-        })),
-        ...(optimisticTags ? { tags: optimisticTags } : {}),
-      }
-      setTasks(prevTasks =>
-        prevTasks.some(t => t.id === enrichedTask.id) ? prevTasks : [...prevTasks, enrichedTask]
+      // Clean task object - remove undefined values
+      const cleanTask = Object.fromEntries(
+        Object.entries({ ...task, user_id: user.id }).filter(([, v]) => v !== undefined)
       )
-    }
 
-    return { data, error }
+      const { data, error } = await supabase.rpc('create_task', {
+        p_task: cleanTask,
+        p_subtasks: subtasks || [],
+        p_tag_ids: _tagIds || [],
+      })
+
+      if (error) {
+        console.error('Error creating task:', {
+          message: error.message,
+          code: (error as { code?: string }).code,
+        })
+      }
+
+      if (!error && data) {
+        const created = data as Task
+        const enrichedTask: Task = {
+          ...created,
+          subtasks: (subtasks || []).map((st, idx) => ({
+            id: `temp-subtask-${created.id}-${idx}`,
+            task_id: created.id,
+            title: st.title,
+            completed: st.completed,
+            order_index: st.order_index,
+            created_at: created.created_at,
+          })),
+          ...(optimisticTags ? { tags: optimisticTags } : {}),
+        }
+        setTasks(prevTasks =>
+          prevTasks.some(t => t.id === enrichedTask.id) ? prevTasks : [...prevTasks, enrichedTask]
+        )
+      }
+
+      return { data, error }
+    } catch (err) {
+      return { data: null, error: err }
+    }
   }
 
   const updateTask = async (
@@ -506,12 +511,30 @@ export function useTasks(
     // Capture state for potential rollback
     const previousTasks = tasksRef.current
     const targetTask = tasksRef.current.find(t => t.id === id)
-    const expectedVersion = targetTask?.version ?? 1
+    const { version: requestedVersion, ...patchWithoutVersion } = updates
+    const expectedVersion = requestedVersion ?? targetTask?.version ?? 1
+
+    const optimisticPatch: Partial<Task> = {
+      ...patchWithoutVersion,
+      ...(optimisticTags !== undefined ? { tags: optimisticTags } : {}),
+      ...(subtasks !== undefined
+        ? {
+            subtasks: subtasks.map((st, idx) => ({
+              id: `optimistic-sub-${id}-${idx}`,
+              task_id: id,
+              title: st.title,
+              completed: st.completed,
+              order_index: st.order_index,
+              created_at: new Date().toISOString(),
+            })),
+          }
+        : {}),
+    }
 
     // Optimistic update
     setTasks(prevTasks =>
       prevTasks.map(task =>
-        task.id === id ? { ...task, ...updates } : task
+        task.id === id ? { ...task, ...optimisticPatch } : task
       )
     )
 
@@ -522,37 +545,49 @@ export function useTasks(
         data: {
           p_id: id,
           p_expected_version: expectedVersion,
-          p_patch: updates,
+          p_patch: patchWithoutVersion,
           p_subtasks: subtasks ?? null,
           p_tag_ids: _tagIds ?? null,
         },
       })
-      return { data: targetTask ? { ...targetTask, ...updates } : null, error: null }
+      return { data: targetTask ? { ...targetTask, ...optimisticPatch } : null, error: null }
     }
 
-    const { data, error } = await supabase.rpc('update_task', {
-      p_id: id,
-      p_expected_version: expectedVersion,
-      p_patch: updates,
-      p_subtasks: subtasks ?? null,
-      p_tag_ids: _tagIds ?? null,
-    })
+    try {
+      const { data, error } = await supabase.rpc('update_task', {
+        p_id: id,
+        p_expected_version: expectedVersion,
+        p_patch: patchWithoutVersion,
+        p_subtasks: subtasks ?? null,
+        p_tag_ids: _tagIds ?? null,
+      })
 
-    // Revert on error (targeted per-task rollback so concurrent edits are preserved)
-    if (error) {
+      // Revert on error (targeted per-task rollback so concurrent edits are preserved)
+      if (error) {
+        if (targetTask) {
+          setTasks(prevTasks => prevTasks.map(t => (t.id === id ? targetTask : t)))
+        } else {
+          setTasks(previousTasks)
+        }
+        return { data: null, error }
+      }
+
+      if (data) {
+        const updated = data as Task
+        setTasks(prevTasks =>
+          prevTasks.map(t => (t.id === id ? { ...t, ...updated } : t))
+        )
+      }
+
+      return { data, error: null }
+    } catch (err) {
       if (targetTask) {
         setTasks(prevTasks => prevTasks.map(t => (t.id === id ? targetTask : t)))
       } else {
         setTasks(previousTasks)
       }
-    } else if (data) {
-      const updated = data as Task
-      setTasks(prevTasks =>
-        prevTasks.map(t => (t.id === id ? { ...t, ...updated } : t))
-      )
+      return { data: null, error: err }
     }
-
-    return { data, error }
   }
 
   const deleteTask = async (id: string) => {
@@ -561,12 +596,18 @@ export function useTasks(
       setTasks((prev) => prev.filter((t) => t.id !== id))
       return { error: null }
     }
+    if (inFlightDeletes.current.has(id)) {
+      return { error: 'Delete already in progress' }
+    }
+    inFlightDeletes.current.add(id)
+
     // Optimistically remove from local state
     const opScopeGen = viewScopeGeneration.current
     const previousTask = tasksRef.current.find(t => t.id === id)
     setTasks(prevTasks => prevTasks.filter(task => task.id !== id))
 
     if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline) {
+      inFlightDeletes.current.delete(id)
       onQueueOffline({
         action: 'delete',
         table: 'tasks',
@@ -578,27 +619,40 @@ export function useTasks(
       return { error: null }
     }
 
-    const { error } = await supabase.rpc('delete_task', {
-      p_id: id,
-      p_expected_version: previousTask?.version ?? 1,
-    })
+    try {
+      const { error } = await supabase.rpc('delete_task', {
+        p_id: id,
+        p_expected_version: previousTask?.version ?? 1,
+      })
 
-    // Targeted rollback on error: re-insert only if still in the same view scope
-    if (error) {
+      // Targeted rollback on error: re-insert only if still in the same view scope
+      if (error) {
+        if (previousTask && viewScopeGeneration.current === opScopeGen) {
+          setTasks(prevTasks => {
+            if (prevTasks.some(t => t.id === id)) return prevTasks
+            return [...prevTasks, previousTask]
+          })
+        }
+        onErrorRef.current?.(
+          (error as { code?: string }).code === 'PT409'
+            ? 'Task was modified elsewhere. Please refresh.'
+            : 'Failed to delete task.'
+        )
+      }
+
+      return { error }
+    } catch (err) {
       if (previousTask && viewScopeGeneration.current === opScopeGen) {
         setTasks(prevTasks => {
           if (prevTasks.some(t => t.id === id)) return prevTasks
           return [...prevTasks, previousTask]
         })
       }
-      onError?.(
-        (error as { code?: string }).code === 'PT409'
-          ? 'Task was modified elsewhere. Please refresh.'
-          : 'Failed to delete task.'
-      )
+      onErrorRef.current?.('Failed to delete task.')
+      return { error: err }
+    } finally {
+      inFlightDeletes.current.delete(id)
     }
-
-    return { error }
   }
 
   const toggleTaskComplete = async (id: string, completed: boolean) => {
@@ -719,6 +773,13 @@ export function useTasks(
       }
 
       return { data: data as Task | null, error: null }
+    } catch (err) {
+      const task = tasksRef.current.find(t => t.id === id)
+      if (task) {
+        setTasks(prev => prev.map(t => (t.id === id ? { ...t, completed: !completed } : t)))
+      }
+      onErrorRef.current?.('Failed to update task completion.')
+      return { error: err }
     } finally {
       inFlightToggles.current.delete(id)
     }
@@ -758,6 +819,7 @@ export function useTasks(
 
     // Capture operation sequence id to guard against stale rollbacks from out-of-order responses
     const opId = ++reorderOpCount.current
+    const opScopeGen = viewScopeGeneration.current
 
     // 1. Optimistic update
     setTasks(reorderResult.nextTasks)
@@ -770,7 +832,7 @@ export function useTasks(
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setTasks(previousTasks)
-      onError?.('Reordering tasks requires an internet connection.')
+      onErrorRef.current?.('Reordering tasks requires an internet connection.')
       return { error: new Error('Offline') }
     }
 
@@ -812,8 +874,8 @@ export function useTasks(
       const syncResult = await fetchTasks({ background: true })
 
       // If server reconciliation failed (e.g. offline) and no newer reorder started,
-      // safely rollback to previousTasks to prevent staying stuck in optimistic state.
-      if (opId === reorderOpCount.current) {
+      // safely rollback to previousTasks only if still in the same view scope.
+      if (opId === reorderOpCount.current && viewScopeGeneration.current === opScopeGen) {
         if (!syncResult?.success) {
           setTasks(previousTasks)
         }

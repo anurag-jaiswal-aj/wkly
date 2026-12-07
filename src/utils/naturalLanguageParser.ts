@@ -1,4 +1,4 @@
-import { format, addDays, nextMonday, nextTuesday, nextWednesday, nextThursday, nextFriday, nextSaturday, nextSunday, isValid } from 'date-fns'
+import { format, parseISO, addDays, nextMonday, nextTuesday, nextWednesday, nextThursday, nextFriday, nextSaturday, nextSunday, isValid } from 'date-fns'
 
 export interface ParsedTask {
   title: string
@@ -107,7 +107,7 @@ export function parseNaturalLanguage(input: string): ParsedTask {
             parsedDate = new Date(year, month - 1, day)
           } else if (pattern === DATE_PATTERNS[1]) {
             // YYYY-MM-DD
-            parsedDate = new Date(match[0])
+            parsedDate = parseISO(match[0])
           }
 
           if (parsedDate && isValid(parsedDate)) {

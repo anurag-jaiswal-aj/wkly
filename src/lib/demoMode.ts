@@ -253,7 +253,7 @@ export function seedDemoFocusHistory(now: Date = new Date()): void {
     {
       id: 'demo-focus-1',
       date: format(subDays(now, 2), 'yyyy-MM-dd'),
-      durationSec: 1500,
+      durationSeconds: 1500,
       completedAtMs: subDays(now, 2).getTime(),
       taskId: 'demo-task-8',
       taskTitle: 'Refactor calendar grid helpers',
@@ -261,7 +261,7 @@ export function seedDemoFocusHistory(now: Date = new Date()): void {
     {
       id: 'demo-focus-2',
       date: format(subDays(now, 1), 'yyyy-MM-dd'),
-      durationSec: 1500,
+      durationSeconds: 1500,
       completedAtMs: subDays(now, 1).getTime(),
       taskId: 'demo-task-6',
       taskTitle: 'Triage GitHub issues',
@@ -269,7 +269,7 @@ export function seedDemoFocusHistory(now: Date = new Date()): void {
     {
       id: 'demo-focus-3',
       date: format(now, 'yyyy-MM-dd'),
-      durationSec: 1500,
+      durationSeconds: 1500,
       completedAtMs: now.getTime(),
       taskId: 'demo-task-1',
       taskTitle: 'Review Q4 architecture RFC',

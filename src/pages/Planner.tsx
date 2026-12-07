@@ -48,7 +48,15 @@ export default function Planner() {
   
   // Offline queue management
   const offlineExecutor = useMemo(() => createSupabaseOfflineExecutor(supabase), [])
-  const { isOnline, queueCount, isSyncing, addToQueue } = useOfflineQueue(user?.id, offlineExecutor)
+  const {
+    isOnline,
+    queueCount,
+    failedCount,
+    isSyncing,
+    addToQueue,
+    retryFailedItems,
+    clearQueue,
+  } = useOfflineQueue(user?.id, offlineExecutor)
 
   // Compute exact query range matching the active view mode (day: 1 day, week: 7 days, month: 35-42 days)
   const dateRange = useMemo(
@@ -89,6 +97,7 @@ export default function Planner() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [defaultDate, setDefaultDate] = useState<string>('')
+  const [defaultTime, setDefaultTime] = useState<string | undefined>(undefined)
   const [filterPriority, setFilterPriority] = useState<PriorityFilter>('all')
   const [sortByPriority, setSortByPriority] = useState(false)
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'completed'>('all')
@@ -176,14 +185,12 @@ export default function Planner() {
   }, [debouncedSearchQuery, toast, user])
 
   const handleAddTask = useCallback((date: string, time?: string) => {
-    // consume `time` to avoid unused-var lint complaints; may be used in future
-    void time
+    editRequestIdRef.current += 1
     setEditingTask(null)
     setDefaultDate(date)
+    setDefaultTime(time)
     setTaskSubtasks([])
     setIsModalOpen(true)
-    // If time is provided, we could store it to pre-fill the modal
-    // For now, the time will be set via natural language or manual selection
   }, [])
 
   const goToToday = useCallback(() => {
@@ -437,14 +444,16 @@ export default function Planner() {
       >
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 mb-3 md:mb-4">
           <div className="flex flex-wrap items-center justify-between w-full lg:w-auto gap-2 sm:gap-3">
-            <h1 className="text-xl md:text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
-              Wkly
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+              wkly
             </h1>
             <button
               type="button"
               onClick={() => {
+                editRequestIdRef.current += 1
                 setEditingTask(null)
                 setDefaultDate(format(new Date(), 'yyyy-MM-dd'))
+                setDefaultTime(undefined)
                 setIsModalOpen(true)
               }}
               aria-label="New task"
@@ -925,6 +934,7 @@ export default function Planner() {
           onSave={handleSaveTask}
           task={editingTask}
           defaultDate={defaultDate}
+          defaultTime={defaultTime}
           existingSubtasks={taskSubtasks}
         />
       </Suspense>
@@ -974,19 +984,51 @@ export default function Planner() {
         />
       )}
 
-      {/* Offline Status Banner */}
+      {/* Offline / Sync Recovery Banner */}
       {!isOnline && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-black text-white px-4 py-2 rounded-lg shadow-lg z-50 flex items-center gap-2">
-          <span className="material-symbols-outlined text-lg">cloud_off</span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-black text-white dark:bg-white dark:text-black px-4 py-2 rounded-lg shadow-lg z-40 flex items-center gap-2 max-w-[92vw]"
+        >
+          <span className="material-symbols-outlined text-lg" aria-hidden="true">cloud_off</span>
           <span className="text-sm">You're offline. Changes will sync when reconnected.</span>
           {queueCount > 0 && (
-            <span className="ml-2 bg-white text-black px-2 py-0.5 rounded-full text-xs font-medium">
+            <span className="ml-2 bg-white text-black dark:bg-black dark:text-white px-2 py-0.5 rounded-full text-xs font-medium tabular-nums">
               {queueCount} pending
             </span>
           )}
           {isSyncing && (
             <span className="ml-2 text-xs animate-pulse">Syncing...</span>
           )}
+        </div>
+      )}
+      {isOnline && failedCount > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 border border-red-300 dark:border-red-800 px-4 py-2.5 rounded-lg shadow-lg z-40 flex items-center gap-3 max-w-[92vw]"
+        >
+          <span className="text-xs sm:text-sm font-medium text-red-700 dark:text-red-400 tabular-nums">
+            {failedCount} offline {failedCount === 1 ? 'change' : 'changes'} failed to sync
+          </span>
+          <button
+            type="button"
+            onClick={retryFailedItems}
+            className="text-xs font-medium px-2.5 py-1 rounded bg-black text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity"
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              clearQueue()
+              void refetch({ background: true })
+            }}
+            className="text-xs font-medium px-2.5 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+          >
+            Discard
+          </button>
         </div>
       )}
     </div>

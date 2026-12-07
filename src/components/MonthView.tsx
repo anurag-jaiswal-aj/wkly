@@ -1,4 +1,4 @@
-import { format, isSameMonth, isToday, addMonths, subMonths } from 'date-fns'
+import { format, isSameMonth, isToday } from 'date-fns'
 import { getMonthViewGridDays } from '@/utils/calendarGrid'
 import { Task } from '@/types'
 import { DndContext, DragStartEvent, DragEndEvent, DragCancelEvent, useSensor, useSensors, PointerSensor, TouchSensor, KeyboardSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
@@ -158,7 +158,7 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
             className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white p-1 rounded text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-opacity"
             aria-label={`Add task for ${format(date, 'MMMM d')}`}
           >
-            <span className="material-symbols-outlined text-sm">add</span>
+            <span className="material-symbols-outlined text-sm" aria-hidden="true">add</span>
           </button>
         )}
       </div>
@@ -193,7 +193,6 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
 export default function MonthView({
   currentDate,
   tasks,
-  onDateChange,
   onTaskEdit,
   onTaskToggle,
   onAddTask,
@@ -222,18 +221,6 @@ export default function MonthView({
 
   const days = getMonthViewGridDays(currentDate)
   const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-
-  const goToPreviousMonth = () => {
-    onDateChange(subMonths(currentDate, 1))
-  }
-
-  const goToNextMonth = () => {
-    onDateChange(addMonths(currentDate, 1))
-  }
-
-  const goToToday = () => {
-    onDateChange(new Date())
-  }
 
   const handleDragStart = (event: DragStartEvent) => {
     registerDragStart(event)
@@ -282,36 +269,6 @@ export default function MonthView({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="border-b border-gray-200 dark:border-gray-800 p-3 md:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0">
-        <div className="flex items-center gap-2 md:gap-4">
-          <button
-            onClick={goToPreviousMonth}
-            className="text-gray-500 hover:text-black dark:hover:text-white p-1"
-            aria-label="Previous month"
-          >
-            <span className="material-symbols-outlined text-xl md:text-2xl">chevron_left</span>
-          </button>
-          <h2 className="text-base md:text-lg font-light whitespace-nowrap min-w-[150px] text-center">
-            {format(currentDate, 'MMMM yyyy')}
-          </h2>
-          <button
-            onClick={goToNextMonth}
-            className="text-gray-500 hover:text-black dark:hover:text-white p-1"
-            aria-label="Next month"
-          >
-            <span className="material-symbols-outlined text-xl md:text-2xl">chevron_right</span>
-          </button>
-        </div>
-
-        <button
-          onClick={goToToday}
-          className="btn-secondary text-xs md:text-sm px-3 py-1.5 md:py-2 w-full sm:w-auto"
-        >
-          Today
-        </button>
-      </div>
-
       {/* Calendar Grid */}
       <div className="flex-1 min-h-0 overflow-auto p-2 md:p-4">
         <DndContext

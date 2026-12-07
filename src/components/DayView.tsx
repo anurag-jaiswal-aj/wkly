@@ -1,4 +1,4 @@
-import { format, addDays, subDays, isToday } from 'date-fns'
+import { format, isToday } from 'date-fns'
 import { lazy, Suspense } from 'react'
 const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
 import { Task } from '@/types'
@@ -120,14 +120,17 @@ function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete }: DayT
           aria-label={`Delete task: ${task.title}`}
           title="Delete task"
         >
-          <span className="material-symbols-outlined text-base">close</span>
+          <span className="material-symbols-outlined text-base" aria-hidden="true">close</span>
         </button>
       </div>
       <Suspense fallback={null}>
         <ConfirmDialog
           isOpen={showDeleteConfirm}
           onClose={() => setShowDeleteConfirm(false)}
-          onConfirm={() => onTaskDelete(task.id)}
+          onConfirm={() => {
+            setShowDeleteConfirm(false)
+            onTaskDelete(task.id)
+          }}
           title="Delete Task"
           message="Are you sure you want to delete this task? This action cannot be undone."
           confirmText="Delete"
@@ -189,6 +192,7 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, o
           </SortableContext>
           <button
             onClick={() => onAddTask(dateStr, timeStr)}
+            aria-label={`Add task at ${timeStr}`}
             className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 w-full text-left text-xs text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white transition-all p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
           >
             + Add task
@@ -202,7 +206,6 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, o
 export default function DayView({
   currentDate,
   tasks,
-  onDateChange,
   onTaskEdit,
   onTaskToggle,
   onTaskDelete,
@@ -261,18 +264,6 @@ export default function DayView({
 
   // Droppable for untimed area
   const { setNodeRef: setUntimedNodeRef } = useDroppable({ id: encodeUntimedId(dateStr) })
-
-  const goToPreviousDay = () => {
-    onDateChange(subDays(currentDate, 1))
-  }
-
-  const goToNextDay = () => {
-    onDateChange(addDays(currentDate, 1))
-  }
-
-  const goToToday = () => {
-    onDateChange(new Date())
-  }
 
   const handleDragStart = (event: DragStartEvent) => {
     registerDragStart(event)
@@ -337,41 +328,6 @@ export default function DayView({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="border-b border-gray-200 dark:border-gray-800 p-3 md:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0">
-        <div className="flex items-center gap-2 md:gap-4">
-          <button
-            onClick={goToPreviousDay}
-            className="text-gray-500 hover:text-black dark:hover:text-white p-1"
-            aria-label="Previous day"
-          >
-            <span className="material-symbols-outlined text-xl md:text-2xl">chevron_left</span>
-          </button>
-          <h2 className="text-base md:text-lg font-medium whitespace-nowrap text-center flex items-center gap-2">
-            <span>{format(currentDate, 'EEEE, MMMM d, yyyy')}</span>
-            {isToday(currentDate) && (
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-black text-white dark:bg-white dark:text-black">
-                Today
-              </span>
-            )}
-          </h2>
-          <button
-            onClick={goToNextDay}
-            className="text-gray-500 hover:text-black dark:hover:text-white p-1"
-            aria-label="Next day"
-          >
-            <span className="material-symbols-outlined text-xl md:text-2xl">chevron_right</span>
-          </button>
-        </div>
-
-        <button
-          onClick={goToToday}
-          className="btn-secondary text-xs md:text-sm px-3 py-1.5 md:py-2 w-full sm:w-auto"
-        >
-          Today
-        </button>
-      </div>
-
       {/* Day Content */}
       <div role="region" aria-label="Daily schedule" className="flex-1 min-h-0 overflow-hidden">
         <DndContext

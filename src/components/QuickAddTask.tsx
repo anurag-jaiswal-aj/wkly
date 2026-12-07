@@ -74,7 +74,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
                      disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             aria-label="Create task"
           >
-            <span className="material-symbols-outlined">add_circle</span>
+            <span className="material-symbols-outlined" aria-hidden="true">add_circle</span>
           </button>
         </div>
 
@@ -85,32 +85,30 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="absolute z-10 mt-2 w-full p-3 bg-white dark:bg-gray-800 
-                       border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg"
+              className="absolute z-30 mt-2 w-full p-3 bg-white dark:bg-gray-900 
+                       border border-gray-200 dark:border-gray-800 rounded-lg shadow-lg"
             >
               <div className="text-xs text-gray-500 dark:text-gray-400 mb-2">Preview:</div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
                   {preview.title}
                 </div>
                 <div className="flex flex-wrap gap-2 text-xs">
-                  <span className="px-2 py-1 bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded">
-                    📅 {format(parseISO(preview.date), 'MMM d, yyyy')}
+                  <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded">
+                    {format(parseISO(preview.date), 'MMM d, yyyy')}
                   </span>
                   {preview.time && (
-                    <span className="px-2 py-1 bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300 rounded">
-                      🕐 {preview.time}
+                    <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded tabular-nums">
+                      {preview.time}
                     </span>
                   )}
                   {preview.priority && (
-                    <span className={`px-2 py-1 rounded ${
+                    <span className={`px-2 py-0.5 rounded border capitalize ${
                       preview.priority === 'high' 
-                        ? 'bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300' 
-                        : preview.priority === 'medium'
-                        ? 'bg-yellow-100 dark:bg-yellow-900 text-yellow-700 dark:text-yellow-300'
-                        : 'bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300'
+                        ? 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-200 dark:border-red-900' 
+                        : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700'
                     }`}>
-                      {preview.priority === 'high' ? '🔴' : preview.priority === 'medium' ? '🟡' : '🟢'} {preview.priority}
+                      {preview.priority}
                     </span>
                   )}
                 </div>

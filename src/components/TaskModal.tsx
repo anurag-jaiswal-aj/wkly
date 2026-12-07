@@ -7,6 +7,7 @@ import { parseNaturalLanguage } from '@/utils/naturalLanguageParser'
 import { useTags } from '@/hooks/useTags'
 import TagPicker from './TagPicker'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import { formatReminderInstant } from '@/utils/reminderUtils'
 import {
   SubtaskDraft,
   toSubtaskDrafts,
@@ -24,13 +25,16 @@ interface TaskModalProps {
   onSave: (task: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[]) => Promise<void>
   task?: Task | null
   defaultDate?: string
+  defaultTime?: string
   existingSubtasks?: Subtask[]
 }
 
-export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, existingSubtasks = [] }: TaskModalProps) {
+export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, defaultTime, existingSubtasks = [] }: TaskModalProps) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
+  const [reminderTime, setReminderTime] = useState('')
+  const [isDateUserEdited, setIsDateUserEdited] = useState(false)
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | null | undefined>(undefined)
   const [recurrence, setRecurrence] = useState<'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly'>('none')
   const [subtasks, setSubtasks] = useState<SubtaskDraft[]>([])
@@ -38,19 +42,8 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
   const [editingSubtaskKey, setEditingSubtaskKey] = useState<string | null>(null)
   const [editingSubtaskTitle, setEditingSubtaskTitle] = useState('')
   const subtaskEditInputRef = useRef<HTMLInputElement>(null)
+  const titleInputRef = useRef<HTMLInputElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
-  useModalFocusTrap(isOpen, modalRef, onClose)
-  const previousFocusRef = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    if (isOpen) {
-      previousFocusRef.current = document.activeElement as HTMLElement | null
-    } else if (previousFocusRef.current) {
-      const target = previousFocusRef.current
-      previousFocusRef.current = null
-      requestAnimationFrame(() => target.focus())
-    }
-  }, [isOpen])
   const [showTemplates, setShowTemplates] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -66,20 +59,35 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
         setTitle(task.title)
         setDescription(task.description || '')
         setDate(task.date)
+        if (task.reminder_time) {
+          const parsedReminder = new Date(task.reminder_time)
+          setReminderTime(Number.isNaN(parsedReminder.getTime()) ? '' : format(parsedReminder, 'HH:mm'))
+        } else {
+          setReminderTime('')
+        }
+        setIsDateUserEdited(true)
         setPriority(task.priority)
         setRecurrence(task.recurrence || 'none')
         setSubtasks(toSubtaskDrafts(existingSubtasks))
         setSelectedTags(task.tags || [])
 
         // Load task tags (fall back to cached task.tags on error so existing tags are never wiped)
-        const { data: taskTags, error: tagError } = await getTaskTags(task.id)
-        if (active) {
-          setSelectedTags(!tagError && taskTags ? taskTags : (task.tags || []))
+        try {
+          const { data: taskTags, error: tagError } = await getTaskTags(task.id)
+          if (active) {
+            setSelectedTags(!tagError && taskTags ? taskTags : (task.tags || []))
+          }
+        } catch {
+          if (active) {
+            setSelectedTags(task.tags || [])
+          }
         }
       } else if (defaultDate) {
         setTitle('')
         setDescription('')
         setDate(defaultDate)
+        setReminderTime(defaultTime || '')
+        setIsDateUserEdited(false)
         setPriority(undefined)
         setRecurrence('none')
         setSubtasks([])
@@ -88,6 +96,8 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
         setTitle('')
         setDescription('')
         setDate(format(new Date(), 'yyyy-MM-dd'))
+        setReminderTime(defaultTime || '')
+        setIsDateUserEdited(false)
         setPriority(undefined)
         setRecurrence('none')
         setSubtasks([])
@@ -108,7 +118,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task?.id, defaultDate, isOpen])
+  }, [task?.id, defaultDate, defaultTime, isOpen])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -127,6 +137,8 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
         title: title.trim(),
         description: description.trim() || null,
         date,
+        reminder_time: reminderTime ? formatReminderInstant(date, reminderTime) : null,
+        reminder_enabled: Boolean(reminderTime),
         completed: task?.completed || false,
         order_index: task?.order_index || 0,
         priority: priority ?? null,
@@ -232,25 +244,20 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
     setEditingSubtaskTitle('')
   }
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !saving) {
-        if (editingSubtaskKey !== null) {
-          e.preventDefault()
-          cancelSubtaskEdit()
-          return
-        }
-        handleClose()
-      }
+  const handleEscapeOrClose = useCallback(() => {
+    if (saving) return
+    if (editingSubtaskKey !== null) {
+      cancelSubtaskEdit()
+      return
     }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, saving, editingSubtaskKey, handleClose])
+    handleClose()
+  }, [saving, editingSubtaskKey, handleClose])
 
-  if (!isOpen) return null
+  useModalFocusTrap(isOpen, modalRef, handleEscapeOrClose, titleInputRef)
 
   return (
     <AnimatePresence>
+      {isOpen && (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
         <motion.div
           initial={{ opacity: 0 }}
@@ -347,14 +354,18 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                   // Auto-parse natural language if creating new task
                   if (!task && value.length > 5) {
                     const parsed = parseNaturalLanguage(value)
-                    if (parsed.date !== date && !defaultDate) {
+                    if (parsed.date !== date && !isDateUserEdited) {
                       setDate(parsed.date)
+                    }
+                    if (parsed.time && !reminderTime) {
+                      setReminderTime(parsed.time)
                     }
                     if (parsed.priority && !priority) {
                       setPriority(parsed.priority)
                     }
                   }
                 }}
+                ref={titleInputRef}
                 className={`input-base ${titleError ? 'border-red-500 dark:border-red-500' : ''}`}
                 placeholder="e.g., 'Team meeting Friday at 2pm high priority'"
                 aria-invalid={Boolean(titleError)}
@@ -386,7 +397,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="date" className="block text-sm font-medium mb-2">
                   Date
@@ -395,11 +406,41 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                   id="date"
                   type="date"
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => {
+                    setDate(e.target.value)
+                    setIsDateUserEdited(true)
+                  }}
                   className="input-base"
                   required
                 />
               </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label htmlFor="reminder-time" className="block text-sm font-medium">
+                    Time <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  {reminderTime && (
+                    <button
+                      type="button"
+                      onClick={() => setReminderTime('')}
+                      className="text-xs text-gray-500 hover:text-gray-900 dark:hover:text-gray-100"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="reminder-time"
+                  type="time"
+                  value={reminderTime}
+                  onChange={(e) => setReminderTime(e.target.value)}
+                  className="input-base"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4">
 
               <div>
                 <span id="task-priority-label" className="block text-sm font-medium mb-2">
@@ -664,6 +705,7 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
           </form>
         </motion.div>
       </div>
+      )}
     </AnimatePresence>
   )
 }

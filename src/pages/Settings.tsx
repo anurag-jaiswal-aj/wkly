@@ -123,7 +123,17 @@ export default function Settings() {
       }
 
       toast.showSuccess('Account successfully deleted.')
-      
+
+      if (user?.id && typeof window !== 'undefined') {
+        try {
+          window.localStorage.removeItem(`wkly_offline_queue_${user.id}`)
+          window.localStorage.removeItem(`wkly_focus_state_${user.id}`)
+          window.localStorage.removeItem(`wkly_focus_history_${user.id}`)
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
       // Successfully deleted, now sign out locally
       await signOut()
       setShowDeleteConfirm(false)
@@ -137,7 +147,7 @@ export default function Settings() {
   }
 
   return (
-    <main className="flex-1 overflow-y-auto">
+    <main className="min-h-screen flex-1 overflow-y-auto bg-white dark:bg-black">
       <div className="max-w-2xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -266,6 +276,26 @@ export default function Settings() {
               </form>
             </section>
 
+            {/* Session */}
+            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-medium text-gray-900 dark:text-white">Session</h2>
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  Sign out of your account on this device.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOut()
+                  navigate('/login', { replace: true })
+                }}
+                className="btn-secondary text-sm px-4 py-2 flex-shrink-0"
+              >
+                Sign Out
+              </button>
+            </section>
+
             {/* Danger Zone */}
             <section className="bg-white dark:bg-gray-900 rounded-xl p-6 shadow-sm border border-red-100 dark:border-red-900/30">
               <h2 className="text-lg font-medium text-red-600 dark:text-red-400 mb-2">Danger Zone</h2>
@@ -276,7 +306,7 @@ export default function Settings() {
               <button
                 type="button"
                 disabled={deleteLoading}
-                className="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-not-allowed"
                 onClick={() => setShowDeleteConfirm(true)}
               >
                 {deleteLoading ? 'Processing...' : 'Delete Account'}
