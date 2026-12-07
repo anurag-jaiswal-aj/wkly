@@ -1233,7 +1233,12 @@ export async function createAndSignInTestUser(
   return { email, password, userId }
 }
 
-export async function seedTask(page: Page, userId: string | null, title = 'E2E seeded task'): Promise<boolean> {
+export async function seedTask(
+  page: Page,
+  userId: string | null,
+  title = 'E2E seeded task',
+  options?: { date?: string }
+): Promise<boolean> {
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL
   if (supabaseUrl) {
     assertSafeUrl(supabaseUrl)
@@ -1246,7 +1251,7 @@ export async function seedTask(page: Page, userId: string | null, title = 'E2E s
   }
 
   if (state) {
-    const today = format(new Date(), 'yyyy-MM-dd')
+    const today = options?.date || format(new Date(), 'yyyy-MM-dd')
     const newTask: InMemTask = {
       id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       user_id: userId || state.user.id,

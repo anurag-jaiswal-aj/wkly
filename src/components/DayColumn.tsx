@@ -39,7 +39,7 @@ const DayColumn = memo(function DayColumn({
       role="region"
       aria-label={`Tasks for ${format(date, 'EEEE, MMMM d, yyyy')}`}
       className={`
-        w-full min-w-full sm:min-w-[320px] md:min-w-[280px] xl:min-w-0 xl:w-auto
+        w-full sm:w-[320px] md:w-[280px] lg:w-[260px] xl:w-auto xl:min-w-0
         snap-start shrink-0
         border-r border-gray-200 dark:border-gray-800 xl:border-r-0 last:border-r-0
         flex flex-col h-full

@@ -570,7 +570,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await setupHermeticNetwork(page)
     const { userId } = await createAndSignInTestUser(page)
     expect(userId).toBeTruthy()
-    await seedTask(page, userId, 'Deep Focus Spec')
+    await seedTask(page, userId, 'Deep Focus Spec', { date: '2026-12-06' })
 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/planner', { waitUntil: 'domcontentloaded' })
@@ -638,7 +638,7 @@ test.describe('Isolated Local Workspace Preview', () => {
   })
 
   test('Milestone 10B: Focus Mode 5-viewport visual evidence', async ({ page }) => {
-    const MILESTONE_10B_DIR = path.resolve('docs/frontend-audit/screenshots/milestone-10b')
+    const MILESTONE_10B_DIR = path.resolve('test-results/e2e-screenshots/milestone-10b')
     fs.mkdirSync(MILESTONE_10B_DIR, { recursive: true })
     const viewports = [
       { name: '1440x900', width: 1440, height: 900 },
@@ -652,7 +652,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await setupHermeticNetwork(page)
     const { userId } = await createAndSignInTestUser(page)
     expect(userId).toBeTruthy()
-    await seedTask(page, userId, 'Deep Focus Spec')
+    await seedTask(page, userId, 'Deep Focus Spec', { date: '2026-12-06' })
 
     await page.goto('/planner', { waitUntil: 'domcontentloaded' })
     await dismissOverlays(page)

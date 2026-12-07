@@ -200,6 +200,10 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.locator('button[aria-label="Day view"]').click()
     await page.waitForTimeout(100)
 
+    await page.locator('button[aria-label="Add task at 10:00"]').click()
+    await page.locator('#title').fill('Day Target Slot Task')
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+
     await page.locator('button[aria-label="Add task at 09:00"]').click()
     await page.locator('#title').fill('Day Timed Task')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
@@ -215,8 +219,6 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.waitForTimeout(100)
 
     // Move to next time slot (10:00 AM) via ArrowDown
-    await page.keyboard.press('ArrowDown')
-    await page.waitForTimeout(100)
     await page.keyboard.press('ArrowDown')
     await page.waitForTimeout(100)
 
