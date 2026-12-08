@@ -218,8 +218,12 @@ export default function Planner() {
       if ((isModalOpen || showSignOutConfirm || showShortcuts) && e.key !== 'Escape') {
         return
       }
-      // Don't trigger shortcuts when typing in input fields
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      // Don't trigger shortcuts when typing in input fields or selects
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
         // Allow Escape and Ctrl shortcuts even in inputs
         if (e.key !== 'Escape' && !(e.ctrlKey || e.metaKey)) {
           return

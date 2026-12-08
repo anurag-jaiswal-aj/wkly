@@ -6,7 +6,7 @@ import { sortableKeyboardCoordinates, useSortable, SortableContext, verticalList
 import { CSS } from '@dnd-kit/utilities'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { sortTasks, resolveMonthDropTarget, createDndAnnouncements, isReorderNoop } from '@/utils/dndUtils'
 import { sortTasksByPriority } from '@/utils/priorityUtils'
 import { useDndFocusRestore } from '@/hooks/useDndFocusRestore'
@@ -204,7 +204,13 @@ export default function MonthView({
   const [selectedDateStr, setSelectedDateStr] = useState<string>(() => format(currentDate, 'yyyy-MM-dd'))
   const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
 
-  const selectedDayTasks = tasks.filter(t => t.date === selectedDateStr)
+  useEffect(() => {
+    setSelectedDateStr(format(currentDate, 'yyyy-MM-dd'))
+  }, [currentDate])
+
+  const selectedDayTasks = (sortByPriority ? sortTasksByPriority : sortTasks)(
+    tasks.filter(t => t.date === selectedDateStr)
+  )
 
   const sensors = useSensors(
     useSensor(PointerSensor, {

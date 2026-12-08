@@ -344,6 +344,7 @@ export default function DayView({
               {/* Current time indicator */}
               {timeIndicatorPosition !== null && (
                 <div
+                  aria-hidden="true"
                   className="absolute left-0 right-0 z-10 pointer-events-none"
                   style={{ top: `${timeIndicatorPosition}px` }}
                 >
