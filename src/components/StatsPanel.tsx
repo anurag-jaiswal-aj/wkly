@@ -6,6 +6,7 @@ import { getFocusHistoryStorageKey, loadFocusHistory } from '@/utils/focusTimer'
 import {
   computeWeeklyFocusStats,
   computeWeeklyTaskStats,
+  formatFocusedDuration,
   getDailyBarHeights,
 } from '@/utils/statsUtils'
 
@@ -173,6 +174,37 @@ export default function StatsPanel({
                         })}
                       </div>
                     </div>
+
+                    {/* Top Focused Tasks */}
+                    {Object.keys(focusStats.taskDurationSeconds).length > 0 && (
+                      <div className="card p-3 sm:p-4" data-testid="stats-top-focused-tasks">
+                        <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">
+                          Top Focused Tasks
+                        </div>
+                        <ul className="space-y-2" aria-label="Top focused tasks this week">
+                          {Object.entries(focusStats.taskDurationSeconds)
+                            .filter(([, seconds]) => seconds > 0)
+                            .sort(([, a], [, b]) => b - a)
+                            .slice(0, 3)
+                            .map(([taskId, seconds]) => {
+                              const matchedTask = tasks.find((t) => t.id === taskId)
+                              return (
+                                <li
+                                  key={taskId}
+                                  className="flex items-center justify-between gap-3 text-sm"
+                                >
+                                  <span className="truncate text-gray-900 dark:text-gray-100">
+                                    {matchedTask ? matchedTask.title : 'Deleted or outside view'}
+                                  </span>
+                                  <span className="text-xs font-medium tabular-nums text-gray-500 dark:text-gray-400 flex-shrink-0">
+                                    {formatFocusedDuration(seconds)}
+                                  </span>
+                                </li>
+                              )
+                            })}
+                        </ul>
+                      </div>
+                    )}
                   </>
                 )}
               </div>
