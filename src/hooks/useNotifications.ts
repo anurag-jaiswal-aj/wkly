@@ -30,16 +30,20 @@ export function useNotifications() {
     }
 
     if (Notification.permission === 'granted') {
-      const notification = new Notification(title, {
-        icon: '/favicon.svg',
-        badge: '/favicon.svg',
-        ...options
-      })
+      try {
+        const notification = new Notification(title, {
+          icon: '/favicon.svg',
+          badge: '/favicon.svg',
+          ...options
+        })
 
-      // Auto close after 5 seconds
-      setTimeout(() => notification.close(), 5000)
+        // Auto close after 5 seconds
+        setTimeout(() => notification.close(), 5000)
 
-      return true
+        return true
+      } catch {
+        return false
+      }
     }
 
     return false
