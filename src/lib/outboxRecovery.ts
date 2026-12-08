@@ -1,3 +1,31 @@
+export function getOutboxCursorStorageKey(userId?: string | null): string | null {
+  if (!userId) return null
+  return `wkly_outbox_seq_${userId}`
+}
+
+export function loadOutboxCursor(userId?: string | null): number {
+  const key = getOutboxCursorStorageKey(userId)
+  if (!key || typeof window === 'undefined') return 0
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return 0
+    const parsed = Number(raw)
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0
+  } catch {
+    return 0
+  }
+}
+
+export function saveOutboxCursor(userId: string | null | undefined, seq: number): void {
+  const key = getOutboxCursorStorageKey(userId)
+  if (!key || typeof window === 'undefined' || !Number.isInteger(seq) || seq < 0) return
+  try {
+    window.localStorage.setItem(key, String(seq))
+  } catch {
+    // Ignore quota / restricted storage errors
+  }
+}
+
 export interface OutboxEventRecord {
   id: string
   seq: number

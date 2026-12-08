@@ -59,6 +59,24 @@ async function runTests() {
   assert(appliedCount === 1 && nextSeqIncremental === 12, 'Should deduplicate seq <= lastSeq')
   console.log('[PASS] 3. Duplicate events skipped and cursor advances to max applied seq')
 
+  // 4. Cursor preserved when onApplyEvents throws
+  let failedCursor = 11
+  let threw = false
+  try {
+    failedCursor = await processOutboxSyncState({
+      state: valid!,
+      lastSeq: 11,
+      onApplyEvents: async () => {
+        throw new Error('Network error during snapshot')
+      },
+      onSnapshotResync: async () => {},
+    })
+  } catch {
+    threw = true
+  }
+  assert(threw && failedCursor === 11, 'Cursor must remain 11 when onApplyEvents fails')
+  console.log('[PASS] 4. Cursor preserved on event application failure')
+
   console.log('All outboxRecovery unit tests passed!')
 }
 

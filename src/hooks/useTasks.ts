@@ -6,7 +6,12 @@ import { DateRange } from '@/utils/calendarGrid'
 import { Task, Tag, Subtask } from '@/types'
 import { startOfWeek, endOfWeek, format } from 'date-fns'
 import { applyRealtimeEvent } from '@/lib/realtimeTasks'
-import { parseOutboxSyncState, processOutboxSyncState } from '@/lib/outboxRecovery'
+import {
+  parseOutboxSyncState,
+  processOutboxSyncState,
+  loadOutboxCursor,
+  saveOutboxCursor,
+} from '@/lib/outboxRecovery'
 import { calculateNextDate, calculateNextReminderTime } from '@/utils/recurrence'
 import { reorderColumnTasks } from '@/utils/dndUtils'
 import type { OfflineQueueItem } from '@/hooks/useOfflineQueue'
@@ -54,14 +59,14 @@ export function useTasks(
   const reorderOpCount = useRef(0)
   const viewScopeGeneration = useRef(0)
   const prevUserIdRef = useRef(userId)
-  const lastOutboxSeqRef = useRef(0)
+  const lastOutboxSeqRef = useRef(loadOutboxCursor(userId))
   const outboxInFlightRef = useRef(false)
 
   useEffect(() => {
     viewScopeGeneration.current += 1
     if (prevUserIdRef.current !== userId) {
       prevUserIdRef.current = userId
-      lastOutboxSeqRef.current = 0
+      lastOutboxSeqRef.current = loadOutboxCursor(userId)
       outboxInFlightRef.current = false
       setTasks([])
       tasksRef.current = []
@@ -362,34 +367,44 @@ export function useTasks(
       const scopeGen = viewScopeGeneration.current
       outboxInFlightRef.current = true
       try {
-        const { data, error } = await supabase.rpc('get_outbox_sync_state', {
-          p_after_seq: lastOutboxSeqRef.current,
-          p_limit: 200,
-        })
-        if (error || !isMounted || viewScopeGeneration.current !== scopeGen) {
-          // RPC unavailable or error: fall back to snapshot refetch without advancing cursor
-          if (isMounted && viewScopeGeneration.current === scopeGen) {
-            await fetchTasks({ background: true })
+        let cursor = lastOutboxSeqRef.current
+        const maxPages = 10
+        for (let page = 0; page < maxPages; page++) {
+          const { data, error } = await supabase.rpc('get_outbox_sync_state', {
+            p_after_seq: cursor,
+            p_limit: 200,
+          })
+          if (error || !isMounted || viewScopeGeneration.current !== scopeGen) {
+            // RPC unavailable or error: fall back to snapshot refetch without advancing cursor
+            if (isMounted && viewScopeGeneration.current === scopeGen) {
+              await fetchTasks({ background: true })
+            }
+            return
           }
-          return
-        }
-        const parsed = parseOutboxSyncState(data)
-        if (!parsed) {
-          await fetchTasks({ background: true })
-          return
-        }
-        const nextSeq = await processOutboxSyncState({
-          state: parsed,
-          lastSeq: lastOutboxSeqRef.current,
-          onApplyEvents: async () => {
+          const parsed = parseOutboxSyncState(data)
+          if (!parsed) {
             await fetchTasks({ background: true })
-          },
-          onSnapshotResync: async () => {
-            await fetchTasks({ background: true })
-          },
-        })
-        if (isMounted && viewScopeGeneration.current === scopeGen) {
-          lastOutboxSeqRef.current = nextSeq
+            return
+          }
+          const nextSeq = await processOutboxSyncState({
+            state: parsed,
+            lastSeq: cursor,
+            onApplyEvents: async () => {
+              const res = await fetchTasks({ background: true })
+              if (!res.success) throw res.error ?? new Error('Snapshot sync failed')
+            },
+            onSnapshotResync: async () => {
+              const res = await fetchTasks({ background: true })
+              if (!res.success) throw res.error ?? new Error('Snapshot resync failed')
+            },
+          })
+          if (!isMounted || viewScopeGeneration.current !== scopeGen) return
+          cursor = nextSeq
+          lastOutboxSeqRef.current = cursor
+          saveOutboxCursor(userId, cursor)
+          if (parsed.needs_snapshot_resync || parsed.events.length === 0 || cursor >= parsed.current_last_seq) {
+            break
+          }
         }
       } catch {
         if (isMounted && viewScopeGeneration.current === scopeGen) {
