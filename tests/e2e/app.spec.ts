@@ -620,5 +620,33 @@ test.describe('App smoke tests', () => {
     await checklist.getByRole('checkbox', { name: `Reopen subtask: ${subtaskTitle}` }).click()
     await expect(checklist.getByText('Checklist (0/1)')).toBeVisible()
   })
+
+  test('TaskCard expands subtasks inline and toggles completion without opening TaskModal', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Inline Subtask Task ${Date.now()}`
+    const subtaskTitle = `Inline Step ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('New checklist item').fill(subtaskTitle)
+    await dialog.getByRole('button', { name: 'Add' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.getByRole('button', { name: `Expand subtasks for ${taskTitle}` }).click()
+    await expect(page.getByRole('checkbox', { name: `Complete subtask: ${subtaskTitle}` })).toBeVisible()
+    await page.getByRole('checkbox', { name: `Complete subtask: ${subtaskTitle}` }).click()
+
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('1/1')).toBeVisible()
+    await page.getByRole('checkbox', { name: `Reopen subtask: ${subtaskTitle}` }).click()
+    await expect(page.getByText('0/1')).toBeVisible()
+  })
 })
 

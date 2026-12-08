@@ -84,6 +84,34 @@ export default function Planner() {
     addToQueue
   )
 
+  const inFlightSubtaskParentsRef = useRef<Set<string>>(new Set())
+  const handleToggleSubtask = useCallback(async (taskId: string, subtaskId: string) => {
+    if (inFlightSubtaskParentsRef.current.has(taskId)) return
+    const target = tasks.find((t) => t.id === taskId)
+    if (!target || !target.subtasks) return
+
+    inFlightSubtaskParentsRef.current.add(taskId)
+    try {
+      const updatedSubtasks = target.subtasks.map((s) =>
+        s.id === subtaskId ? { ...s, completed: !s.completed } : s
+      )
+      const { error } = await updateTask(
+        taskId,
+        { version: target.version },
+        updatedSubtasks.map((s, idx) => ({
+          title: s.title,
+          completed: s.completed,
+          order_index: s.order_index ?? idx,
+        }))
+      )
+      if (error) {
+        toast.showError('Failed to update subtask')
+      }
+    } finally {
+      inFlightSubtaskParentsRef.current.delete(taskId)
+    }
+  }, [tasks, updateTask, toast])
+
   const wasSyncingRef = useRef(false)
   useEffect(() => {
     if (wasSyncingRef.current && !isSyncing) {
@@ -1125,6 +1153,7 @@ export default function Planner() {
             tasks={filteredTasks}
             onTaskEdit={handleTaskEdit}
             onTaskToggle={toggleTaskComplete}
+            onToggleSubtask={handleToggleSubtask}
             onTaskDelete={deleteTask}
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}
@@ -1187,25 +1216,7 @@ export default function Planner() {
           <FocusMode
             tasks={todayTasks}
             pinnedTask={focusTaskId ? tasks.find((t) => t.id === focusTaskId) ?? null : null}
-            onToggleSubtask={async (taskId, subtaskId) => {
-              const target = tasks.find((t) => t.id === taskId)
-              if (!target || !target.subtasks) return
-              const updatedSubtasks = target.subtasks.map((s) =>
-                s.id === subtaskId ? { ...s, completed: !s.completed } : s
-              )
-              const { error } = await updateTask(
-                taskId,
-                { version: target.version },
-                updatedSubtasks.map((s, idx) => ({
-                  title: s.title,
-                  completed: s.completed,
-                  order_index: s.order_index ?? idx,
-                }))
-              )
-              if (error) {
-                toast.showError('Failed to update subtask')
-              }
-            }}
+            onToggleSubtask={handleToggleSubtask}
             userId={user?.id}
             initialTaskId={focusTaskId}
             onClose={() => {

@@ -31,6 +31,7 @@ interface WeekViewProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
   onAddTask: (date: string) => void
   onWeekChange: (date: Date) => void
@@ -44,6 +45,7 @@ export default function WeekView({
   onTaskEdit,
   onTaskToggle,
   onTaskDelete,
+  onToggleSubtask,
   onTaskReorder,
   onAddTask,
   isSearching,
@@ -155,6 +157,7 @@ export default function WeekView({
                 onTaskEdit={onTaskEdit}
                 onTaskToggle={onTaskToggle}
                 onTaskDelete={onTaskDelete}
+                onToggleSubtask={onToggleSubtask}
                 onAddTask={onAddTask}
                 showDatesOnTasks={isSearching}
               />

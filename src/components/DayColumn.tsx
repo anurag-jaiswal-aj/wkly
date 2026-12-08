@@ -12,6 +12,7 @@ interface DayColumnProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   onAddTask: (date: string) => void
   showDatesOnTasks?: boolean
 }
@@ -23,6 +24,7 @@ const DayColumn = memo(function DayColumn({
   onTaskEdit,
   onTaskToggle,
   onTaskDelete,
+  onToggleSubtask,
   onAddTask,
   showDatesOnTasks,
 }: DayColumnProps) {
@@ -81,6 +83,7 @@ const DayColumn = memo(function DayColumn({
               onEdit={onTaskEdit}
               onToggle={onTaskToggle}
               onDelete={onTaskDelete}
+              onToggleSubtask={onToggleSubtask}
               showDate={showDatesOnTasks}
             />
           ))}

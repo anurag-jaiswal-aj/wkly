@@ -14,12 +14,15 @@ interface TaskCardProps {
   onEdit: (task: Task) => void
   onToggle: (id: string, completed: boolean) => void
   onDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   showDate?: boolean
 }
 
 // Memoize TaskCard to prevent unnecessary re-renders
-const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, showDate }: TaskCardProps) {
+const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onToggleSubtask, showDate }: TaskCardProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [subtasksExpanded, setSubtasksExpanded] = useState(false)
+  const [togglingSubtaskId, setTogglingSubtaskId] = useState<string | null>(null)
   
   const subtasks = task.subtasks || []
   const completedSubtasks = subtasks.filter(st => st.completed).length
@@ -200,6 +203,23 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
         </button>
 
         <div className="flex items-center gap-1 flex-shrink-0">
+          {totalSubtasks > 0 && onToggleSubtask && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setSubtasksExpanded((prev) => !prev)
+              }}
+              aria-expanded={subtasksExpanded}
+              aria-label={subtasksExpanded ? `Collapse subtasks for ${task.title}` : `Expand subtasks for ${task.title}`}
+              title={subtasksExpanded ? 'Hide subtasks' : 'Show subtasks'}
+              className="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 p-1 rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            >
+              <span className="material-symbols-outlined text-lg" aria-hidden="true">
+                {subtasksExpanded ? 'expand_less' : 'expand_more'}
+              </span>
+            </button>
+          )}
           <button
             onClick={(e) => {
               e.stopPropagation()
@@ -214,6 +234,43 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, show
           </button>
         </div>
       </div>
+
+      {subtasksExpanded && totalSubtasks > 0 && onToggleSubtask && (
+        <ul
+          className="mt-2 pt-2 border-t border-gray-100 dark:border-gray-800 space-y-1 pl-6"
+          aria-label={`Subtasks for ${task.title}`}
+        >
+          {subtasks.map((sub) => (
+            <li key={sub.id}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={sub.completed}
+                aria-label={`${sub.completed ? 'Reopen' : 'Complete'} subtask: ${sub.title}`}
+                disabled={togglingSubtaskId === sub.id}
+                onClick={async (e) => {
+                  e.stopPropagation()
+                  if (togglingSubtaskId === sub.id) return
+                  setTogglingSubtaskId(sub.id)
+                  try {
+                    await onToggleSubtask(task.id, sub.id)
+                  } finally {
+                    setTogglingSubtaskId(null)
+                  }
+                }}
+                className={`w-full flex items-center gap-1.5 text-left text-xs py-1 px-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white disabled:opacity-60 ${
+                  sub.completed ? 'line-through text-gray-400' : 'text-gray-700 dark:text-gray-200'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[14px] flex-shrink-0" aria-hidden="true">
+                  {sub.completed ? 'check_box' : 'check_box_outline_blank'}
+                </span>
+                <span className="truncate">{sub.title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <Suspense fallback={null}>
         <ConfirmDialog

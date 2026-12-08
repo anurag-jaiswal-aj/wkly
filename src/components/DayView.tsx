@@ -20,6 +20,7 @@ interface DayViewProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   onAddTask: (date: string, time?: string) => void
   onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
   sortByPriority?: boolean
@@ -30,6 +31,7 @@ interface DayTimedTaskItemProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
 }
 
 function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete }: DayTimedTaskItemProps) {
@@ -189,6 +191,7 @@ interface TimeSlotProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   onAddTask: (date: string, time: string) => void
   sortByPriority?: boolean
 }
@@ -250,6 +253,7 @@ export default function DayView({
   onTaskEdit,
   onTaskToggle,
   onTaskDelete,
+  onToggleSubtask,
   onAddTask,
   onTaskReorder,
   sortByPriority = false,
@@ -451,6 +455,7 @@ export default function DayView({
                         onEdit={onTaskEdit}
                         onToggle={onTaskToggle}
                         onDelete={onTaskDelete}
+                        onToggleSubtask={onToggleSubtask}
                         showDate={false}
                       />
                     ))}
