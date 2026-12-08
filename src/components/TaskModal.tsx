@@ -65,6 +65,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     date: string
     reminderTime: string
     priority: Task['priority'] | undefined
+    completed: boolean
     recurrence: string
     subtasks: SubtaskDraft[]
     selectedTags: Tag[]
@@ -74,6 +75,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     date: vals.date,
     reminderTime: vals.reminderTime,
     priority: vals.priority ?? null,
+    completed: vals.completed,
     recurrence: vals.recurrence || 'none',
     subtasks: vals.subtasks.map((s) => ({ id: s.id ?? null, title: s.title, completed: Boolean(s.completed) })),
     tagIds: vals.selectedTags.map((t) => t.id).sort(),
@@ -123,6 +125,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
             date: task.date,
             reminderTime: parsedReminder ? format(parsedReminder, 'HH:mm') : '',
             priority: task.priority,
+            completed: Boolean(task.completed),
             recurrence: task.recurrence || 'none',
             subtasks: toSubtaskDrafts(existingSubtasks),
             selectedTags: resolvedTags,
@@ -135,6 +138,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setReminderTime(defaultTime || '')
         setIsDateUserEdited(true)
         setPriority(undefined)
+        setCompleted(false)
         setRecurrence('none')
         setSubtasks([])
         setSelectedTags([])
@@ -144,6 +148,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
           date: defaultDate,
           reminderTime: defaultTime || '',
           priority: undefined,
+          completed: false,
           recurrence: 'none',
           subtasks: [],
           selectedTags: [],
@@ -156,6 +161,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setReminderTime(defaultTime || '')
         setIsDateUserEdited(false)
         setPriority(undefined)
+        setCompleted(false)
         setRecurrence('none')
         setSubtasks([])
         setSelectedTags([])
@@ -165,6 +171,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
           date: todayStr,
           reminderTime: defaultTime || '',
           priority: undefined,
+          completed: false,
           recurrence: 'none',
           subtasks: [],
           selectedTags: [],
@@ -235,6 +242,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     setConfirmingDiscard(false)
     setTitle('')
     setDescription('')
+    setCompleted(false)
     setSubtasks([])
     setSelectedTags([])
     setNewSubtaskTitle('')
@@ -251,6 +259,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
       date,
       reminderTime,
       priority,
+      completed,
       recurrence,
       subtasks,
       selectedTags,
@@ -264,6 +273,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     description,
     date,
     reminderTime,
+    completed,
     priority,
     recurrence,
     subtasks,
