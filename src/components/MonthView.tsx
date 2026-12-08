@@ -7,7 +7,8 @@ import { sortableKeyboardCoordinates, useSortable, SortableContext, verticalList
 import { CSS } from '@dnd-kit/utilities'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, lazy, Suspense } from 'react'
+const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
 import { sortTasks, resolveMonthDropTarget, createDndAnnouncements, isReorderNoop } from '@/utils/dndUtils'
 import { sortTasksByPriority } from '@/utils/priorityUtils'
 import { useDndFocusRestore } from '@/hooks/useDndFocusRestore'
@@ -234,6 +235,7 @@ export default function MonthView({
   sortByPriority = false,
 }: MonthViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
+  const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null)
   const [selectedDateStr, setSelectedDateStr] = useState<string>(() => format(currentDate, 'yyyy-MM-dd'))
   const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
 
@@ -461,7 +463,7 @@ export default function MonthView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onTaskDelete(task.id)}
+                    onClick={() => setDeletingTaskId(task.id)}
                     aria-label={`Delete task: ${task.title}`}
                     className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded text-gray-400 hover:text-gray-900 dark:hover:text-gray-100"
                   >
@@ -529,6 +531,23 @@ export default function MonthView({
           </DragOverlay>
         </DndContext>
       </div>
+
+      {deletingTaskId && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            isOpen={true}
+            title="Delete Task"
+            message="Are you sure you want to delete this task? This action cannot be undone."
+            confirmText="Delete"
+            onConfirm={() => {
+              const id = deletingTaskId
+              setDeletingTaskId(null)
+              onTaskDelete(id)
+            }}
+            onClose={() => setDeletingTaskId(null)}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }
