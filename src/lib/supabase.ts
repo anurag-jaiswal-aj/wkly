@@ -270,6 +270,10 @@ export type Database = {
         }
         Returns: void
       }
+      get_outbox_sync_state: {
+        Args: { p_after_seq?: number; p_limit?: number }
+        Returns: Record<string, unknown>
+      }
       reorder_tasks_occ: {
         Args: {
           p_updates: Array<{

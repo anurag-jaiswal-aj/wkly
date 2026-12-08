@@ -6,6 +6,7 @@ import { DateRange } from '@/utils/calendarGrid'
 import { Task, Tag, Subtask } from '@/types'
 import { startOfWeek, endOfWeek, format } from 'date-fns'
 import { applyRealtimeEvent } from '@/lib/realtimeTasks'
+import { parseOutboxSyncState, processOutboxSyncState } from '@/lib/outboxRecovery'
 import { calculateNextDate, calculateNextReminderTime } from '@/utils/recurrence'
 import { reorderColumnTasks } from '@/utils/dndUtils'
 import type { OfflineQueueItem } from '@/hooks/useOfflineQueue'
@@ -53,11 +54,15 @@ export function useTasks(
   const reorderOpCount = useRef(0)
   const viewScopeGeneration = useRef(0)
   const prevUserIdRef = useRef(userId)
+  const lastOutboxSeqRef = useRef(0)
+  const outboxInFlightRef = useRef(false)
 
   useEffect(() => {
     viewScopeGeneration.current += 1
     if (prevUserIdRef.current !== userId) {
       prevUserIdRef.current = userId
+      lastOutboxSeqRef.current = 0
+      outboxInFlightRef.current = false
       setTasks([])
       tasksRef.current = []
     }
@@ -340,7 +345,7 @@ export function useTasks(
         .subscribe((status, err) => {
           if (status === 'SUBSCRIBED') {
             if (hasSubscribedOnce) {
-              void fetchTasks({ background: true })
+              void runOutboxCatchUp()
             }
             hasSubscribedOnce = true
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -350,13 +355,58 @@ export function useTasks(
         })
     };
 
+    const runOutboxCatchUp = async () => {
+      if (!userId || (userId === DEMO_USER_ID && isDemoModeAllowed()) || outboxInFlightRef.current) {
+        return
+      }
+      const scopeGen = viewScopeGeneration.current
+      outboxInFlightRef.current = true
+      try {
+        const { data, error } = await supabase.rpc('get_outbox_sync_state', {
+          p_after_seq: lastOutboxSeqRef.current,
+          p_limit: 200,
+        })
+        if (error || !isMounted || viewScopeGeneration.current !== scopeGen) {
+          // RPC unavailable or error: fall back to snapshot refetch without advancing cursor
+          if (isMounted && viewScopeGeneration.current === scopeGen) {
+            await fetchTasks({ background: true })
+          }
+          return
+        }
+        const parsed = parseOutboxSyncState(data)
+        if (!parsed) {
+          await fetchTasks({ background: true })
+          return
+        }
+        const nextSeq = await processOutboxSyncState({
+          state: parsed,
+          lastSeq: lastOutboxSeqRef.current,
+          onApplyEvents: async () => {
+            await fetchTasks({ background: true })
+          },
+          onSnapshotResync: async () => {
+            await fetchTasks({ background: true })
+          },
+        })
+        if (isMounted && viewScopeGeneration.current === scopeGen) {
+          lastOutboxSeqRef.current = nextSeq
+        }
+      } catch {
+        if (isMounted && viewScopeGeneration.current === scopeGen) {
+          await fetchTasks({ background: true })
+        }
+      } finally {
+        outboxInFlightRef.current = false
+      }
+    }
+
     let hasSubscribedOnce = false
     setupSubscription();
 
     const handleReconnectSync = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       if (typeof navigator !== 'undefined' && !navigator.onLine) return
-      void fetchTasks({ background: true })
+      void runOutboxCatchUp()
     }
 
     window.addEventListener('online', handleReconnectSync)
