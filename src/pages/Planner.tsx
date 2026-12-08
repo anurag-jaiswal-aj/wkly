@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { isDemoModeAllowed, isDemoUser, resetDemoData } from '@/lib/demoMode'
 import { useTasks } from '@/hooks/useTasks'
+import { useTaskSlices } from '@/hooks/useTaskSlices'
 import { useTags } from '@/hooks/useTags'
 import { useTheme } from '@/hooks/useTheme'
 import { useToast } from '@/contexts/ToastContext'
@@ -106,6 +107,17 @@ export default function Planner() {
   const [showTodayOnly, setShowTodayOnly] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
+
+  const { todayTasks, weekStatsTasks } = useTaskSlices({
+    userId: user?.id,
+    primaryTasks: tasks,
+    startDate: dateRange.startDate,
+    endDate: dateRange.endDate,
+    searchQuery: debouncedSearchQuery,
+    weekStart,
+    focusMode,
+    statsOpen,
+  })
   const [focusVersion, setFocusVersion] = useState(0)
 
   // Cross-tab focus-history synchronization via storage event + BroadcastChannel
@@ -842,7 +854,7 @@ export default function Planner() {
       {/* Stats Panel */}
       <Suspense fallback={null}>
         <StatsPanel
-          tasks={tasks}
+          tasks={weekStatsTasks}
           weekStart={weekStart}
           isOpen={statsOpen}
           onToggle={() => setStatsOpen(!statsOpen)}
@@ -944,7 +956,7 @@ export default function Planner() {
       {focusMode && (
         <Suspense fallback={null}>
           <FocusMode
-            tasks={tasks}
+            tasks={todayTasks}
             userId={user?.id}
             onClose={() => setFocusMode(false)}
             onToggle={(taskId) => toggleTaskComplete(taskId, !tasks.find(t => t.id === taskId)?.completed)}
