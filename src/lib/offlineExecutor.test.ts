@@ -186,7 +186,55 @@ async function runTests() {
   assert(depExecCalls === 1 && blockedRes.remaining.length === 2, 'Expected dependent update blocked when create fails')
   console.log('[PASS] 12. Create failure blocks dependent update on same tempId')
 
-  console.log('All 12 offline executor & lifecycle unit tests passed!')
+  // 13. Multiple offline mutations on the same task advance p_expected_version sequentially
+  const seqVersions: number[] = []
+  const seqExec = createSupabaseOfflineExecutor({
+    rpc: async (_fn: string, params: Record<string, unknown>) => {
+      if (typeof params.p_expected_version === 'number') {
+        seqVersions.push(params.p_expected_version)
+      }
+      return { error: null }
+    },
+  })
+  const seqQueue: OfflineQueueItem[] = [
+    { id: 's1', action: 'update', table: 'tasks', data: { p_id: 'task-seq', p_expected_version: 3, p_title: 'Edit 1' }, timestamp: 1 },
+    { id: 's2', action: 'update', table: 'tasks', data: { p_id: 'task-seq', p_expected_version: 3, p_priority: 'high' }, timestamp: 2 },
+    { id: 's3', action: 'update', table: 'tasks', data: { p_id: 'task-seq', p_expected_version: 3, p_completed: true }, timestamp: 3 },
+  ]
+  const seqVersionRes = await replayOfflineQueue(seqQueue, seqExec)
+  assert(seqVersionRes.remaining.length === 0 && seqVersionRes.succeededIds.length === 3, 'Expected all 3 sequential mutations to succeed')
+  assert(
+    seqVersions.length === 3 && seqVersions[0] === 3 && seqVersions[1] === 4 && seqVersions[2] === 5,
+    `Expected sequential versions [3, 4, 5], got ${JSON.stringify(seqVersions)}`
+  )
+  console.log('[PASS] 13. Multiple offline mutations on same task advance p_expected_version sequentially')
+
+  // 14. Transient failure mid-sequence blocks dependent mutation without corrupting version, while independent task replays
+  const midVersions: Array<{ id: unknown; v: unknown }> = []
+  let midAttempt = 0
+  const midExec = createSupabaseOfflineExecutor({
+    rpc: async (_fn: string, params: Record<string, unknown>) => {
+      midAttempt += 1
+      if (params.p_id === 'task-seq' && midAttempt === 2) {
+        return { error: { status: 503, message: 'Transient mid-sequence failure' } }
+      }
+      midVersions.push({ id: params.p_id, v: params.p_expected_version })
+      return { error: null }
+    },
+  })
+  const midQueue: OfflineQueueItem[] = [
+    { id: 'm1', action: 'update', table: 'tasks', data: { p_id: 'task-seq', p_expected_version: 3, p_title: 'Edit 1' }, timestamp: 1 },
+    { id: 'm2', action: 'update', table: 'tasks', data: { p_id: 'task-seq', p_expected_version: 3, p_priority: 'high' }, timestamp: 2 },
+    { id: 'm3', action: 'update', table: 'tasks', data: { p_id: 'task-seq', p_expected_version: 3, p_completed: true }, timestamp: 3 },
+    { id: 'm4', action: 'update', table: 'tasks', data: { p_id: 'task-other', p_expected_version: 1, p_title: 'Other' }, timestamp: 4 },
+  ]
+  const midRes = await replayOfflineQueue(midQueue, midExec)
+  assert(midRes.succeededIds.includes('m1') && midRes.succeededIds.includes('m4'), 'Expected m1 and independent m4 to succeed')
+  assert(midRes.remaining.map((i) => i.id).join(',') === 'm2,m3', 'Expected m2 and blocked m3 to remain')
+  assert((midRes.remaining[0].data as Record<string, unknown>).p_expected_version === 3, 'Expected remaining m2 not to mutate stored p_expected_version')
+  console.log('[PASS] 14. Mid-sequence transient failure blocks dependent mutation and allows independent task')
+
+  console.log('All 14 offline executor & lifecycle unit tests passed!')
 }
 
 runTests().catch((err) => {

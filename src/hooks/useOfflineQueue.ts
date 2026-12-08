@@ -136,6 +136,7 @@ export async function replayOfflineQueue(
   const permanentFailedIds: string[] = []
   const blockedEntities = new Set<string>()
   const idRemap = new Map<string, string>()
+  const versionDelta = new Map<string, number>()
 
   for (const rawItem of items) {
     let item = rawItem
@@ -183,8 +184,22 @@ export async function replayOfflineQueue(
     }
 
     try {
-      const execResult = await executor(item)
+      const delta = entityKey ? (versionDelta.get(entityKey) ?? 0) : 0
+      const execItem =
+        delta > 0 && item.data && typeof item.data === 'object' && typeof (item.data as Record<string, unknown>).p_expected_version === 'number'
+          ? {
+              ...item,
+              data: {
+                ...(item.data as Record<string, unknown>),
+                p_expected_version: ((item.data as Record<string, unknown>).p_expected_version as number) + delta,
+              },
+            }
+          : item
+      const execResult = await executor(execItem)
       succeededIds.push(item.id)
+      if (entityKey && item.action !== 'create') {
+        versionDelta.set(entityKey, delta + 1)
+      }
       if (item.action === 'create' && execResult && typeof execResult.createdId === 'string' && item.data && typeof item.data === 'object') {
         const d = item.data as { p_task?: { id?: unknown }; id?: unknown }
         const tempId = typeof d.p_task?.id === 'string' ? d.p_task.id : typeof d.id === 'string' ? d.id : null
