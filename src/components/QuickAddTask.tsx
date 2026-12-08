@@ -18,7 +18,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
   useEffect(() => {
     if (input.trim()) {
       const parsed = parseNaturalLanguage(input)
-      if (defaultDate && parsed.date === format(new Date(), 'yyyy-MM-dd') && !/\btoday\b/i.test(input)) {
+      if (defaultDate && !parsed.hasExplicitDate) {
         parsed.date = defaultDate
       }
       setPreview(parsed)
@@ -32,7 +32,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
     if (!input.trim() || isSubmitting) return
 
     const parsed = parseNaturalLanguage(input)
-    if (defaultDate && parsed.date === format(new Date(), 'yyyy-MM-dd') && !/\btoday\b/i.test(input)) {
+    if (defaultDate && !parsed.hasExplicitDate) {
       parsed.date = defaultDate
     }
 

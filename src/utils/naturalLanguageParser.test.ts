@@ -74,6 +74,15 @@ export function runTests() {
   assertEqual(combo.time, '15:00', 'combined time');
   assertEqual(combo.priority, 'high', 'combined priority');
 
+  // Test explicit vs implicit date intent
+  const plain = parseNaturalLanguage('Buy groceries');
+  assertEqual(plain.hasExplicitDate, false, 'plain title has no explicit date');
+  const explicitToday = parseNaturalLanguage('Call dentist today');
+  assertEqual(explicitToday.hasExplicitDate, true, 'explicit today sets hasExplicitDate');
+  assertEqual(explicitToday.title, 'Call dentist', 'explicit today strips keyword');
+  assertEqual(combo.hasExplicitDate, true, 'explicit tomorrow sets hasExplicitDate');
+  assertEqual(d7.hasExplicitDate, true, 'explicit next week sets hasExplicitDate');
+
   console.log("All natural language parser tests passed!");
 }
 

@@ -3,6 +3,7 @@ import { format, parseISO, addDays, nextMonday, nextTuesday, nextWednesday, next
 export interface ParsedTask {
   title: string
   date: string
+  hasExplicitDate?: boolean
   time?: string
   priority?: 'low' | 'medium' | 'high'
   description?: string
@@ -42,6 +43,7 @@ const DATE_PATTERNS = [
 export function parseNaturalLanguage(input: string): ParsedTask {
   let remainingText = input
   let date = format(new Date(), 'yyyy-MM-dd')
+  let hasExplicitDate = false
   let time: string | undefined
   let priority: 'low' | 'medium' | 'high' | undefined
   let description: string | undefined
@@ -86,6 +88,7 @@ export function parseNaturalLanguage(input: string): ParsedTask {
     const regex = new RegExp(`\\b${keyword}\\b`, 'gi')
     if (regex.test(remainingText)) {
       date = format(getDate(), 'yyyy-MM-dd')
+      hasExplicitDate = true
       remainingText = remainingText.replace(regex, '').trim()
       break
     }
@@ -112,6 +115,7 @@ export function parseNaturalLanguage(input: string): ParsedTask {
 
           if (parsedDate && isValid(parsedDate)) {
             date = format(parsedDate, 'yyyy-MM-dd')
+            hasExplicitDate = true
             remainingText = remainingText.replace(match[0], '').trim()
             break
           }
@@ -127,12 +131,14 @@ export function parseNaturalLanguage(input: string): ParsedTask {
   if (inDaysMatch) {
     const daysToAdd = parseInt(inDaysMatch[1])
     date = format(addDays(new Date(), daysToAdd), 'yyyy-MM-dd')
+    hasExplicitDate = true
     remainingText = remainingText.replace(inDaysMatch[0], '').trim()
   }
 
   // Extract "next week"
   if (/\bnext\s+week\b/i.test(remainingText)) {
     date = format(addDays(new Date(), 7), 'yyyy-MM-dd')
+    hasExplicitDate = true
     remainingText = remainingText.replace(/\bnext\s+week\b/gi, '').trim()
   }
 
@@ -148,6 +154,7 @@ export function parseNaturalLanguage(input: string): ParsedTask {
   return {
     title,
     date,
+    hasExplicitDate,
     time,
     priority,
     description
