@@ -1187,6 +1187,25 @@ export default function Planner() {
           <FocusMode
             tasks={todayTasks}
             pinnedTask={focusTaskId ? tasks.find((t) => t.id === focusTaskId) ?? null : null}
+            onToggleSubtask={async (taskId, subtaskId) => {
+              const target = tasks.find((t) => t.id === taskId)
+              if (!target || !target.subtasks) return
+              const updatedSubtasks = target.subtasks.map((s) =>
+                s.id === subtaskId ? { ...s, completed: !s.completed } : s
+              )
+              const { error } = await updateTask(
+                taskId,
+                { version: target.version },
+                updatedSubtasks.map((s, idx) => ({
+                  title: s.title,
+                  completed: s.completed,
+                  order_index: s.order_index ?? idx,
+                }))
+              )
+              if (error) {
+                toast.showError('Failed to update subtask')
+              }
+            }}
             userId={user?.id}
             initialTaskId={focusTaskId}
             onClose={() => {

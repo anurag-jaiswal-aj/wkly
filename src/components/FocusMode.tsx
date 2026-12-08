@@ -28,6 +28,7 @@ interface FocusModeProps {
   pinnedTask?: Task | null
   onClose: () => void
   onToggle: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   userId?: string | null
   initialTaskId?: string | null
   durations?: FocusDurations
@@ -39,6 +40,7 @@ export default function FocusMode({
   pinnedTask = null,
   onClose,
   onToggle,
+  onToggleSubtask,
   userId,
   initialTaskId,
   durations = DEFAULT_FOCUS_DURATIONS,
@@ -48,6 +50,7 @@ export default function FocusMode({
     () => (pinnedTask && !tasks.some((t) => t.id === pinnedTask.id) ? [pinnedTask, ...tasks] : tasks),
     [pinnedTask, tasks]
   )
+  const [togglingSubtaskId, setTogglingSubtaskId] = useState<string | null>(null)
   const storageKey = getFocusStorageKey(userId)
   const hydratedCompletedRef = useRef<{ completedMode: 'work' | 'break' | null; state: FocusTimerState } | null>(null)
   const [timerState, setTimerState] = useState<FocusTimerState>(() => {
@@ -356,16 +359,31 @@ export default function FocusMode({
                     </div>
                     <ul className="space-y-1 max-h-28 overflow-y-auto">
                       {focusedTask.subtasks.map((sub) => (
-                        <li
-                          key={sub.id}
-                          className={`flex items-center gap-1.5 text-xs ${
-                            sub.completed ? 'line-through text-gray-400' : 'text-gray-700 dark:text-gray-200'
-                          }`}
-                        >
-                          <span className="material-symbols-outlined text-[14px] flex-shrink-0" aria-hidden="true">
-                            {sub.completed ? 'check_box' : 'check_box_outline_blank'}
-                          </span>
-                          <span className="truncate">{sub.title}</span>
+                        <li key={sub.id}>
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={sub.completed}
+                            aria-label={`${sub.completed ? 'Reopen' : 'Complete'} subtask: ${sub.title}`}
+                            disabled={!onToggleSubtask || togglingSubtaskId === sub.id}
+                            onClick={async () => {
+                              if (!onToggleSubtask || togglingSubtaskId === sub.id) return
+                              setTogglingSubtaskId(sub.id)
+                              try {
+                                await onToggleSubtask(focusedTask.id, sub.id)
+                              } finally {
+                                setTogglingSubtaskId(null)
+                              }
+                            }}
+                            className={`w-full flex items-center gap-1.5 text-left text-xs py-1 px-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white disabled:opacity-60 ${
+                              sub.completed ? 'line-through text-gray-400' : 'text-gray-700 dark:text-gray-200'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[14px] flex-shrink-0" aria-hidden="true">
+                              {sub.completed ? 'check_box' : 'check_box_outline_blank'}
+                            </span>
+                            <span className="truncate">{sub.title}</span>
+                          </button>
                         </li>
                       ))}
                     </ul>

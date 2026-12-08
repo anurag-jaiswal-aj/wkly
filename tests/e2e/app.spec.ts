@@ -611,6 +611,14 @@ test.describe('App smoke tests', () => {
     await expect(checklist).toBeVisible()
     await expect(checklist.getByText('Checklist (0/1)')).toBeVisible()
     await expect(checklist.getByText(subtaskTitle)).toBeVisible()
+
+    // Toggle subtask complete in Focus Mode
+    await checklist.getByRole('checkbox', { name: `Complete subtask: ${subtaskTitle}` }).click()
+    await expect(checklist.getByText('Checklist (1/1)')).toBeVisible()
+
+    // Reopen subtask in Focus Mode
+    await checklist.getByRole('checkbox', { name: `Reopen subtask: ${subtaskTitle}` }).click()
+    await expect(checklist.getByText('Checklist (0/1)')).toBeVisible()
   })
 })
 
