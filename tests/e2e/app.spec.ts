@@ -672,5 +672,19 @@ test.describe('App smoke tests', () => {
     await page.getByRole('checkbox', { name: `Complete subtask: ${subtaskTitle}` }).click()
     await expect(page.getByText('1/1')).toBeVisible()
   })
+
+  test('QuickAdd schedules task on viewed DayView date when no explicit date is typed', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    await page.locator('button[aria-label="Day view"]').click()
+    await page.locator('button[aria-label="Next period"]').click()
+
+    const taskTitle = `DayView QuickAdd ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
+  })
 })
 

@@ -789,6 +789,7 @@ export default function Planner() {
         <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
           <div className="flex-1 min-w-0" data-tour="quick-add">
             <QuickAddTask 
+              defaultDate={viewMode === 'day' ? format(weekStart, 'yyyy-MM-dd') : undefined}
               onCreateTask={async (parsed) => {
                 // Convert local time string to full ISO timestamp preserving user local timezone
                 const reminderTime = parsed.time
