@@ -65,7 +65,7 @@ export default function Planner() {
     [weekStart, viewMode]
   )
   
-  const { tasks, loading, createTask, updateTask, deleteTask, toggleTaskComplete, reorderTasks, refetch } = useTasks(
+  const { tasks, loading, fetchError, createTask, updateTask, deleteTask, toggleTaskComplete, reorderTasks, refetch } = useTasks(
     dateRange, 
     debouncedSearchQuery,
     (error) => toast.showError(error),
@@ -864,7 +864,24 @@ export default function Planner() {
       </Suspense>
 
       {/* Main Content */}
-      <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden focus:outline-none" role="main" aria-label="Task planner">
+      <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden focus:outline-none flex flex-col" role="main" aria-label="Task planner">
+        {fetchError && (
+          <div
+            role="alert"
+            className="mx-4 md:mx-6 mt-3 px-4 py-2.5 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 flex items-center justify-between gap-3 flex-shrink-0"
+          >
+            <span className="text-xs sm:text-sm text-red-700 dark:text-red-300">
+              {fetchError}
+            </span>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="px-3 py-1 text-xs font-medium rounded bg-black text-white dark:bg-white dark:text-black hover:opacity-90 flex-shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         {searchQuery ? (
           <div className="h-full overflow-y-auto p-6">
             <div className="max-w-4xl mx-auto">
@@ -945,6 +962,12 @@ export default function Planner() {
             setDefaultDate('')
           }}
           onSave={handleSaveTask}
+          onDelete={async (id) => {
+            const { error } = await deleteTask(id)
+            if (!error) {
+              toast.showSuccess('Task deleted successfully')
+            }
+          }}
           task={editingTask}
           defaultDate={defaultDate}
           defaultTime={defaultTime}

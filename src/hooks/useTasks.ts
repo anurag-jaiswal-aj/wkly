@@ -29,6 +29,7 @@ export function useTasks(
   const userId = user?.id ?? null
   const [tasks, setTasksState] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
+  const [fetchError, setFetchError] = useState<string | null>(null)
 
   const tasksRef = useRef<Task[]>([])
 
@@ -68,6 +69,7 @@ export function useTasks(
       prevUserIdRef.current = userId
       lastOutboxSeqRef.current = loadOutboxCursor(userId)
       outboxInFlightRef.current = false
+      setFetchError(null)
       setTasks([])
       tasksRef.current = []
     }
@@ -144,10 +146,12 @@ export function useTasks(
       }))
 
       setTasks(tasksWithRelations || [])
+      setFetchError(null)
       return { success: true }
     } catch (error) {
       if (options?.abortSignal?.aborted) return { success: false, error }
       console.error('Error fetching tasks:', error instanceof Error ? error.message : 'Unknown error')
+      setFetchError('Failed to load tasks. Please try again.')
       onErrorRef.current?.('Failed to load tasks. Please refresh the page.')
       return { success: false, error }
     } finally {
@@ -971,6 +975,7 @@ export function useTasks(
   return {
     tasks,
     loading,
+    fetchError,
     createTask,
     updateTask,
     deleteTask,

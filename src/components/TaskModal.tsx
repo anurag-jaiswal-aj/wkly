@@ -23,13 +23,14 @@ interface TaskModalProps {
   isOpen: boolean
   onClose: () => void
   onSave: (task: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[]) => Promise<void>
+  onDelete?: (id: string) => Promise<void>
   task?: Task | null
   defaultDate?: string
   defaultTime?: string
   existingSubtasks?: Subtask[]
 }
 
-export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, defaultTime, existingSubtasks = [] }: TaskModalProps) {
+export default function TaskModal({ isOpen, onClose, onSave, onDelete, task, defaultDate, defaultTime, existingSubtasks = [] }: TaskModalProps) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
@@ -46,6 +47,8 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
   const modalRef = useRef<HTMLDivElement>(null)
   const [showTemplates, setShowTemplates] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [titleError, setTitleError] = useState<string | null>(null)
   const [selectedTags, setSelectedTags] = useState<Tag[]>([])
@@ -108,6 +111,9 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
         setEditingSubtaskKey(null)
         setEditingSubtaskTitle('')
         setTitleError(null)
+        setSaveError(null)
+        setConfirmingDelete(false)
+        setDeleting(false)
       }
     }
 
@@ -349,6 +355,9 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
                   setTitle(value)
                   if (titleError && value.trim()) {
                     setTitleError(null)
+        setSaveError(null)
+        setConfirmingDelete(false)
+        setDeleting(false)
                   }
                   
                   // Auto-parse natural language if creating new task
@@ -686,19 +695,62 @@ export default function TaskModal({ isOpen, onClose, onSave, task, defaultDate, 
               </div>
             )}
 
-            <div className="sticky bottom-0 -mx-6 px-6 -mb-6 pb-6 bg-white dark:bg-gray-950 flex gap-3 pt-4 border-t border-gray-200 dark:border-gray-800">
+            <div className="sticky bottom-0 -mx-6 px-6 -mb-6 pb-6 bg-white dark:bg-gray-950 flex flex-wrap items-center gap-3 pt-4 border-t border-gray-200 dark:border-gray-800">
+              {task && onDelete && (
+                confirmingDelete ? (
+                  <div className="flex items-center gap-2 mr-auto">
+                    <button
+                      type="button"
+                      disabled={deleting || saving}
+                      onClick={async () => {
+                        if (deleting) return
+                        setDeleting(true)
+                        try {
+                          await onDelete(task.id)
+                          handleClose()
+                        } catch {
+                          setSaveError('Failed to delete task.')
+                        } finally {
+                          setDeleting(false)
+                        }
+                      }}
+                      className="px-3 py-2 text-xs font-medium rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                    >
+                      {deleting ? 'Deleting...' : 'Confirm Delete'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => setConfirmingDelete(false)}
+                      className="px-2.5 py-2 text-xs text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setConfirmingDelete(true)}
+                    aria-label="Delete task"
+                    className="px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded transition-colors mr-auto"
+                  >
+                    Delete
+                  </button>
+                )
+              )}
               <button
                 type="button"
                 onClick={handleClose}
                 className="btn-secondary flex-1"
-                disabled={saving}
+                disabled={saving || deleting}
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 className="btn-primary flex-1"
-                disabled={saving}
+                disabled={saving || deleting}
               >
                 {saving ? 'Saving...' : (task ? 'Save' : 'Create')}
               </button>
