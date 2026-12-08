@@ -174,8 +174,12 @@ function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete }: DayT
             setShowDeleteConfirm(false)
             onTaskDelete(task.id)
           }}
-          title="Delete Task"
-          message="Are you sure you want to delete this task? This action cannot be undone."
+          title={task.recurrence && task.recurrence !== 'none' ? 'Delete Recurring Occurrence' : 'Delete Task'}
+          message={
+            task.recurrence && task.recurrence !== 'none'
+              ? 'This is a recurring task. Deleting it removes only this occurrence and stops future occurrences from being generated from it.'
+              : 'Are you sure you want to delete this task? This action cannot be undone.'
+          }
           confirmText="Delete"
           cancelText="Cancel"
         />
