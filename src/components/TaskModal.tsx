@@ -53,8 +53,30 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
   const [saveError, setSaveError] = useState<string | null>(null)
   const [titleError, setTitleError] = useState<string | null>(null)
   const [selectedTags, setSelectedTags] = useState<Tag[]>([])
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false)
+  const initialSnapshotRef = useRef<string>('')
   
   const { tags, createTag, updateTag, deleteTag, getTaskTags } = useTags()
+
+  const buildSnapshot = useCallback((vals: {
+    title: string
+    description: string
+    date: string
+    reminderTime: string
+    priority: Task['priority'] | undefined
+    recurrence: string
+    subtasks: SubtaskDraft[]
+    selectedTags: Tag[]
+  }) => JSON.stringify({
+    title: vals.title.trim(),
+    description: vals.description,
+    date: vals.date,
+    reminderTime: vals.reminderTime,
+    priority: vals.priority ?? null,
+    recurrence: vals.recurrence || 'none',
+    subtasks: vals.subtasks.map((s) => ({ id: s.id ?? null, title: s.title, completed: Boolean(s.completed) })),
+    tagIds: vals.selectedTags.map((t) => t.id).sort(),
+  }), [])
 
   useEffect(() => {
     let active = true
@@ -76,15 +98,33 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setSelectedTags(task.tags || [])
 
         // Load task tags (fall back to cached task.tags on error so existing tags are never wiped)
+        let resolvedTags = task.tags || []
         try {
           const { data: taskTags, error: tagError } = await getTaskTags(task.id)
           if (active) {
-            setSelectedTags(!tagError && taskTags ? taskTags : (task.tags || []))
+            resolvedTags = !tagError && taskTags ? taskTags : (task.tags || [])
+            setSelectedTags(resolvedTags)
           }
         } catch {
           if (active) {
-            setSelectedTags(task.tags || [])
+            resolvedTags = task.tags || []
+            setSelectedTags(resolvedTags)
           }
+        }
+        if (active) {
+          const parsedReminder = task.reminder_time
+            ? parseTaskReminderDateTime(task.date, task.reminder_time)
+            : null
+          initialSnapshotRef.current = buildSnapshot({
+            title: task.title,
+            description: task.description || '',
+            date: task.date,
+            reminderTime: parsedReminder ? format(parsedReminder, 'HH:mm') : '',
+            priority: task.priority,
+            recurrence: task.recurrence || 'none',
+            subtasks: toSubtaskDrafts(existingSubtasks),
+            selectedTags: resolvedTags,
+          })
         }
       } else if (defaultDate) {
         setTitle('')
@@ -96,16 +136,37 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setRecurrence('none')
         setSubtasks([])
         setSelectedTags([])
+        initialSnapshotRef.current = buildSnapshot({
+          title: '',
+          description: '',
+          date: defaultDate,
+          reminderTime: defaultTime || '',
+          priority: undefined,
+          recurrence: 'none',
+          subtasks: [],
+          selectedTags: [],
+        })
       } else {
+        const todayStr = format(new Date(), 'yyyy-MM-dd')
         setTitle('')
         setDescription('')
-        setDate(format(new Date(), 'yyyy-MM-dd'))
+        setDate(todayStr)
         setReminderTime(defaultTime || '')
         setIsDateUserEdited(false)
         setPriority(undefined)
         setRecurrence('none')
         setSubtasks([])
         setSelectedTags([])
+        initialSnapshotRef.current = buildSnapshot({
+          title: '',
+          description: '',
+          date: todayStr,
+          reminderTime: defaultTime || '',
+          priority: undefined,
+          recurrence: 'none',
+          subtasks: [],
+          selectedTags: [],
+        })
       }
       if (active) {
         setNewSubtaskTitle('')
@@ -114,6 +175,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setTitleError(null)
         setSaveError(null)
         setConfirmingDelete(false)
+        setConfirmingDiscard(false)
         setDeleting(false)
       }
     }
@@ -153,7 +215,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         recurrence_parent_id: task?.recurrence_parent_id || null,
       }, toSubtasksPayload(subtasks), selectedTags)
 
-      handleClose()
+      forceClose()
     } catch (err: unknown) {
       const msg = err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'PT409'
         ? 'This task was updated elsewhere. Refresh to load the latest version before saving.'
@@ -164,10 +226,11 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     }
   }
 
-  const handleClose = useCallback(() => {
+  const forceClose = useCallback(() => {
     if (saving) return // Prevent closing while saving
     setSaveError(null)
     setTitleError(null)
+    setConfirmingDiscard(false)
     setTitle('')
     setDescription('')
     setSubtasks([])
@@ -177,6 +240,43 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     setEditingSubtaskTitle('')
     onClose()
   }, [saving, onClose])
+
+  const isDirty = useCallback(() => {
+    if (newSubtaskTitle.trim().length > 0 || editingSubtaskKey !== null) return true
+    const current = buildSnapshot({
+      title,
+      description,
+      date,
+      reminderTime,
+      priority,
+      recurrence,
+      subtasks,
+      selectedTags,
+    })
+    return current !== initialSnapshotRef.current
+  }, [
+    newSubtaskTitle,
+    editingSubtaskKey,
+    buildSnapshot,
+    title,
+    description,
+    date,
+    reminderTime,
+    priority,
+    recurrence,
+    subtasks,
+    selectedTags,
+  ])
+
+  const handleClose = useCallback(() => {
+    if (saving || deleting) return
+    if (isDirty()) {
+      setConfirmingDelete(false)
+      setConfirmingDiscard(true)
+      return
+    }
+    forceClose()
+  }, [saving, deleting, isDirty, forceClose])
 
   const addSubtask = () => {
     const next = appendSubtaskDraft(subtasks, newSubtaskTitle, task?.id)
@@ -252,13 +352,17 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
   }
 
   const handleEscapeOrClose = useCallback(() => {
-    if (saving) return
+    if (saving || deleting) return
+    if (confirmingDiscard) {
+      setConfirmingDiscard(false)
+      return
+    }
     if (editingSubtaskKey !== null) {
       cancelSubtaskEdit()
       return
     }
     handleClose()
-  }, [saving, editingSubtaskKey, handleClose])
+  }, [saving, deleting, confirmingDiscard, editingSubtaskKey, handleClose])
 
   useModalFocusTrap(isOpen, modalRef, handleEscapeOrClose, titleInputRef)
 
@@ -696,6 +800,32 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
               </div>
             )}
 
+            {confirmingDiscard ? (
+              <div
+                role="alert"
+                className="sticky bottom-0 -mx-6 px-6 -mb-6 pb-6 bg-amber-50/90 dark:bg-amber-950/40 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-gray-200 dark:border-gray-800"
+              >
+                <span className="text-xs font-medium text-gray-800 dark:text-gray-200">
+                  Discard unsaved changes?
+                </span>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDiscard(false)}
+                    className="btn-secondary text-xs px-3 py-1.5"
+                  >
+                    Keep Editing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={forceClose}
+                    className="px-3 py-1.5 text-xs font-medium rounded bg-red-600 text-white hover:bg-red-700 transition-colors"
+                  >
+                    Discard
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="sticky bottom-0 -mx-6 px-6 -mb-6 pb-6 bg-white dark:bg-gray-950 flex flex-wrap items-center gap-3 pt-4 border-t border-gray-200 dark:border-gray-800">
               {task && onDelete && (
                 confirmingDelete ? (
@@ -708,7 +838,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
                         setDeleting(true)
                         try {
                           await onDelete(task.id)
-                          handleClose()
+                          forceClose()
                         } catch {
                           setSaveError('Failed to delete task.')
                         } finally {
@@ -767,6 +897,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
                 {saving ? 'Saving...' : (task ? 'Save' : 'Create')}
               </button>
             </div>
+            )}
           </form>
         </motion.div>
       </div>

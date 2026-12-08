@@ -224,5 +224,45 @@ test.describe('App smoke tests', () => {
     await expect(focusDialog).toBeVisible()
     await expect(focusDialog.getByText(title)).toHaveCount(0)
   })
+
+  test('TaskModal unsaved-change protection warns on Escape, preserves edits on Keep Editing, and discards on confirm', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const originalTitle = `Dirty Guard Task ${Date.now()}`
+    const created = await utils.createTaskQuickAdd(page, originalTitle)
+    expect(created).toBe(true)
+
+    await page.locator(`button[aria-label="Edit task: ${originalTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+
+    // Unchanged modal closes immediately on Escape
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+
+    // Reopen, modify title, press Escape -> discard warning appears
+    await page.locator(`button[aria-label="Edit task: ${originalTitle}"]`).click()
+    await expect(dialog).toBeVisible()
+    const titleInput = dialog.getByRole('textbox').first()
+    await titleInput.fill(`${originalTitle} Edited`)
+    await page.keyboard.press('Escape')
+
+    await expect(dialog.getByText('Discard unsaved changes?')).toBeVisible()
+
+    // Keep Editing preserves entered value
+    await dialog.getByRole('button', { name: 'Keep Editing' }).click()
+    await expect(dialog.getByText('Discard unsaved changes?')).toHaveCount(0)
+    await expect(titleInput).toHaveValue(`${originalTitle} Edited`)
+
+    // Press Escape again and Discard -> closes without saving
+    await page.keyboard.press('Escape')
+    await expect(dialog.getByText('Discard unsaved changes?')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Discard' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator(`button[aria-label="Edit task: ${originalTitle}"]`)).toBeVisible()
+  })
 })
 

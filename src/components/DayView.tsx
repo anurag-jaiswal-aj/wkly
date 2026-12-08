@@ -2,6 +2,7 @@ import { format, isToday } from 'date-fns'
 import { lazy, Suspense } from 'react'
 const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
 import { Task } from '@/types'
+import { getTagContrastColor } from '@/utils/tagUtils'
 import { DndContext, DragStartEvent, DragEndEvent, DragCancelEvent, useSensor, useSensors, PointerSensor, TouchSensor, KeyboardSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates, useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -109,6 +110,46 @@ function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete }: DayT
           </div>
           {task.description && (
             <p className="text-xs text-gray-500 mt-1 line-clamp-1">{task.description}</p>
+          )}
+          {((task.recurrence && task.recurrence !== 'none') ||
+            (task.subtasks && task.subtasks.length > 0) ||
+            (task.tags && task.tags.length > 0)) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+              {task.recurrence && task.recurrence !== 'none' && (
+                <span
+                  title={`Repeats ${task.recurrence}`}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+                >
+                  <span className="material-symbols-outlined text-[12px]" aria-hidden="true">loop</span>
+                  <span>{task.recurrence === 'biweekly' ? 'Bi-weekly' : task.recurrence.charAt(0).toUpperCase() + task.recurrence.slice(1)}</span>
+                </span>
+              )}
+              {task.subtasks && task.subtasks.length > 0 && (
+                <span
+                  aria-label={`${task.subtasks.filter(s => s.completed).length} of ${task.subtasks.length} subtasks completed`}
+                  className="text-gray-600 dark:text-gray-400 font-medium tabular-nums"
+                >
+                  {task.subtasks.filter(s => s.completed).length}/{task.subtasks.length}
+                </span>
+              )}
+              {task.tags && task.tags.slice(0, 3).map(tag => (
+                <span
+                  key={tag.id}
+                  className="px-1.5 py-0.5 rounded font-medium truncate max-w-[100px]"
+                  style={{
+                    backgroundColor: tag.color,
+                    color: getTagContrastColor(tag.color),
+                  }}
+                >
+                  {tag.name}
+                </span>
+              ))}
+              {task.tags && task.tags.length > 3 && (
+                <span className="text-gray-500 dark:text-gray-400 font-medium">
+                  +{task.tags.length - 3}
+                </span>
+              )}
+            </div>
           )}
         </button>
         <button

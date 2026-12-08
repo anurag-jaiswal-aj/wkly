@@ -1,5 +1,6 @@
 import { format, isSameMonth, isToday } from 'date-fns'
 import { getMonthViewGridDays } from '@/utils/calendarGrid'
+import { getTagContrastColor } from '@/utils/tagUtils'
 import { Task } from '@/types'
 import { DndContext, DragStartEvent, DragEndEvent, DragCancelEvent, useSensor, useSensors, PointerSensor, TouchSensor, KeyboardSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates, useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -98,6 +99,38 @@ function MonthTaskItem({ task, onEdit, onToggle }: MonthTaskItemProps) {
           {task.title}
         </span>
       </button>
+
+      {task.recurrence && task.recurrence !== 'none' && (
+        <span
+          title={`Repeats ${task.recurrence}`}
+          aria-label={`Repeats ${task.recurrence}`}
+          className="material-symbols-outlined text-[12px] text-gray-500 dark:text-gray-400 flex-shrink-0"
+        >
+          loop
+        </span>
+      )}
+
+      {task.subtasks && task.subtasks.length > 0 && (
+        <span
+          aria-label={`${task.subtasks.filter(s => s.completed).length} of ${task.subtasks.length} subtasks completed`}
+          className="text-[10px] font-medium text-gray-500 dark:text-gray-400 flex-shrink-0 tabular-nums"
+        >
+          {task.subtasks.filter(s => s.completed).length}/{task.subtasks.length}
+        </span>
+      )}
+
+      {task.tags && task.tags.length > 0 && (
+        <span className="flex items-center gap-0.5 flex-shrink-0" aria-label={`Tags: ${task.tags.map(t => t.name).join(', ')}`}>
+          {task.tags.slice(0, 3).map(tag => (
+            <span
+              key={tag.id}
+              title={tag.name}
+              className="w-2 h-2 rounded-full flex-shrink-0"
+              style={{ backgroundColor: tag.color }}
+            />
+          ))}
+        </span>
+      )}
 
       {task.priority && (
         <span
@@ -368,11 +401,63 @@ export default function MonthView({
                   <button
                     type="button"
                     onClick={() => onTaskEdit(task)}
-                    className={`flex-1 text-left text-sm truncate ${
-                      task.completed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-gray-100'
-                    }`}
+                    className="flex-1 min-w-0 text-left"
                   >
-                    {task.title}
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`text-sm truncate ${
+                          task.completed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-gray-100'
+                        }`}
+                      >
+                        {task.title}
+                      </span>
+                      {task.priority && (
+                        <span
+                          aria-label={`Priority: ${task.priority}`}
+                          className={`text-[10px] font-bold px-1 rounded flex-shrink-0 ${
+                            task.priority === 'high'
+                              ? 'bg-black dark:bg-white text-white dark:text-black'
+                              : task.priority === 'medium'
+                              ? 'bg-gray-200 dark:bg-gray-800 text-gray-800 dark:text-gray-200'
+                              : 'bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-400'
+                          }`}
+                        >
+                          {task.priority === 'high' ? '!!!' : task.priority === 'medium' ? '!!' : '!'}
+                        </span>
+                      )}
+                    </div>
+                    {((task.recurrence && task.recurrence !== 'none') ||
+                      (task.subtasks && task.subtasks.length > 0) ||
+                      (task.tags && task.tags.length > 0)) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {task.recurrence && task.recurrence !== 'none' && (
+                          <span
+                            title={`Repeats ${task.recurrence}`}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+                          >
+                            <span className="material-symbols-outlined text-[12px]" aria-hidden="true">loop</span>
+                            <span>{task.recurrence === 'biweekly' ? 'Bi-weekly' : task.recurrence.charAt(0).toUpperCase() + task.recurrence.slice(1)}</span>
+                          </span>
+                        )}
+                        {task.subtasks && task.subtasks.length > 0 && (
+                          <span className="text-gray-600 dark:text-gray-400 font-medium tabular-nums">
+                            {task.subtasks.filter(s => s.completed).length}/{task.subtasks.length}
+                          </span>
+                        )}
+                        {task.tags && task.tags.slice(0, 3).map(tag => (
+                          <span
+                            key={tag.id}
+                            className="px-1.5 py-0.5 rounded font-medium truncate max-w-[110px]"
+                            style={{
+                              backgroundColor: tag.color,
+                              color: getTagContrastColor(tag.color),
+                            }}
+                          >
+                            {tag.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </button>
                   <button
                     type="button"
