@@ -710,11 +710,19 @@ test.describe('App smoke tests', () => {
     await context.setOffline(false)
 
     await expect(page.getByText('1 offline change conflicted with newer server edits')).toBeVisible()
-    const refreshDiscardBtn = page.getByRole('button', { name: 'Refresh & Discard' })
-    await expect(refreshDiscardBtn).toBeVisible()
 
+    // Refreshing server state must preserve the conflicted item
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect(page.getByText('1 offline change conflicted with newer server edits')).toBeVisible()
+
+    // Inspect details -> affected task is identifiable, Reapply and Discard are available
+    await page.getByRole('button', { name: 'Details' }).click()
+    await expect(page.getByText(`Complete: ${taskTitle}`)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Reapply' })).toBeVisible()
+
+    // Unroute PT409 and Reapply -> conflict resolves and banner clears
     await page.unroute('**/rest/v1/rpc/toggle_task_complete')
-    await refreshDiscardBtn.click()
+    await page.getByRole('button', { name: 'Reapply' }).click()
     await expect(page.getByText('1 offline change conflicted with newer server edits')).toHaveCount(0)
   })
 

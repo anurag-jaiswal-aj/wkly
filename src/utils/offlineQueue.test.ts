@@ -225,7 +225,24 @@ async function runReplayTests() {
   assertEqual(conflictRes.remaining[0].failureReason, 'conflict', 'PT409 sets failureReason=conflict')
   console.log('[PASS] 13. PT409 sets failureReason=conflict without blocking unrelated entities')
 
-  console.log('\nAll 13 offline queue unit tests passed!')
+  // 14. Reapplying a conflicted toggle_task_complete with refreshed p_expected_version succeeds
+  const rebased = conflictRes.remaining.map((item) => ({
+    ...item,
+    status: 'pending' as const,
+    failureReason: undefined,
+    lastError: undefined,
+    data: { ...(item.data as Record<string, unknown>), p_expected_version: 2 },
+  }))
+  let seenVersion: unknown = null
+  const rebaseRes = await replayOfflineQueue(rebased, async (item) => {
+    seenVersion = (item.data as Record<string, unknown>).p_expected_version
+  })
+  assertEqual(seenVersion, 2, 'rebased item sends refreshed p_expected_version=2')
+  assertEqual(rebaseRes.succeededIds.length, 1, 'rebased item succeeds')
+  assertEqual(rebaseRes.remaining.length, 0, 'queue is empty after rebase succeeds')
+  console.log('[PASS] 14. Reapplying conflicted toggle_task_complete with refreshed version succeeds')
+
+  console.log('\nAll 14 offline queue unit tests passed!')
 }
 
 runReplayTests().catch((err) => {

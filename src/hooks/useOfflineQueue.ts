@@ -500,6 +500,28 @@ export function useOfflineQueue(
     setQueue((prev) => prev.filter((item) => item.id !== id))
   }, [])
 
+  const rebaseQueueItem = useCallback((id: string, newExpectedVersion: number) => {
+    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current || syncingRef.current) return
+    setQueue((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item
+        const dataObj = item.data && typeof item.data === 'object' ? (item.data as Record<string, unknown>) : {}
+        return {
+          ...item,
+          status: 'pending',
+          failureReason: undefined,
+          retryCount: 0,
+          lastError: undefined,
+          nextRetryAt: undefined,
+          data: {
+            ...dataObj,
+            p_expected_version: newExpectedVersion,
+          },
+        }
+      })
+    )
+  }, [])
+
   const pendingCount = queue.filter((item) => item.status !== 'failed').length
   const failedCount = queue.filter((item) => item.status === 'failed').length
   const conflictCount = queue.filter(
@@ -516,6 +538,7 @@ export function useOfflineQueue(
     retryFailedItems,
     discardFailedItems,
     discardQueueItem,
+    rebaseQueueItem,
     queueCount: queue.length,
     pendingCount,
     failedCount,

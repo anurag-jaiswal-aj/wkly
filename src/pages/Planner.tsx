@@ -62,6 +62,7 @@ export default function Planner() {
   const offlineExecutor = useMemo(() => createSupabaseOfflineExecutor(supabase), [])
   const {
     isOnline,
+    queue,
     pendingCount,
     failedCount,
     conflictCount,
@@ -69,7 +70,10 @@ export default function Planner() {
     addToQueue,
     retryFailedItems,
     discardFailedItems,
+    discardQueueItem,
+    rebaseQueueItem,
   } = useOfflineQueue(user?.id, offlineExecutor)
+  const [showConflictDetails, setShowConflictDetails] = useState(false)
 
   // Compute exact query range matching the active view mode (day: 1 day, week: 7 days, month: 35-42 days)
   const dateRange = useMemo(
@@ -1319,35 +1323,145 @@ export default function Planner() {
       )}
       {isOnline && failedCount > 0 && (
         <div
-          role="status"
+          role="alert"
           aria-live="polite"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 border border-red-300 dark:border-red-800 px-4 py-2.5 rounded-lg shadow-lg z-40 flex items-center gap-3 max-w-[92vw]"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 border border-red-300 dark:border-red-800 px-4 py-2.5 rounded-lg shadow-lg z-40 flex flex-col gap-2 max-w-[92vw] w-auto sm:min-w-[360px]"
         >
-          <span className="text-xs sm:text-sm font-medium text-red-700 dark:text-red-400 tabular-nums">
-            {conflictCount > 0
-              ? `${conflictCount} offline ${conflictCount === 1 ? 'change' : 'changes'} conflicted with newer server edits`
-              : `${failedCount} offline ${failedCount === 1 ? 'change' : 'changes'} failed to sync`}
-          </span>
-          {failedCount > conflictCount && (
-            <button
-              type="button"
-              disabled={isSyncing}
-              onClick={retryFailedItems}
-              className="text-xs font-medium px-2.5 py-1 rounded bg-black text-white dark:bg-white dark:text-black hover:opacity-90 disabled:opacity-50 transition-opacity"
-            >
-              Retry
-            </button>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <span className="text-xs sm:text-sm font-medium text-red-700 dark:text-red-400 tabular-nums">
+              {conflictCount > 0 && failedCount > conflictCount
+                ? `${conflictCount} conflict, ${failedCount - conflictCount} failed to sync`
+                : conflictCount > 0
+                  ? `${conflictCount} offline ${conflictCount === 1 ? 'change' : 'changes'} conflicted with newer server edits`
+                  : `${failedCount} offline ${failedCount === 1 ? 'change' : 'changes'} failed to sync`}
+            </span>
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                aria-expanded={showConflictDetails}
+                onClick={() => setShowConflictDetails((prev) => !prev)}
+                className="text-xs font-medium px-2.5 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+              >
+                {showConflictDetails ? 'Hide details' : 'Details'}
+              </button>
+              {conflictCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void refetch({ background: true })}
+                  className="text-xs font-medium px-2.5 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+                >
+                  Refresh
+                </button>
+              )}
+              {failedCount > conflictCount && (
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={retryFailedItems}
+                  className="text-xs font-medium px-2.5 py-1 rounded bg-black text-white dark:bg-white dark:text-black hover:opacity-90 disabled:opacity-50 transition-opacity"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  discardFailedItems()
+                  setShowConflictDetails(false)
+                  void refetch({ background: true })
+                }}
+                className="text-xs font-medium px-2.5 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+              >
+                {conflictCount > 0 && failedCount === conflictCount ? 'Refresh & Discard' : 'Discard'}
+              </button>
+            </div>
+          </div>
+          {showConflictDetails && (
+            <ul className="border-t border-gray-200 dark:border-gray-800 pt-2 space-y-2 max-h-56 overflow-y-auto">
+              {queue
+                .filter((item) => item.status === 'failed')
+                .map((item) => {
+                  const dataObj =
+                    item.data && typeof item.data === 'object'
+                      ? (item.data as Record<string, unknown>)
+                      : {}
+                  const entityId =
+                    typeof dataObj.p_id === 'string'
+                      ? dataObj.p_id
+                      : typeof dataObj.id === 'string'
+                        ? dataObj.id
+                        : null
+                  const serverTask = entityId ? tasks.find((t) => t.id === entityId) : undefined
+                  const patchObj =
+                    dataObj.p_patch && typeof dataObj.p_patch === 'object'
+                      ? (dataObj.p_patch as Record<string, unknown>)
+                      : null
+                  const taskObj =
+                    dataObj.p_task && typeof dataObj.p_task === 'object'
+                      ? (dataObj.p_task as Record<string, unknown>)
+                      : null
+                  const taskTitle =
+                    serverTask?.title ||
+                    (typeof patchObj?.title === 'string' ? patchObj.title : null) ||
+                    (typeof taskObj?.title === 'string' ? taskObj.title : null) ||
+                    'Task'
+                  const isToggle = dataObj.rpc === 'toggle_task_complete'
+                  const actionLabel = isToggle
+                    ? dataObj.p_completed
+                      ? 'Complete'
+                      : 'Reopen'
+                    : item.action === 'create'
+                      ? 'Create'
+                      : item.action === 'delete'
+                        ? 'Delete'
+                        : 'Update'
+                  const canReapply =
+                    item.failureReason === 'conflict' &&
+                    isToggle &&
+                    serverTask &&
+                    typeof serverTask.version === 'number'
+
+                  return (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 text-xs bg-gray-50 dark:bg-gray-900 px-2.5 py-1.5 rounded border border-gray-200 dark:border-gray-800"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">
+                          {actionLabel}: {taskTitle}
+                        </div>
+                        <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                          {item.failureReason === 'conflict'
+                            ? canReapply
+                              ? 'Newer server version found. Reapply or discard.'
+                              : 'Newer server version found. Refresh and review before discarding.'
+                            : item.lastError || 'Sync failed'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {canReapply && (
+                          <button
+                            type="button"
+                            disabled={isSyncing}
+                            onClick={() => rebaseQueueItem(item.id, serverTask.version!)}
+                            className="px-2 py-1 rounded bg-black text-white dark:bg-white dark:text-black font-medium hover:opacity-90 disabled:opacity-50"
+                          >
+                            Reapply
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => discardQueueItem(item.id)}
+                          className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-200 dark:hover:bg-gray-800"
+                        >
+                          Discard
+                        </button>
+                      </div>
+                    </li>
+                  )
+                })}
+            </ul>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              discardFailedItems()
-              void refetch({ background: true })
-            }}
-            className="text-xs font-medium px-2.5 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
-          >
-            {conflictCount > 0 && failedCount === conflictCount ? 'Refresh & Discard' : 'Discard'}
-          </button>
         </div>
       )}
     </div>
