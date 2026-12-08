@@ -149,6 +149,7 @@ export default function Planner() {
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
+  const [focusTaskId, setFocusTaskId] = useState<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   // Check if user needs onboarding
@@ -970,6 +971,13 @@ export default function Planner() {
               toast.showSuccess('Task deleted successfully')
             }
           }}
+          onFocusTask={(taskId) => {
+            setIsModalOpen(false)
+            setEditingTask(null)
+            setDefaultDate('')
+            setFocusTaskId(taskId)
+            setFocusMode(true)
+          }}
           task={editingTask}
           defaultDate={defaultDate}
           defaultTime={defaultTime}
@@ -983,7 +991,11 @@ export default function Planner() {
           <FocusMode
             tasks={todayTasks}
             userId={user?.id}
-            onClose={() => setFocusMode(false)}
+            initialTaskId={focusTaskId}
+            onClose={() => {
+              setFocusMode(false)
+              setFocusTaskId(null)
+            }}
             onToggle={(taskId) => toggleTaskComplete(taskId, !tasks.find(t => t.id === taskId)?.completed)}
             onFocusSessionRecorded={() => setFocusVersion(v => v + 1)}
           />

@@ -118,5 +118,38 @@ test.describe('App smoke tests', () => {
     await alertBanner.getByRole('button', { name: 'Retry' }).click()
     await expect(alertBanner).toHaveCount(0, { timeout: 7000 })
   })
+
+  test('Task-to-Focus workflow: open task modal, launch Focus Mode, start/pause, and return to Planner', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const title = `Focus Journey Task ${Date.now()}`
+    const created = await utils.createTaskQuickAdd(page, title)
+    expect(created).toBe(true)
+
+    // Open TaskModal and click "Focus on this task"
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const taskDialog = page.getByRole('dialog')
+    await expect(taskDialog).toBeVisible()
+    await taskDialog.getByRole('button', { name: 'Focus on this task' }).click()
+
+    // Focus Mode opens with the task already focused
+    const focusDialog = page.getByRole('dialog')
+    await expect(focusDialog).toBeVisible()
+    await expect(focusDialog.getByText(`Focusing on: ${title}`)).toBeVisible()
+
+    // Start and pause timer
+    await focusDialog.getByRole('button', { name: 'Start' }).click()
+    await expect(focusDialog.getByRole('button', { name: 'Pause' })).toBeVisible()
+    await focusDialog.getByRole('button', { name: 'Pause' }).click()
+    await expect(focusDialog.getByRole('button', { name: 'Resume' })).toBeVisible()
+
+    // Exit Focus Mode back to Planner
+    await focusDialog.getByRole('button', { name: 'Exit Focus Mode' }).click()
+    await expect(focusDialog).toHaveCount(0)
+    await expect(page.locator(`button[aria-label="Edit task: ${title}"]`)).toBeVisible()
+  })
 })
 

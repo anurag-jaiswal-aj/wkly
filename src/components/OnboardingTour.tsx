@@ -277,7 +277,6 @@ export default function OnboardingTour({ onComplete, isOpen }: OnboardingTourPro
   }
 
   const handleComplete = () => {
-    localStorage.setItem('hasSeenOnboarding', 'true')
     onComplete()
   }
 

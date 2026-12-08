@@ -28,6 +28,7 @@ interface FocusModeProps {
   onClose: () => void
   onToggle: (id: string) => void
   userId?: string | null
+  initialTaskId?: string | null
   durations?: FocusDurations
   onFocusSessionRecorded?: () => void
 }
@@ -37,6 +38,7 @@ export default function FocusMode({
   onClose,
   onToggle,
   userId,
+  initialTaskId,
   durations = DEFAULT_FOCUS_DURATIONS,
   onFocusSessionRecorded,
 }: FocusModeProps) {
@@ -46,10 +48,14 @@ export default function FocusMode({
     const storage = typeof window !== 'undefined' ? window.localStorage : null
     const { state, completedMode } = loadFocusState(storage, storageKey, Date.now(), durations)
     const reconciled = reconcileFocusTask(state, tasks)
+    const initialState =
+      initialTaskId && tasks.some((t) => t.id === initialTaskId)
+        ? selectFocusTask(reconciled, initialTaskId)
+        : reconciled
     if (completedMode === 'work') {
-      hydratedCompletedRef.current = { completedMode, state: reconciled }
+      hydratedCompletedRef.current = { completedMode, state: initialState }
     }
-    return reconciled
+    return initialState
   })
   const [statusAnnouncement, setStatusAnnouncement] = useState<string>('')
   const closeButtonRef = useRef<HTMLButtonElement>(null)

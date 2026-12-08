@@ -24,13 +24,14 @@ interface TaskModalProps {
   onClose: () => void
   onSave: (task: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[]) => Promise<void>
   onDelete?: (id: string) => Promise<void>
+  onFocusTask?: (id: string) => void
   task?: Task | null
   defaultDate?: string
   defaultTime?: string
   existingSubtasks?: Subtask[]
 }
 
-export default function TaskModal({ isOpen, onClose, onSave, onDelete, task, defaultDate, defaultTime, existingSubtasks = [] }: TaskModalProps) {
+export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTask, task, defaultDate, defaultTime, existingSubtasks = [] }: TaskModalProps) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
@@ -738,6 +739,17 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, task, def
                     Delete
                   </button>
                 )
+              )}
+              {task && !task.completed && onFocusTask && !confirmingDelete && (
+                <button
+                  type="button"
+                  disabled={saving || deleting}
+                  onClick={() => onFocusTask(task.id)}
+                  aria-label="Focus on this task"
+                  className="px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded transition-colors"
+                >
+                  Focus
+                </button>
               )}
               <button
                 type="button"
