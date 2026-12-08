@@ -349,7 +349,7 @@ export default function DayView({
                 >
                   <div className="flex items-center">
                     <div className="w-16 sm:w-20 flex-shrink-0 pr-2 text-right">
-                      <span className="text-xs font-medium text-red-500">
+                      <span className="text-[11px] font-medium text-red-500 bg-white dark:bg-black px-1 rounded whitespace-nowrap tabular-nums">
                         {format(currentTime, 'h:mm a')}
                       </span>
                     </div>

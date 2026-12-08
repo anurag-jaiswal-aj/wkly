@@ -87,7 +87,7 @@ export default function StatsPanel({
                         <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
                           Completion Rate
                         </div>
-                        <div className="text-2xl font-light">{taskStats.completionRate}%</div>
+                        <div className="text-2xl font-light tabular-nums">{taskStats.completionRate}%</div>
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                           {taskStats.completedWeekTasks} of {taskStats.totalWeekTasks} tasks
                         </div>
@@ -98,7 +98,7 @@ export default function StatsPanel({
                         <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
                           Avg Tasks / Day
                         </div>
-                        <div className="text-2xl font-light">{taskStats.avgTasksPerDay}</div>
+                        <div className="text-2xl font-light tabular-nums">{taskStats.avgTasksPerDay}</div>
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                           {taskStats.recurringCompletedCount > 0
                             ? `${taskStats.recurringCompletedCount} recurring done`
@@ -111,7 +111,7 @@ export default function StatsPanel({
                         <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
                           Focus Time
                         </div>
-                        <div className="text-2xl font-light">{focusStats.formattedDuration}</div>
+                        <div className="text-2xl font-light tabular-nums">{focusStats.formattedDuration}</div>
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                           {focusStats.sessionsCompleted}{' '}
                           {focusStats.sessionsCompleted === 1 ? 'session' : 'sessions'} · this browser
@@ -123,7 +123,7 @@ export default function StatsPanel({
                         <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
                           Active Streak
                         </div>
-                        <div className="text-2xl font-light">
+                        <div className="text-2xl font-light tabular-nums">
                           {taskStats.streak} {taskStats.streak === 1 ? 'day' : 'days'}
                         </div>
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">in loaded view</div>

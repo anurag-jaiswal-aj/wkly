@@ -195,6 +195,7 @@ export default function MonthView({
   tasks,
   onTaskEdit,
   onTaskToggle,
+  onTaskDelete,
   onAddTask,
   onTaskReorder,
   sortByPriority = false,
@@ -366,6 +367,14 @@ export default function MonthView({
                     }`}
                   >
                     {task.title}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTaskDelete(task.id)}
+                    aria-label={`Delete task: ${task.title}`}
+                    className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded text-gray-400 hover:text-gray-900 dark:hover:text-gray-100"
+                  >
+                    <span className="material-symbols-outlined text-base" aria-hidden="true">close</span>
                   </button>
                 </div>
               ))}
