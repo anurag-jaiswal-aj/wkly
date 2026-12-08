@@ -38,6 +38,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
   const [reminderTime, setReminderTime] = useState('')
   const [isDateUserEdited, setIsDateUserEdited] = useState(false)
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | null | undefined>(undefined)
+  const [completed, setCompleted] = useState(false)
   const [recurrence, setRecurrence] = useState<'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly'>('none')
   const [subtasks, setSubtasks] = useState<SubtaskDraft[]>([])
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
@@ -93,6 +94,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         }
         setIsDateUserEdited(true)
         setPriority(task.priority)
+        setCompleted(Boolean(task.completed))
         setRecurrence(task.recurrence || 'none')
         setSubtasks(toSubtaskDrafts(existingSubtasks))
         setSelectedTags(task.tags || [])
@@ -208,7 +210,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         date,
         reminder_time: reminderTime ? formatReminderInstant(date, reminderTime) : null,
         reminder_enabled: Boolean(reminderTime),
-        completed: task?.completed || false,
+        completed,
         order_index: task?.order_index || 0,
         priority: priority ?? null,
         recurrence: recurrence === 'none' ? null : recurrence,
@@ -389,10 +391,30 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
           aria-modal="true"
           aria-labelledby="task-modal-title"
         >
-          <div className="flex items-center justify-between mb-6">
-            <h2 id="task-modal-title" className="text-xl font-light">
-              {task ? 'Edit Task' : 'New Task'}
-            </h2>
+          <div className="flex items-center justify-between gap-3 mb-6">
+            <div className="flex items-center gap-3">
+              <h2 id="task-modal-title" className="text-xl font-light">
+                {task ? 'Edit Task' : 'New Task'}
+              </h2>
+              {task && (
+                <button
+                  type="button"
+                  onClick={() => setCompleted((prev) => !prev)}
+                  aria-pressed={completed}
+                  aria-label={completed ? 'Mark task as incomplete' : 'Mark task as complete'}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
+                    completed
+                      ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black border-gray-900 dark:border-gray-100'
+                      : 'bg-white dark:bg-gray-950 text-gray-700 dark:text-gray-300 border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                    {completed ? 'check_circle' : 'radio_button_unchecked'}
+                  </span>
+                  {completed ? 'Completed' : 'Mark Complete'}
+                </button>
+              )}
+            </div>
             <div className="flex items-center gap-2">
               {!task && (
                 <button

@@ -559,5 +559,29 @@ test.describe('App smoke tests', () => {
     await expect(page.getByText(/removes only this occurrence/i)).toBeVisible()
     await page.getByRole('button', { name: 'Cancel' }).click()
   })
+
+  test('TaskModal displays completion toggle and saves completed state', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Modal Complete Task ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+
+    const completeToggle = dialog.getByRole('button', { name: 'Mark task as complete' })
+    await expect(completeToggle).toBeVisible()
+    await completeToggle.click()
+    await expect(dialog.getByRole('button', { name: 'Mark task as incomplete' })).toBeVisible()
+
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toBeVisible()
+  })
 })
 
