@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { Task } from '@/types'
 import { format, isToday, parseISO } from 'date-fns'
@@ -25,6 +25,7 @@ import {
 
 interface FocusModeProps {
   tasks: Task[]
+  pinnedTask?: Task | null
   onClose: () => void
   onToggle: (id: string) => void
   userId?: string | null
@@ -35,6 +36,7 @@ interface FocusModeProps {
 
 export default function FocusMode({
   tasks,
+  pinnedTask = null,
   onClose,
   onToggle,
   userId,
@@ -42,14 +44,18 @@ export default function FocusMode({
   durations = DEFAULT_FOCUS_DURATIONS,
   onFocusSessionRecorded,
 }: FocusModeProps) {
+  const availableTasks = useMemo(
+    () => (pinnedTask && !tasks.some((t) => t.id === pinnedTask.id) ? [pinnedTask, ...tasks] : tasks),
+    [pinnedTask, tasks]
+  )
   const storageKey = getFocusStorageKey(userId)
   const hydratedCompletedRef = useRef<{ completedMode: 'work' | 'break' | null; state: FocusTimerState } | null>(null)
   const [timerState, setTimerState] = useState<FocusTimerState>(() => {
     const storage = typeof window !== 'undefined' ? window.localStorage : null
     const { state, completedMode } = loadFocusState(storage, storageKey, Date.now(), durations)
-    const reconciled = reconcileFocusTask(state, tasks)
+    const reconciled = reconcileFocusTask(state, availableTasks)
     const initialState =
-      initialTaskId && tasks.some((t) => t.id === initialTaskId)
+      initialTaskId && availableTasks.some((t) => t.id === initialTaskId)
         ? selectFocusTask(reconciled, initialTaskId)
         : reconciled
     if (completedMode === 'work') {
@@ -158,10 +164,10 @@ export default function FocusMode({
   // Clear focusedTaskId if the associated task is deleted
   useEffect(() => {
     setTimerState((prev) => {
-      const next = reconcileFocusTask(prev, tasks)
+      const next = reconcileFocusTask(prev, availableTasks)
       return next === prev ? prev : next
     })
-  }, [tasks])
+  }, [availableTasks])
 
   const [pendingCompletion, setPendingCompletion] = useState<{
     completedMode: 'work' | 'break'
@@ -240,10 +246,13 @@ export default function FocusMode({
     return () => document.removeEventListener('visibilitychange', handleVisibility)
   }, [advanceTimer])
 
-  const todayTasks = tasks.filter((task) => isToday(parseISO(task.date)))
-  const pendingTasks = todayTasks.filter((t) => !t.completed)
-  const completedTasks = todayTasks.filter((t) => t.completed)
-  const focusedTask = todayTasks.find((t) => t.id === timerState.focusedTaskId) || null
+  const todayTasks = availableTasks.filter((task) => isToday(parseISO(task.date)))
+  const pinnedNonTodayTask =
+    pinnedTask && !isToday(parseISO(pinnedTask.date)) ? pinnedTask : null
+  const visibleTasks = pinnedNonTodayTask ? [pinnedNonTodayTask, ...todayTasks] : todayTasks
+  const pendingTasks = visibleTasks.filter((t) => !t.completed)
+  const completedTasks = visibleTasks.filter((t) => t.completed)
+  const focusedTask = visibleTasks.find((t) => t.id === timerState.focusedTaskId) || null
 
   const toggleTimer = () => {
     const now = Date.now()

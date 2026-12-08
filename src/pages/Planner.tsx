@@ -990,6 +990,7 @@ export default function Planner() {
         <Suspense fallback={null}>
           <FocusMode
             tasks={todayTasks}
+            pinnedTask={focusTaskId ? tasks.find((t) => t.id === focusTaskId) ?? null : null}
             userId={user?.id}
             initialTaskId={focusTaskId}
             onClose={() => {
