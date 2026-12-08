@@ -7,8 +7,13 @@ import {
   tickFocusTimer,
   selectFocusTask,
   reconcileFocusTask,
+  getDisplaySeconds,
   formatFocusClock,
   getFocusProgressPercent,
+  getFocusStorageKey,
+  getFocusHistoryStorageKey,
+  loadFocusHistory,
+  recordCompletedFocusSession,
   saveFocusState,
   loadFocusState,
   FocusDurations,
@@ -162,4 +167,77 @@ assertEqual(midnightLoaded.completedMode, 'work', 'Expired midnight-crossing wor
 assertEqual(midnightLoaded.state.pomodoroCount, 0, 'New day resets pomodoroCount to 0')
 console.log('[PASS] 12. Midnight-crossing expired work session is detected on loadFocusState')
 
-console.log('\nAll 12 focus timer & session accounting tests passed!')
+// 13. Midnight-crossing still-running work session continues across midnight
+const lateNightStillRunning = startFocusTimer(
+  { ...createInitialFocusState(lateNightMs, durations), pomodoroCount: 3, focusedTaskId: 'task-midnight' },
+  lateNightMs
+)
+saveFocusState(midnightStorage, 'k-midnight-active', lateNightStillRunning)
+const justAfterMidnightMs = new Date('2026-12-08T00:05:00').getTime()
+const midnightActiveLoaded = loadFocusState(midnightStorage, 'k-midnight-active', justAfterMidnightMs, durations)
+assertEqual(midnightActiveLoaded.completedMode, null, 'Active midnight-crossing session is not completed early')
+assertEqual(midnightActiveLoaded.state.status, 'running', 'Active midnight-crossing session remains running')
+assertEqual(midnightActiveLoaded.state.remainingMs, 10 * 60_000, 'Active midnight-crossing session preserves remaining time')
+assertEqual(midnightActiveLoaded.state.pomodoroCount, 0, 'New day resets pomodoroCount to 0')
+assertEqual(midnightActiveLoaded.state.focusedTaskId, 'task-midnight', 'Active midnight-crossing session preserves focusedTaskId')
+console.log('[PASS] 13. Midnight-crossing active work session continues with reconciled remaining time')
+
+// 14. Session history deduplication, malformed JSON & quota handling
+const historyMap = new Map<string, string>()
+const historyStorage = {
+  getItem: (k: string) => historyMap.get(k) ?? null,
+  setItem: (k: string, v: string) => {
+    historyMap.set(k, v)
+  },
+}
+const hKey = getFocusHistoryStorageKey('user-1')
+const rec1 = { id: 'sess-1', completedAtMs: Date.now(), date: '2026-12-08', durationSeconds: 1500, taskId: 't1' }
+assertEqual(recordCompletedFocusSession(historyStorage, hKey, rec1).length, 1, 'Records first session')
+assertEqual(recordCompletedFocusSession(historyStorage, hKey, rec1).length, 1, 'Duplicate session id is idempotent')
+assertEqual(loadFocusHistory(historyStorage, hKey).length, 1, 'History deduplicates by session id')
+historyStorage.setItem(hKey, 'not-json')
+assertEqual(loadFocusHistory(historyStorage, hKey).length, 0, 'Corrupted history JSON returns empty array')
+assertEqual(recordCompletedFocusSession(brokenStorage, hKey, rec1).length, 1, 'Throwing storage returns in-memory array without throwing')
+console.log('[PASS] 14. Session history deduplication and resilience')
+
+// 15. User-scoped storage key isolation
+assert(getFocusStorageKey('user-a') !== getFocusStorageKey('user-b'), 'Focus state keys are user-scoped')
+assert(getFocusStorageKey(null) !== getFocusStorageKey('user-a'), 'Anon key is isolated from user key')
+assert(getFocusHistoryStorageKey('user-a') !== getFocusHistoryStorageKey('user-b'), 'Focus history keys are user-scoped')
+assert(getFocusHistoryStorageKey(undefined) !== getFocusHistoryStorageKey('user-a'), 'Anon history key is isolated from user key')
+console.log('[PASS] 15. User-scoped storage key isolation')
+
+// 16. loadFocusState corruption & invariant sanitization
+const edgeMap = new Map<string, string>()
+const edgeStorage = {
+  getItem: (k: string) => edgeMap.get(k) ?? null,
+  setItem: (k: string, v: string) => {
+    edgeMap.set(k, v)
+  },
+}
+edgeStorage.setItem('corrupt', '{bad json')
+assertEqual(loadFocusState(edgeStorage, 'corrupt', t0, durations).state.status, 'idle', 'Corrupted JSON falls back to idle')
+edgeStorage.setItem('no-deadline', JSON.stringify({
+  mode: 'work',
+  status: 'running',
+  remainingMs: 99999999,
+  deadlineMs: null,
+  pomodoroCount: -5,
+  focusedTaskId: null,
+  sessionDate: '2026-12-08',
+}))
+const sanitized = loadFocusState(edgeStorage, 'no-deadline', new Date('2026-12-08T12:00:00').getTime(), durations)
+assertEqual(sanitized.state.status, 'paused', 'Running without deadlineMs degrades to paused')
+assertEqual(sanitized.state.remainingMs, 25 * 60_000, 'remainingMs is clamped to mode max')
+assertEqual(sanitized.state.pomodoroCount, 0, 'Negative pomodoroCount is clamped to 0')
+console.log('[PASS] 16. loadFocusState corruption and invariant sanitization')
+
+// 17. Sub-second ceiling display formatting
+assertEqual(getDisplaySeconds(1), 1, '1ms displays as 1s')
+assertEqual(formatFocusClock(1), '00:01', '1ms formats as 00:01')
+assertEqual(getDisplaySeconds(0), 0, '0ms displays as 0s')
+assertEqual(formatFocusClock(0), '00:00', '0ms formats as 00:00')
+assertEqual(getDisplaySeconds(-500), 0, 'Negative ms clamps to 0s')
+console.log('[PASS] 17. Sub-second ceiling display formatting')
+
+console.log('\nAll 17 focus timer & session accounting tests passed!')

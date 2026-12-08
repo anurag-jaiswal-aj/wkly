@@ -311,6 +311,24 @@ export function loadFocusState(
     const today = format(new Date(nowMs), 'yyyy-MM-dd')
     const focusedTaskId = typeof parsed.focusedTaskId === 'string' ? parsed.focusedTaskId : null
     if (parsed.sessionDate !== today) {
+      const stillRunning =
+        parsed.status === 'running' &&
+        typeof parsed.deadlineMs === 'number' &&
+        parsed.deadlineMs > nowMs
+      if (stillRunning) {
+        const mode: TimerMode = parsed.mode === 'break' ? 'break' : 'work'
+        const maxMs = getModeDurationMs(mode, durations)
+        const hydrated: FocusTimerState = {
+          mode,
+          status: 'running',
+          remainingMs: Math.min(Math.max(0, parsed.deadlineMs! - nowMs), maxMs),
+          deadlineMs: parsed.deadlineMs!,
+          pomodoroCount: 0,
+          focusedTaskId,
+          sessionDate: today,
+        }
+        return tickFocusTimer(hydrated, nowMs, durations)
+      }
       const expiredWork =
         parsed.status === 'running' &&
         parsed.mode === 'work' &&

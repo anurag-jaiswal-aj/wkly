@@ -163,21 +163,24 @@ export default function FocusMode({
     nowMs: number
     focusedTaskId: string | null
   } | null>(null)
+  const timerStateRef = useRef(timerState)
+  timerStateRef.current = timerState
 
   const advanceTimer = useCallback(() => {
-    setTimerState((prev) => {
-      const nowMs = Date.now()
-      const { state: next, completedMode } = tickFocusTimer(prev, nowMs, durations)
-      if (completedMode) {
-        setPendingCompletion({
-          completedMode,
-          sessionId: `focus-${prev.deadlineMs ?? nowMs}`,
-          nowMs,
-          focusedTaskId: prev.focusedTaskId,
-        })
-      }
-      return next
-    })
+    const prev = timerStateRef.current
+    const nowMs = Date.now()
+    const { state: next, completedMode } = tickFocusTimer(prev, nowMs, durations)
+    if (next !== prev) {
+      setTimerState(next)
+    }
+    if (completedMode) {
+      setPendingCompletion({
+        completedMode,
+        sessionId: `focus-${prev.deadlineMs ?? nowMs}`,
+        nowMs,
+        focusedTaskId: prev.focusedTaskId,
+      })
+    }
   }, [durations])
 
   useEffect(() => {
