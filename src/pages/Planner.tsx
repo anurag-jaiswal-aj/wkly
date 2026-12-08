@@ -373,6 +373,21 @@ export default function Planner() {
     setShowSignOutConfirm(false)
   }, [signOut, toast])
 
+  const handleMoveToToday = useCallback(async (task: Task) => {
+    const todayStr = format(new Date(), 'yyyy-MM-dd')
+    const updates: Partial<Task> = {
+      date: todayStr,
+      version: task.version,
+      ...(task.reminder_time ? { reminder_time: syncReminderDate(task.reminder_time, todayStr) } : {}),
+    }
+    const { error } = await updateTask(task.id, updates)
+    if (error) {
+      toast.showError('Failed to reschedule task')
+    } else {
+      toast.showSuccess('Moved to today')
+    }
+  }, [updateTask, toast])
+
   // Memoize filter function to avoid recreating on every render
   const applyFilters = useCallback((taskList: Task[]) => {
     let filtered = taskList
@@ -954,6 +969,46 @@ export default function Planner() {
                   ))
                 )}
               </div>
+            </div>
+          </div>
+        ) : showOverdueOnly ? (
+          <div className="h-full overflow-y-auto p-4 sm:p-6">
+            <div className="max-w-3xl mx-auto">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-base sm:text-lg font-light text-gray-700 dark:text-gray-300">
+                  Overdue ({filteredTasks.length})
+                </h2>
+              </div>
+              {filteredTasks.length === 0 ? (
+                <div className="text-center py-12 text-gray-400">
+                  <div className="mb-2 text-xl font-light">All caught up</div>
+                  <p className="text-sm">No overdue tasks remaining.</p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {filteredTasks.map((task) => (
+                    <div key={task.id} className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <TaskCard
+                          task={task}
+                          onEdit={handleTaskEdit}
+                          onToggle={toggleTaskComplete}
+                          onDelete={deleteTask}
+                          showDate={true}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleMoveToToday(task)}
+                        aria-label={`Move "${task.title}" to today`}
+                        className="self-start sm:self-center px-3 py-1.5 text-xs font-medium rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                      >
+                        Move to today
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : viewMode === 'day' ? (

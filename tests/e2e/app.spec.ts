@@ -323,6 +323,11 @@ test.describe('App smoke tests', () => {
     await expect(page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`)).toBeVisible()
     await expect(page.locator(`button[aria-label="Edit task: ${todayTitle}"]`)).toHaveCount(0)
 
+    // Move overdue task to today in one click
+    await page.getByRole('button', { name: `Move "${overdueTitle}" to today` }).click()
+    await expect(page.getByText('All caught up')).toBeVisible()
+    await expect(overdueBtn).toHaveCount(0)
+
     await page.getByRole('button', { name: 'Clear all filters' }).click()
     await expect(page.locator(`button[aria-label="Edit task: ${todayTitle}"]`)).toBeVisible()
     await expect(page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`)).toBeVisible()
