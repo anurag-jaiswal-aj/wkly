@@ -632,6 +632,9 @@ export function useTasks(
         for (const key of Object.keys(patchWithoutVersion)) {
           baseSnapshot[key] = targetRecord[key] ?? null
         }
+        if (_tagIds !== undefined) {
+          baseSnapshot.tag_ids = targetTask.tags?.map((t) => t.id) ?? []
+        }
       }
       onQueueOffline({
         action: 'update',

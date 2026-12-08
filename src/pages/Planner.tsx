@@ -1408,9 +1408,10 @@ export default function Planner() {
                     'Task'
                   const isToggle = dataObj.rpc === 'toggle_task_complete'
                   const isUpdate = item.action === 'update' && !isToggle
+                  const availableTagIds = new Set(allTags.map((t) => t.id))
                   const updateAnalysis =
                     item.failureReason === 'conflict' && isUpdate
-                      ? analyzeUpdateConflict(item.baseSnapshot, dataObj, serverTask)
+                      ? analyzeUpdateConflict(item.baseSnapshot, dataObj, serverTask, availableTagIds)
                       : null
                   const actionLabel = isToggle
                     ? dataObj.p_completed
@@ -1454,7 +1455,15 @@ export default function Planner() {
                             <button
                               type="button"
                               disabled={isSyncing}
-                              onClick={() => rebaseQueueItem(item.id, serverTask.version!)}
+                              onClick={() =>
+                                rebaseQueueItem(
+                                  item.id,
+                                  serverTask.version!,
+                                  updateAnalysis?.mergedTagIds
+                                    ? { p_tag_ids: updateAnalysis.mergedTagIds }
+                                    : undefined
+                                )
+                              }
                               className="px-2 py-1 rounded bg-black text-white dark:bg-white dark:text-black font-medium hover:opacity-90 disabled:opacity-50"
                             >
                               Reapply
@@ -1469,7 +1478,7 @@ export default function Planner() {
                           </button>
                         </div>
                       </div>
-                      {updateAnalysis && updateAnalysis.fields.length > 0 && (
+                      {updateAnalysis && (updateAnalysis.fields.length > 0 || updateAnalysis.collections.length > 0) && (
                         <div className="border-t border-gray-200 dark:border-gray-800 pt-1.5 space-y-1 text-[11px]">
                           {updateAnalysis.fields.slice(0, 4).map((f) => (
                             <div key={f.key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -1480,6 +1489,17 @@ export default function Planner() {
                               {serverTask && (
                                 <span className="text-gray-500 dark:text-gray-400 truncate max-w-[140px]">
                                   Server: {formatConflictValue(f.serverValue)}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                          {updateAnalysis.collections.map((c) => (
+                            <div key={c.key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="font-medium">{c.label}:</span>
+                              <span>Yours: {c.localCount}</span>
+                              {serverTask && (
+                                <span className="text-gray-500 dark:text-gray-400">
+                                  Server: {c.serverCount}
                                 </span>
                               )}
                             </div>

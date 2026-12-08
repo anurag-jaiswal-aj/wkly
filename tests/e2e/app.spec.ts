@@ -726,6 +726,47 @@ test.describe('App smoke tests', () => {
     await expect(page.getByText('1 offline change conflicted with newer server edits')).toHaveCount(0)
   })
 
+  test('Offline subtask update_task PT409 requires manual discard and shows collection counts', async ({ page, context }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Subtask Conflict ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    // Go offline and add a subtask in TaskModal
+    await context.setOffline(true)
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('New checklist item').fill('Offline step 1')
+    await dialog.getByRole('button', { name: 'Add' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Inject PT409 on update_task when coming back online
+    await page.route('**/rest/v1/rpc/update_task', async (route) => {
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'PT409', message: 'Version conflict' }),
+      })
+    })
+
+    await context.setOffline(false)
+    await expect(page.getByText('1 offline change conflicted with newer server edits')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Details' }).click()
+    await expect(page.getByText('Subtasks:')).toBeVisible()
+    await expect(page.getByText('Yours: 1')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Reapply' })).toHaveCount(0)
+
+    await page.unroute('**/rest/v1/rpc/update_task')
+    await page.getByRole('button', { name: 'Refresh & Discard' }).click()
+    await expect(page.getByText('1 offline change conflicted with newer server edits')).toHaveCount(0)
+  })
+
   test('Offline update_task PT409 shows field-level diff and safely reapplies non-conflicting edit', async ({ page, context }) => {
     const utils = await import('./utils')
     await utils.createAndSignInTestUser(page)

@@ -15,10 +15,19 @@ export interface FieldComparison {
   status: FieldConflictStatus
 }
 
+export interface CollectionComparison {
+  key: 'subtasks' | 'tags'
+  label: string
+  localCount: number
+  serverCount: number
+}
+
 export interface UpdateConflictAnalysis {
   hasBaseSnapshot: boolean
   hasCollections: boolean
   fields: FieldComparison[]
+  collections: CollectionComparison[]
+  mergedTagIds?: string[]
   canSafeReapply: boolean
   allConverged: boolean
 }
@@ -48,7 +57,8 @@ export function formatConflictValue(value: unknown): string {
 export function analyzeUpdateConflict(
   baseSnapshot: Record<string, unknown> | undefined,
   dataObj: Record<string, unknown>,
-  serverTask: Task | undefined
+  serverTask: Task | undefined,
+  availableTagIds?: Set<string>
 ): UpdateConflictAnalysis {
   const hasBaseSnapshot = Boolean(baseSnapshot && typeof baseSnapshot === 'object')
   const hasSubtaskChange =
@@ -58,6 +68,56 @@ export function analyzeUpdateConflict(
     Array.isArray(dataObj.p_tag_ids) &&
     (dataObj.p_tag_ids.length > 0 || (serverTask?.tags?.length ?? 0) > 0)
   const hasCollections = hasSubtaskChange || hasTagChange
+
+  const collections: CollectionComparison[] = []
+  if (hasSubtaskChange) {
+    collections.push({
+      key: 'subtasks',
+      label: 'Subtasks',
+      localCount: Array.isArray(dataObj.p_subtasks) ? dataObj.p_subtasks.length : 0,
+      serverCount: serverTask?.subtasks?.length ?? 0,
+    })
+  }
+  if (hasTagChange) {
+    collections.push({
+      key: 'tags',
+      label: 'Tags',
+      localCount: Array.isArray(dataObj.p_tag_ids) ? dataObj.p_tag_ids.length : 0,
+      serverCount: serverTask?.tags?.length ?? 0,
+    })
+  }
+
+  let tagConflict = false
+  let mergedTagIds: string[] | undefined
+  if (hasTagChange) {
+    const baseTagArr = Array.isArray(baseSnapshot?.tag_ids) ? (baseSnapshot.tag_ids as string[]) : null
+    if (!hasBaseSnapshot || !baseTagArr || !serverTask) {
+      tagConflict = true
+    } else {
+      const baseSet = new Set(baseTagArr)
+      const localSet = new Set((dataObj.p_tag_ids as string[]) ?? [])
+      const serverSet = new Set(serverTask.tags?.map((t) => t.id) ?? [])
+
+      const localAdded = [...localSet].filter((id) => !baseSet.has(id))
+      const localRemoved = new Set([...baseSet].filter((id) => !localSet.has(id)))
+      const serverAdded = [...serverSet].filter((id) => !baseSet.has(id))
+      const serverRemoved = new Set([...baseSet].filter((id) => !serverSet.has(id)))
+
+      const addRemoveOverlap =
+        localAdded.some((id) => serverRemoved.has(id)) ||
+        serverAdded.some((id) => localRemoved.has(id))
+      const missingAddedTag =
+        availableTagIds !== undefined && localAdded.some((id) => !availableTagIds.has(id))
+
+      if (addRemoveOverlap || missingAddedTag) {
+        tagConflict = true
+      } else {
+        mergedTagIds = [...new Set([...serverSet, ...localAdded])].filter(
+          (id) => !localRemoved.has(id)
+        )
+      }
+    }
+  }
 
   const patchObj =
     dataObj.p_patch && typeof dataObj.p_patch === 'object'
@@ -110,13 +170,16 @@ export function analyzeUpdateConflict(
   const canSafeReapply =
     hasBaseSnapshot &&
     Boolean(serverTask) &&
-    !hasCollections &&
+    !hasSubtaskChange &&
+    !tagConflict &&
     !hasSameFieldConflict
 
   return {
     hasBaseSnapshot,
     hasCollections,
     fields,
+    collections,
+    mergedTagIds,
     canSafeReapply,
     allConverged,
   }

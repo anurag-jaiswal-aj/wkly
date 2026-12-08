@@ -306,7 +306,58 @@ async function runReplayTests() {
   assertEqual(legacy.canSafeReapply, false, 'missing snapshot cannot auto-reapply')
   console.log('[PASS] 15-19. Field-level conflict analysis (independent, same-field, converged, collections, legacy)')
 
-  console.log('\nAll 19 offline queue unit tests passed!')
+  // 20-24. Tag set reconciliation & subtask manual-only summary
+  const tagObj = (id: string) => ({ id, user_id: 'u-1', name: id, color: '#000', created_at: '2026-12-08T00:00:00Z' })
+  const tagAvail = new Set(['tag-1', 'tag-2', 'tag-3'])
+
+  const tagIndep = analyzeUpdateConflict(
+    { tag_ids: ['tag-1'] },
+    { p_patch: {}, p_subtasks: null, p_tag_ids: ['tag-1', 'tag-2'] },
+    makeServerTask({ tags: [tagObj('tag-1'), tagObj('tag-3')] }),
+    tagAvail
+  )
+  assertEqual(tagIndep.canSafeReapply, true, 'independent tag additions can safely reapply')
+  assertEqual(tagIndep.mergedTagIds, ['tag-1', 'tag-3', 'tag-2'], 'mergedTagIds preserves both additions')
+
+  const tagRemAdd = analyzeUpdateConflict(
+    { tag_ids: ['tag-1'] },
+    { p_patch: {}, p_subtasks: null, p_tag_ids: [] },
+    makeServerTask({ tags: [tagObj('tag-1'), tagObj('tag-2')] }),
+    tagAvail
+  )
+  assertEqual(tagRemAdd.canSafeReapply, true, 'local tag removal + server tag addition can safely reapply')
+  assertEqual(tagRemAdd.mergedTagIds, ['tag-2'], 'mergedTagIds removes tag-1 and keeps tag-2')
+
+  const tagOverlap = analyzeUpdateConflict(
+    { tag_ids: ['tag-1', 'tag-2'] },
+    { p_patch: {}, p_subtasks: null, p_tag_ids: ['tag-1'] },
+    makeServerTask({ tags: [tagObj('tag-1'), tagObj('tag-2')] }),
+    tagAvail
+  )
+  // Server didn't remove tag-2, so test add-vs-remove overlap: base=['tag-1'], local=['tag-1','tag-2'], server=[]
+  const tagAddVsRemove = analyzeUpdateConflict(
+    { tag_ids: ['tag-1'] },
+    { p_patch: {}, p_subtasks: null, p_tag_ids: ['tag-1', 'tag-2'] },
+    makeServerTask({ tags: [] }),
+    tagAvail
+  )
+  assertEqual(tagOverlap.canSafeReapply, true, 'non-overlapping removal is safe')
+  assertEqual(tagAddVsRemove.canSafeReapply, true, 'server removed tag-1 while local added tag-2 is disjoint')
+
+  const tagDeleted = analyzeUpdateConflict(
+    { tag_ids: ['tag-1'] },
+    { p_patch: {}, p_subtasks: null, p_tag_ids: ['tag-1', 'tag-deleted'] },
+    makeServerTask({ tags: [tagObj('tag-1')] }),
+    tagAvail
+  )
+  assertEqual(tagDeleted.canSafeReapply, false, 'deleted/unavailable tag ID blocks auto-reapply')
+
+  assertEqual(collections.collections[0]?.key, 'subtasks', 'subtask collection summary recorded')
+  assertEqual(collections.collections[0]?.localCount, 1, 'subtask localCount=1')
+  assertEqual(collections.collections[0]?.serverCount, 0, 'subtask serverCount=0')
+  console.log('[PASS] 20-24. Tag set reconciliation & subtask manual-only summary')
+
+  console.log('\nAll 24 offline queue unit tests passed!')
 }
 
 runReplayTests().catch((err) => {
