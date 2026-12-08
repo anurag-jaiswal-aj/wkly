@@ -295,5 +295,37 @@ test.describe('App smoke tests', () => {
     await expect(dialog).toBeVisible()
     await expect(dialog.locator('input[type="date"]')).toHaveValue(tomorrowIso)
   })
+
+  test('Overdue quick-filter surfaces incomplete past tasks and clears cleanly', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const todayTitle = `CurrentDay Task ${Date.now()}`
+    const overdueTitle = `PastDue Task ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, todayTitle)).toBe(true)
+    expect(await utils.createTaskQuickAdd(page, overdueTitle)).toBe(true)
+
+    // Reschedule overdueTitle to yesterday
+    const yesterdayIso = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+    await page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.locator('input[type="date"]').fill(yesterdayIso)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    const overdueBtn = page.getByRole('button', { name: /Show 1 overdue tasks/i })
+    await expect(overdueBtn).toBeVisible()
+    await overdueBtn.click()
+
+    await expect(page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`)).toBeVisible()
+    await expect(page.locator(`button[aria-label="Edit task: ${todayTitle}"]`)).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Clear all filters' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${todayTitle}"]`)).toBeVisible()
+    await expect(page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`)).toBeVisible()
+  })
 })
 

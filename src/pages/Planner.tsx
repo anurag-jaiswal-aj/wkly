@@ -105,6 +105,7 @@ export default function Planner() {
   const [filterTag, setFilterTag] = useState<string | null>(null)
   const [showCompleted, setShowCompleted] = useState(true)
   const [showTodayOnly, setShowTodayOnly] = useState(false)
+  const [showOverdueOnly, setShowOverdueOnly] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
 
@@ -401,8 +402,14 @@ export default function Planner() {
       filtered = filtered.filter(t => isToday(parseISO(t.date)))
     }
 
+    // Filter by overdue (incomplete tasks scheduled before today)
+    if (showOverdueOnly) {
+      const todayStr = format(new Date(), 'yyyy-MM-dd')
+      filtered = filtered.filter(t => !t.completed && t.date < todayStr)
+    }
+
     return filtered
-  }, [showCompleted, filterStatus, filterPriority, filterTag, showTodayOnly])
+  }, [showCompleted, filterStatus, filterPriority, filterTag, showTodayOnly, showOverdueOnly])
 
   // Keep active tag filter valid if the selected tag is deleted
   useEffect(() => {
@@ -784,7 +791,11 @@ export default function Planner() {
               Sort: Priority
             </button>
             <button
-              onClick={() => setShowTodayOnly(!showTodayOnly)}
+              onClick={() => {
+                const next = !showTodayOnly
+                setShowTodayOnly(next)
+                if (next) setShowOverdueOnly(false)
+              }}
               aria-label={showTodayOnly ? 'Show all days' : 'Show only today'}
               aria-pressed={showTodayOnly}
               className={`px-3 py-1.5 text-xs rounded transition-all ${
@@ -795,6 +806,30 @@ export default function Planner() {
             >
               Today Only
             </button>
+            {(() => {
+              const todayStr = format(new Date(), 'yyyy-MM-dd')
+              const overdueCount = tasks.filter(t => !t.completed && t.date < todayStr).length
+              if (overdueCount === 0 && !showOverdueOnly) return null
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showOverdueOnly
+                    setShowOverdueOnly(next)
+                    if (next) setShowTodayOnly(false)
+                  }}
+                  aria-label={showOverdueOnly ? 'Show all tasks' : `Show ${overdueCount} overdue tasks`}
+                  aria-pressed={showOverdueOnly}
+                  className={`px-3 py-1.5 text-xs rounded transition-all ${
+                    showOverdueOnly
+                      ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black'
+                      : 'bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800'
+                  }`}
+                >
+                  Overdue ({overdueCount})
+                </button>
+              )
+            })()}
             <button
               onClick={() => setShowCompleted(!showCompleted)}
               aria-label={showCompleted ? 'Hide completed tasks' : 'Show completed tasks'}
@@ -829,6 +864,7 @@ export default function Planner() {
               filterStatus !== 'all' ||
               filterTag !== null ||
               showTodayOnly ||
+              showOverdueOnly ||
               !showCompleted ||
               sortByPriority ||
               searchQuery.trim().length > 0) && (
@@ -839,6 +875,7 @@ export default function Planner() {
                   setFilterStatus('all')
                   setFilterTag(null)
                   setShowTodayOnly(false)
+                  setShowOverdueOnly(false)
                   setShowCompleted(true)
                   setSortByPriority(false)
                   setSearchQuery('')
