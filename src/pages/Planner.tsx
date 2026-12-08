@@ -767,8 +767,10 @@ export default function Planner() {
                 
                 if (result.error) {
                   toast.showError('Failed to create task')
+                  return false
                 } else {
                   toast.showSuccess('Task created successfully')
+                  return true
                 }
               }}
             />

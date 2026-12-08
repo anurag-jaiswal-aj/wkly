@@ -4,7 +4,7 @@ import { parseNaturalLanguage, getParseExamples, ParsedTask } from '@/utils/natu
 import { format, parseISO } from 'date-fns'
 
 interface QuickAddTaskProps {
-  onCreateTask: (task: ParsedTask) => void
+  onCreateTask: (task: ParsedTask) => void | boolean | Promise<void | boolean>
   defaultDate?: string
 }
 
@@ -12,6 +12,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
   const [input, setInput] = useState('')
   const [preview, setPreview] = useState<ParsedTask | null>(null)
   const [showExamples, setShowExamples] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -26,18 +27,25 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
     }
   }, [input, defaultDate])
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!input.trim()) return
+    if (!input.trim() || isSubmitting) return
 
     const parsed = parseNaturalLanguage(input)
     if (defaultDate && !parsed.date) {
       parsed.date = defaultDate
     }
-    
-    onCreateTask(parsed)
-    setInput('')
-    setPreview(null)
+
+    setIsSubmitting(true)
+    try {
+      const result = await onCreateTask(parsed)
+      if (result !== false) {
+        setInput('')
+        setPreview(null)
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const handleExampleClick = (example: string) => {
@@ -63,6 +71,11 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onFocus={() => !input && setShowExamples(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && showExamples) {
+                setShowExamples(false)
+              }
+            }}
             placeholder="Type naturally: 'Buy milk tomorrow at 3pm high priority'"
             className="w-full px-3.5 py-2 pr-11 text-sm border border-gray-300 dark:border-gray-700 rounded-lg
                      focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white focus:border-black dark:focus:border-white
@@ -73,7 +86,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
           />
           <button
             type="submit"
-            disabled={!input.trim()}
+            disabled={!input.trim() || isSubmitting}
             className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md
                      text-gray-900 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800
                      disabled:text-gray-300 dark:disabled:text-gray-700
