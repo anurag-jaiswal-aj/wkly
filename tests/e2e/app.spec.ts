@@ -238,9 +238,9 @@ test.describe('App smoke tests', () => {
     await page.locator(`button[aria-label="Edit task: ${originalTitle}"]`).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByRole('textbox').first()).toBeFocused()
 
     // Unchanged modal closes immediately on Escape
+    await expect(dialog.getByRole('textbox').first()).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
 

@@ -235,7 +235,7 @@ export default function MonthView({
   sortByPriority = false,
 }: MonthViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
-  const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null)
+  const [pendingDeleteTask, setPendingDeleteTask] = useState<{ id: string; title: string } | null>(null)
   const [selectedDateStr, setSelectedDateStr] = useState<string>(() => format(currentDate, 'yyyy-MM-dd'))
   const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
 
@@ -463,7 +463,7 @@ export default function MonthView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDeletingTaskId(task.id)}
+                    onClick={() => setPendingDeleteTask({ id: task.id, title: task.title })}
                     aria-label={`Delete task: ${task.title}`}
                     className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded text-gray-400 hover:text-gray-900 dark:hover:text-gray-100"
                   >
@@ -475,6 +475,22 @@ export default function MonthView({
           )}
         </div>
       </div>
+
+      {pendingDeleteTask && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            isOpen={true}
+            title="Delete Task"
+            message={`Are you sure you want to delete "${pendingDeleteTask.title}"? This action cannot be undone.`}
+            confirmText="Delete"
+            onConfirm={() => {
+              onTaskDelete(pendingDeleteTask.id)
+              setPendingDeleteTask(null)
+            }}
+            onClose={() => setPendingDeleteTask(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Desktop/Tablet Calendar Grid (>= md) */}
       <div className="hidden md:block flex-1 min-h-0 overflow-auto p-2 md:p-4">
@@ -531,23 +547,6 @@ export default function MonthView({
           </DragOverlay>
         </DndContext>
       </div>
-
-      {deletingTaskId && (
-        <Suspense fallback={null}>
-          <ConfirmDialog
-            isOpen={true}
-            title="Delete Task"
-            message="Are you sure you want to delete this task? This action cannot be undone."
-            confirmText="Delete"
-            onConfirm={() => {
-              const id = deletingTaskId
-              setDeletingTaskId(null)
-              onTaskDelete(id)
-            }}
-            onClose={() => setDeletingTaskId(null)}
-          />
-        </Suspense>
-      )}
     </div>
   )
 }
