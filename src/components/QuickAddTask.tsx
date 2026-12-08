@@ -17,7 +17,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
   useEffect(() => {
     if (input.trim()) {
       const parsed = parseNaturalLanguage(input)
-      if (defaultDate) {
+      if (defaultDate && !parsed.date) {
         parsed.date = defaultDate
       }
       setPreview(parsed)
@@ -31,7 +31,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
     if (!input.trim()) return
 
     const parsed = parseNaturalLanguage(input)
-    if (defaultDate) {
+    if (defaultDate && !parsed.date) {
       parsed.date = defaultDate
     }
     
@@ -47,7 +47,14 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
   }
 
   return (
-    <div className="relative">
+    <div
+      className="relative"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setShowExamples(false)
+        }
+      }}
+    >
       <form onSubmit={handleSubmit} className="relative">
         <div className="relative">
           <input
@@ -56,7 +63,6 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onFocus={() => !input && setShowExamples(true)}
-            onBlur={() => setTimeout(() => setShowExamples(false), 200)}
             placeholder="Type naturally: 'Buy milk tomorrow at 3pm high priority'"
             className="w-full px-3.5 py-2 pr-11 text-sm border border-gray-300 dark:border-gray-700 rounded-lg
                      focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white focus:border-black dark:focus:border-white
