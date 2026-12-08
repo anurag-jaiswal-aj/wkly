@@ -145,4 +145,21 @@ const fallbackLoad = loadFocusState(brokenStorage, 'k1', t0, durations)
 assertEqual(fallbackLoad.state.status, 'idle', 'Throwing getItem falls back to clean initial state')
 console.log('[PASS] 11. Storage failure degrades gracefully without throwing')
 
-console.log('\nAll 11 focus timer & session accounting tests passed!')
+// 12. Midnight-crossing expired work session is detected on loadFocusState
+const lateNightMs = new Date('2026-12-07T23:50:00').getTime()
+const midnightRunning = startFocusTimer(createInitialFocusState(lateNightMs, durations), lateNightMs)
+const midnightStorageMap = new Map<string, string>()
+const midnightStorage = {
+  getItem: (k: string) => midnightStorageMap.get(k) ?? null,
+  setItem: (k: string, v: string) => {
+    midnightStorageMap.set(k, v)
+  },
+}
+saveFocusState(midnightStorage, 'k-midnight', midnightRunning)
+const nextDayMs = new Date('2026-12-08T00:15:00').getTime()
+const midnightLoaded = loadFocusState(midnightStorage, 'k-midnight', nextDayMs, durations)
+assertEqual(midnightLoaded.completedMode, 'work', 'Expired midnight-crossing work session must report completedMode=work')
+assertEqual(midnightLoaded.state.pomodoroCount, 0, 'New day resets pomodoroCount to 0')
+console.log('[PASS] 12. Midnight-crossing expired work session is detected on loadFocusState')
+
+console.log('\nAll 12 focus timer & session accounting tests passed!')

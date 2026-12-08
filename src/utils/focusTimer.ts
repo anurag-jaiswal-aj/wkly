@@ -311,9 +311,14 @@ export function loadFocusState(
     const today = format(new Date(nowMs), 'yyyy-MM-dd')
     const focusedTaskId = typeof parsed.focusedTaskId === 'string' ? parsed.focusedTaskId : null
     if (parsed.sessionDate !== today) {
+      const expiredWork =
+        parsed.status === 'running' &&
+        parsed.mode === 'work' &&
+        typeof parsed.deadlineMs === 'number' &&
+        parsed.deadlineMs <= nowMs
       return {
         state: { ...fallback, focusedTaskId },
-        completedMode: null,
+        completedMode: expiredWork ? 'work' : null,
       }
     }
 
