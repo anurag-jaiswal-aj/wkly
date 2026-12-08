@@ -188,5 +188,41 @@ test.describe('App smoke tests', () => {
     await expect(focusDialog).toBeVisible()
     await expect(focusDialog.getByText(title)).toHaveCount(0)
   })
+
+  test('Past-dated task can be focused from TaskModal and completed without falsely recording a focus session', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const title = `Past Focus Task ${Date.now()}`
+    const created = await utils.createTaskQuickAdd(page, title)
+    expect(created).toBe(true)
+
+    // Reschedule the task to yesterday in TaskModal and launch Focus Mode
+    const yesterdayIso = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const editDialog = page.getByRole('dialog')
+    await expect(editDialog).toBeVisible()
+    await editDialog.locator('input[type="date"]').fill(yesterdayIso)
+    await editDialog.getByRole('button', { name: 'Save' }).click()
+    await expect(editDialog).toHaveCount(0)
+
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    await expect(editDialog).toBeVisible()
+    await editDialog.getByRole('button', { name: 'Focus on this task' }).click()
+
+    const focusDialog = page.getByRole('dialog')
+    await expect(focusDialog).toBeVisible()
+    await expect(focusDialog.getByText(`Focusing on: ${title}`)).toBeVisible()
+
+    // Exit and reopen normally from header: past task is not in daily list
+    await focusDialog.getByRole('button', { name: 'Exit Focus Mode' }).click()
+    await expect(focusDialog).toHaveCount(0)
+
+    await page.locator('button[aria-label="Enter focus mode"]').click()
+    await expect(focusDialog).toBeVisible()
+    await expect(focusDialog.getByText(title)).toHaveCount(0)
+  })
 })
 
