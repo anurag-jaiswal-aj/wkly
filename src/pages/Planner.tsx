@@ -540,7 +540,7 @@ export default function Planner() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 md:gap-4 text-xs md:text-sm">
-            <div className="hidden sm:block text-gray-500 dark:text-gray-400 truncate max-w-[140px] lg:max-w-[200px]">
+            <div className="hidden lg:block text-gray-500 dark:text-gray-400 truncate max-w-[140px] lg:max-w-[200px]">
               {user?.email}
             </div>
 

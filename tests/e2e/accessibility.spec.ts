@@ -203,10 +203,12 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.locator('button[aria-label="Add task at 10:00"]').click()
     await page.locator('#title').fill('Day Target Slot Task')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(page.getByText('Day Target Slot Task')).toBeVisible()
 
     await page.locator('button[aria-label="Add task at 09:00"]').click()
     await page.locator('#title').fill('Day Timed Task')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(page.getByText('Day Timed Task')).toBeVisible()
 
     // Day timed task item has accessible drag handle in the 9:00 AM slot
     const dayDragHandle = page.locator('button[aria-label="Drag task: Day Timed Task"]').first()

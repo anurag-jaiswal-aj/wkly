@@ -200,7 +200,10 @@ export default function MonthView({
   sortByPriority = false,
 }: MonthViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
+  const [selectedDateStr, setSelectedDateStr] = useState<string>(() => format(currentDate, 'yyyy-MM-dd'))
   const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
+
+  const selectedDayTasks = tasks.filter(t => t.date === selectedDateStr)
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -269,8 +272,110 @@ export default function MonthView({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Calendar Grid */}
-      <div className="flex-1 min-h-0 overflow-auto p-2 md:p-4">
+      {/* Mobile Selected-Day Month View (< md) */}
+      <div className="md:hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="p-2 border-b border-gray-200 dark:border-gray-800 flex-shrink-0">
+          <div className="grid grid-cols-7 mb-1">
+            {weekDays.map(day => (
+              <div
+                key={day}
+                className="text-center text-[11px] font-medium text-gray-500 dark:text-gray-400 py-1"
+              >
+                {day.slice(0, 2)}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-1" role="grid" aria-label="Select a day">
+            {days.map(day => {
+              const dStr = format(day, 'yyyy-MM-dd')
+              const dayTasks = tasks.filter(t => t.date === dStr)
+              const isSelected = dStr === selectedDateStr
+              const isInMonth = isSameMonth(day, currentDate)
+              const hasHigh = dayTasks.some(t => !t.completed && t.priority === 'high')
+              return (
+                <button
+                  key={dStr}
+                  type="button"
+                  onClick={() => setSelectedDateStr(dStr)}
+                  aria-pressed={isSelected}
+                  aria-label={`${format(day, 'MMMM d, yyyy')}, ${dayTasks.length} tasks`}
+                  className={`min-h-[44px] flex flex-col items-center justify-center rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
+                    isSelected
+                      ? 'bg-black text-white dark:bg-white dark:text-black font-semibold'
+                      : isToday(day)
+                      ? 'bg-gray-100 dark:bg-gray-900 font-semibold text-black dark:text-white'
+                      : isInMonth
+                      ? 'text-gray-900 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-900'
+                      : 'text-gray-400 dark:text-gray-600'
+                  }`}
+                >
+                  <span>{format(day, 'd')}</span>
+                  {dayTasks.length > 0 && (
+                    <span
+                      className={`mt-0.5 w-1.5 h-1.5 rounded-full ${
+                        hasHigh
+                          ? 'bg-red-500'
+                          : isSelected
+                          ? 'bg-white dark:bg-black'
+                          : 'bg-gray-400 dark:bg-gray-500'
+                      }`}
+                    />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2" role="region" aria-label={`Tasks for ${selectedDateStr}`}>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100">
+              {selectedDateStr}
+            </h3>
+            <button
+              type="button"
+              onClick={() => onAddTask(selectedDateStr)}
+              className="min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg bg-black text-white dark:bg-white dark:text-black"
+            >
+              + Add task
+            </button>
+          </div>
+          {selectedDayTasks.length === 0 ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400 py-4 text-center">
+              No tasks scheduled for this day.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {selectedDayTasks.map(task => (
+                <div
+                  key={task.id}
+                  className="flex items-center gap-2 p-2.5 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950"
+                >
+                  <input
+                    type="checkbox"
+                    checked={task.completed}
+                    onChange={(e) => onTaskToggle(task.id, e.target.checked)}
+                    aria-label={`Toggle ${task.title}`}
+                    className="w-4 h-4 rounded border-gray-300 dark:border-gray-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onTaskEdit(task)}
+                    className={`flex-1 text-left text-sm truncate ${
+                      task.completed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-gray-100'
+                    }`}
+                  >
+                    {task.title}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Desktop/Tablet Calendar Grid (>= md) */}
+      <div className="hidden md:block flex-1 min-h-0 overflow-auto p-2 md:p-4">
         <DndContext
           sensors={sensors}
           collisionDetection={closestCorners}
