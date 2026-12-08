@@ -660,6 +660,7 @@ export function useTasks(
 
       if (data) {
         const updated = data as Task
+        tasksRef.current = tasksRef.current.map(t => (t.id === id ? { ...t, ...updated } : t))
         setTasks(prevTasks =>
           prevTasks.map(t => (t.id === id ? { ...t, ...updated } : t))
         )

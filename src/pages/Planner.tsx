@@ -355,12 +355,29 @@ export default function Planner() {
 
         const subtasksPayload = toSubtasksPayload(subtasks)
         const tagIds = tags.map(tag => tag.id)
+        const completionChanged =
+          taskData.completed !== undefined && taskData.completed !== editingTask.completed
 
-        const result = await updateTask(editingTask.id, updates, subtasksPayload, tagIds, tags)
+        if (completionChanged) {
+          const { completed: nextCompleted, ...fieldUpdates } = updates
+          const result = await updateTask(editingTask.id, fieldUpdates, subtasksPayload, tagIds, tags)
 
-        if (result.error) {
-          toast.showError('Failed to update task')
-          throw result.error
+          if (result.error) {
+            toast.showError('Failed to update task')
+            throw result.error
+          }
+
+          const toggleResult = await toggleTaskComplete(editingTask.id, Boolean(nextCompleted))
+          if (toggleResult && 'error' in toggleResult && toggleResult.error) {
+            throw toggleResult.error
+          }
+        } else {
+          const result = await updateTask(editingTask.id, updates, subtasksPayload, tagIds, tags)
+
+          if (result.error) {
+            toast.showError('Failed to update task')
+            throw result.error
+          }
         }
 
         toast.showSuccess('Task updated successfully')

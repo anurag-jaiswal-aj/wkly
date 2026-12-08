@@ -584,6 +584,51 @@ test.describe('App smoke tests', () => {
     await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toBeVisible()
   })
 
+  test('TaskModal completion spawns next recurring occurrence once and reopening does not duplicate', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Modal Recurring ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    // Set recurrence to Daily
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    let dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('Repeat').selectOption('daily')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Complete via TaskModal
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Mark task as complete' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Completed occurrence + 1 spawned next-day occurrence
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toHaveCount(1)
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(1)
+
+    // Reopen completed occurrence via TaskModal -> should not spawn a duplicate
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).first().click()
+    dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Mark task as incomplete' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(2)
+
+    // Reload and verify persistence
+    await page.reload()
+    await utils.dismissOverlays(page)
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(2)
+  })
+
   test('Focus Mode displays focused task subtask checklist and progress', async ({ page }) => {
     const utils = await import('./utils')
     await utils.createAndSignInTestUser(page)
