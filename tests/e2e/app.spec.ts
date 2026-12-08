@@ -518,5 +518,22 @@ test.describe('App smoke tests', () => {
     await page.keyboard.type('?')
     await expect(dialog).toHaveCount(0)
   })
+
+  test('Focus Mode empty state offers Back to Planner action when no tasks are scheduled for today', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    await page.locator('button[aria-label="Enter focus mode"]').click()
+    await expect(page.getByText('No tasks scheduled for today')).toBeVisible()
+
+    const backBtn = page.getByRole('button', { name: 'Back to Planner' })
+    await expect(backBtn).toBeVisible()
+    await backBtn.click()
+
+    await expect(page.getByText('No tasks scheduled for today')).toHaveCount(0)
+    await expect(page.getByLabel('Quick add task')).toBeVisible()
+  })
 })
 

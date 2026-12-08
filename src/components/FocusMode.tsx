@@ -435,6 +435,13 @@ export default function FocusMode({
             <div className="text-center py-12 text-gray-500">
               <p className="text-sm">No tasks scheduled for today</p>
               <p className="text-xs mt-1">Enjoy your free time or add tasks in the planner</p>
+              <button
+                type="button"
+                onClick={onClose}
+                className="btn-secondary mt-4 text-xs px-3 py-1.5"
+              >
+                Back to Planner
+              </button>
             </div>
           ) : (
             <div className="space-y-6">
