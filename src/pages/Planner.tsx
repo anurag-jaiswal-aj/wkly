@@ -6,6 +6,7 @@ import { useTasks } from '@/hooks/useTasks'
 import { useTaskSlices } from '@/hooks/useTaskSlices'
 import { useTags } from '@/hooks/useTags'
 import { useTheme } from '@/hooks/useTheme'
+import { useNotifications, useReminderChecker } from '@/hooks/useNotifications'
 import { useToast } from '@/contexts/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
@@ -40,6 +41,14 @@ const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
 export default function Planner() {
   const { user, signOut } = useAuth()
   const toast = useToast()
+  const { showNotification } = useNotifications()
+  const handleTaskReminder = useCallback((task: Task) => {
+    showNotification(`Reminder: ${task.title}`, {
+      body: 'Scheduled task reminder',
+    })
+    toast.showInfo(`Reminder: ${task.title}`)
+  }, [showNotification, toast])
+
   const [weekStart, setWeekStart] = useState(new Date())
   const [viewMode, setViewMode] = useState<'week' | 'month' | 'day'>('week')
   const [searchQuery, setSearchQuery] = useState('')
@@ -101,6 +110,7 @@ export default function Planner() {
   const [defaultTime, setDefaultTime] = useState<string | undefined>(undefined)
   const [filterPriority, setFilterPriority] = useState<PriorityFilter>('all')
   const [sortByPriority, setSortByPriority] = useState(false)
+  useReminderChecker(tasks, handleTaskReminder, user?.id)
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'completed'>('all')
   const [filterTag, setFilterTag] = useState<string | null>(null)
   const [showCompleted, setShowCompleted] = useState(true)

@@ -83,7 +83,11 @@ export function useNotifications() {
   }
 }
 
-export function useReminderChecker(tasks: Task[], onReminder: (task: Task) => void) {
+export function useReminderChecker(
+  tasks: Task[],
+  onReminder: (task: Task) => void,
+  userId?: string | null
+) {
   useEffect(() => {
     const checkReminders = () => {
       const now = new Date()
@@ -103,7 +107,7 @@ export function useReminderChecker(tasks: Task[], onReminder: (task: Task) => vo
             if (diffMs >= 0 && diffMs < 60000) { // Within last minute
               try {
                 // Check if we've already notified (using localStorage)
-                const notifiedKey = `notified-${task.id}-${task.date}-${task.reminder_time}`
+                const notifiedKey = `wkly_notified_${userId || 'anon'}_${task.id}-${task.date}-${task.reminder_time}`
                 if (!localStorage.getItem(notifiedKey)) {
                   onReminder(task)
                   localStorage.setItem(notifiedKey, 'true')
@@ -135,7 +139,7 @@ export function useReminderChecker(tasks: Task[], onReminder: (task: Task) => vo
 
               if (hour === 9 && minute === 0) {
                 try {
-                  const notifiedKey = `daily-${task.id}-${task.date}`
+                  const notifiedKey = `wkly_daily_${userId || 'anon'}_${task.id}-${task.date}`
                   if (!localStorage.getItem(notifiedKey)) {
                     onReminder(task)
                     localStorage.setItem(notifiedKey, 'true')
@@ -161,5 +165,5 @@ export function useReminderChecker(tasks: Task[], onReminder: (task: Task) => vo
     return () => {
       clearInterval(interval)
     }
-  }, [tasks, onReminder])
+  }, [tasks, onReminder, userId])
 }
