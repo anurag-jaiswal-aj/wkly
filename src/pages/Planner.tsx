@@ -944,6 +944,39 @@ export default function Planner() {
 
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden focus:outline-none flex flex-col" role="main" aria-label="Task planner">
+        {!loading &&
+          !fetchError &&
+          !searchQuery &&
+          !showOverdueOnly &&
+          tasks.length > 0 &&
+          filteredTasks.length === 0 &&
+          (filterPriority !== 'all' ||
+            filterStatus !== 'all' ||
+            filterTag !== null ||
+            showTodayOnly ||
+            !showCompleted) && (
+            <div
+              role="status"
+              className="mx-4 md:mx-6 mt-3 px-4 py-2.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 flex items-center justify-between gap-3 flex-shrink-0"
+            >
+              <span className="text-xs sm:text-sm text-amber-800 dark:text-amber-200">
+                No tasks match the active filters.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterPriority('all');
+                  setFilterStatus('all');
+                  setFilterTag(null);
+                  setShowTodayOnly(false);
+                  setShowCompleted(true);
+                }}
+                className="text-xs font-medium px-2.5 py-1 rounded bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/60 dark:hover:bg-amber-900 text-amber-900 dark:text-amber-100 transition-colors flex-shrink-0"
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
         {fetchError && (
           <div
             role="alert"

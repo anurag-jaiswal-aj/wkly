@@ -383,5 +383,26 @@ test.describe('App smoke tests', () => {
     // DayView is now active for tomorrow
     await expect(page.locator('button[aria-label="Day view"]')).toHaveAttribute('aria-pressed', 'true')
   })
+
+  test('Active-filter empty state banner appears when filters hide all tasks and Clear filters restores them', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Filterable Task ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
+
+    // Activate High Priority filter when only medium-priority task exists
+    await page.getByRole('button', { name: 'Show only high priority tasks' }).click()
+
+    await expect(page.getByText('No tasks match the active filters.')).toBeVisible()
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(page.getByText('No tasks match the active filters.')).toHaveCount(0)
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
+  })
 })
 
