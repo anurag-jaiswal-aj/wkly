@@ -583,6 +583,18 @@ export default function Planner() {
                   ? `${format(startOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d')} – ${format(endOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d, yyyy')}`
                   : format(weekStart, 'MMMM yyyy')}
               </span>
+              <input
+                type="date"
+                aria-label="Jump to date"
+                title="Jump to date"
+                value={format(weekStart, 'yyyy-MM-dd')}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setWeekStart(parseISO(e.target.value))
+                  }
+                }}
+                className="w-7 h-7 p-0.5 rounded-md border border-transparent hover:border-gray-300 dark:hover:border-gray-700 bg-transparent text-xs text-gray-600 dark:text-gray-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white"
+              />
               <button
                 type="button"
                 onClick={() =>

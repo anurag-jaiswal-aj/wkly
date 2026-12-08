@@ -479,5 +479,20 @@ test.describe('App smoke tests', () => {
     await expect(editBtn).toBeVisible()
     await expect(page.getByText('3:00 PM')).toBeVisible()
   })
+
+  test('Planner toolbar Jump to date input navigates directly to target date across views', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const jumpInput = page.getByLabel('Jump to date')
+    await expect(jumpInput).toBeVisible()
+    await jumpInput.fill('2026-06-15')
+
+    await expect(page.getByTestId('planner-period-label')).toHaveText('Jun 15 – Jun 21, 2026')
+    await page.locator('button[aria-label="Day view"]').click()
+    await expect(page.getByTestId('planner-period-label')).toHaveText('Mon, Jun 15, 2026')
+  })
 })
 
