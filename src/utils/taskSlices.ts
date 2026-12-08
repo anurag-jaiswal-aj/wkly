@@ -45,3 +45,21 @@ export function selectEligibleOverdueTasks<
 >(tasks: T[], todayStr: string): T[] {
   return tasks.filter((t) => !t.completed && t.date < todayStr)
 }
+
+export function matchesSearchQuery(
+  task: {
+    title: string
+    description?: string | null
+    tags?: Array<{ name: string }>
+    subtasks?: Array<{ title: string }>
+  },
+  rawQuery: string
+): boolean {
+  const q = rawQuery.trim().toLowerCase()
+  if (!q) return true
+  if (task.title.toLowerCase().includes(q)) return true
+  if (task.description?.toLowerCase().includes(q)) return true
+  if (task.tags?.some((tag) => tag.name.toLowerCase().includes(q))) return true
+  if (task.subtasks?.some((sub) => sub.title.toLowerCase().includes(q))) return true
+  return false
+}

@@ -1,4 +1,4 @@
-import { doesRangeCoverDate, doesRangeCoverWeek, getWeekBounds, selectEligibleOverdueTasks } from './taskSlices'
+import { doesRangeCoverDate, doesRangeCoverWeek, getWeekBounds, selectEligibleOverdueTasks, matchesSearchQuery } from './taskSlices'
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message)
@@ -64,6 +64,21 @@ function runTests() {
   )
   assert(eligible.length === 1 && eligible[0].id === '1', 'Only incomplete past tasks are eligible')
   console.log('[PASS] 4. selectEligibleOverdueTasks excludes completed, today, and future tasks')
+
+  // 5. matchesSearchQuery
+  const sampleTask = {
+    title: 'Quarterly Review',
+    description: 'Prepare slides',
+    tags: [{ name: 'Finance' }],
+    subtasks: [{ title: 'Export CSV' }],
+  }
+  assert(matchesSearchQuery(sampleTask, '   '), 'Whitespace-only query matches all')
+  assert(matchesSearchQuery(sampleTask, '  quarterly '), 'Trimmed case-insensitive title match')
+  assert(matchesSearchQuery(sampleTask, 'SLIDES'), 'Case-insensitive description match')
+  assert(matchesSearchQuery(sampleTask, 'finance'), 'Tag name match')
+  assert(matchesSearchQuery(sampleTask, 'export csv'), 'Subtask title match')
+  assert(!matchesSearchQuery(sampleTask, 'nonexistent'), 'Non-matching query returns false')
+  console.log('[PASS] 5. matchesSearchQuery matches title, description, tags, and subtasks')
 
   console.log('All taskSlices unit tests passed!')
 }

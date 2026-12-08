@@ -132,7 +132,7 @@ export function useTaskSlices({
       try {
         const { data, error } = await supabase
           .from('tasks')
-          .select('*')
+          .select('*, task_tags(tag_id, tags(*)), subtasks(*)')
           .eq('user_id', userId)
           .eq('completed', false)
           .lt('date', todayStr)
@@ -140,7 +140,17 @@ export function useTaskSlices({
           .order('order_index', { ascending: true })
 
         if (error || overdueFetchSeqRef.current !== seq) return
-        setFetchedOverdueTasks((data as Task[]) || [])
+        const hydrated = ((data as Array<Task & { task_tags?: Array<{ tags?: unknown }> }>) || []).map((row) => {
+          const { task_tags, ...rest } = row
+          const tags = Array.isArray(task_tags)
+            ? task_tags.map((tt) => tt.tags).filter(Boolean)
+            : row.tags
+          return {
+            ...rest,
+            tags: tags as Task['tags'],
+          } as Task
+        })
+        setFetchedOverdueTasks(hydrated)
       } catch {
         // Degrade gracefully
       }

@@ -13,6 +13,7 @@ import {
   saveOutboxCursor,
 } from '@/lib/outboxRecovery'
 import { calculateNextDate, calculateNextReminderTime } from '@/utils/recurrence'
+import { matchesSearchQuery } from '@/utils/taskSlices'
 import { reorderColumnTasks } from '@/utils/dndUtils'
 import type { OfflineQueueItem } from '@/hooks/useOfflineQueue'
 
@@ -81,13 +82,9 @@ export function useTasks(
 
       if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
         const allDemo = loadDemoTasks()
-        const q = searchQueryRef.current?.trim().toLowerCase()
+        const q = searchQueryRef.current?.trim()
         const filtered = q
-          ? allDemo.filter(
-              (t) =>
-                t.title.toLowerCase().includes(q) ||
-                (t.description || '').toLowerCase().includes(q)
-            )
+          ? allDemo.filter((t) => matchesSearchQuery(t, q))
           : allDemo.filter(
               (t) => t.date >= startDateRef.current && t.date <= endDateRef.current
             )
@@ -108,10 +105,11 @@ export function useTasks(
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
 
+      const trimmedSearch = searchQuery?.trim()
       // If searching, filter by search term, otherwise filter by week
-      if (searchQuery) {
+      if (trimmedSearch) {
         // Safely escape quotes for the Supabase .or() syntax
-        const safeQuery = searchQuery.replace(/"/g, '""')
+        const safeQuery = trimmedSearch.replace(/"/g, '""')
         query = query.or(`title.ilike."%${safeQuery}%",description.ilike."%${safeQuery}%"`)
       } else {
         query = query.gte('date', startDate).lte('date', endDate)

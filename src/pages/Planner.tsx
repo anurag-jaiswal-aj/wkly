@@ -23,7 +23,7 @@ import OnboardingTour from '@/components/OnboardingTour'
 import QuickAddTask from '@/components/QuickAddTask'
 import { motion } from 'framer-motion'
 import { isToday, isSameWeek, isSameMonth, parseISO, addDays, addWeeks, addMonths, startOfWeek, endOfWeek, format } from 'date-fns'
-import { selectEligibleOverdueTasks } from '@/utils/taskSlices'
+import { selectEligibleOverdueTasks, matchesSearchQuery } from '@/utils/taskSlices'
 import { supabase } from '@/lib/supabase'
 import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
 import { calculateNextOrderIndex } from '@/utils/dndUtils'
@@ -268,6 +268,7 @@ export default function Planner() {
 
   const goToToday = useCallback(() => {
     setWeekStart(new Date())
+    setShowOverdueOnly(false)
   }, [])
 
   // Keyboard shortcuts
@@ -597,11 +598,9 @@ export default function Planner() {
   // Memoize filtered tasks to avoid recomputing on every render
   const filteredTasks = useMemo(() => {
     const sourceTasks = showOverdueOnly ? overdueTasks : tasksWithSyncedTags
-    const searchFiltered = searchQuery
-      ? sourceTasks.filter(task =>
-          task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          task.description?.toLowerCase().includes(searchQuery.toLowerCase())
-        )
+    const trimmed = searchQuery.trim()
+    const searchFiltered = trimmed
+      ? sourceTasks.filter(task => matchesSearchQuery(task, trimmed))
       : sourceTasks
 
     const result = applyFilters(searchFiltered)
@@ -961,18 +960,17 @@ export default function Planner() {
         {/* Quick Filters */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 mt-3 pt-3 border-t border-gray-200 dark:border-gray-800">
           <div className="flex flex-wrap items-center gap-2" data-tour="filters">
-            <button
-              onClick={() => setFilterPriority(filterPriority === 'high' ? 'all' : 'high')}
-              aria-label={filterPriority === 'high' ? 'Show all priorities' : 'Show only high priority tasks'}
-              aria-pressed={filterPriority === 'high'}
-              className={`px-3 py-1.5 text-xs rounded transition-all flex items-center gap-1 ${
-                filterPriority === 'high'
-                  ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black'
-                  : 'bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800'
-              }`}
+            <select
+              value={filterPriority}
+              onChange={(e) => setFilterPriority(e.target.value as PriorityFilter)}
+              aria-label="Filter by priority"
+              className="px-2.5 py-1.5 text-xs rounded bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border border-transparent focus:border-gray-300 dark:focus:border-gray-700 focus:outline-none"
             >
-              !!! High Priority
-            </button>
+              <option value="all">All priorities</option>
+              <option value="high">High priority</option>
+              <option value="medium">Medium priority</option>
+              <option value="low">Low priority</option>
+            </select>
             <button
               type="button"
               onClick={() => setSortByPriority(!sortByPriority)}
@@ -1159,7 +1157,7 @@ export default function Planner() {
             </button>
           </div>
         )}
-        {searchQuery ? (
+        {searchQuery.trim() ? (
           <div className="h-full overflow-y-auto p-6">
             <div className="max-w-4xl mx-auto">
               {filteredTasks.length > 0 && (

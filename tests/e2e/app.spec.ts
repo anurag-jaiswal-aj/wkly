@@ -395,7 +395,7 @@ test.describe('App smoke tests', () => {
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
 
     // Activate High Priority filter when only medium-priority task exists
-    await page.getByRole('button', { name: 'Show only high priority tasks' }).click()
+    await page.getByLabel('Filter by priority').selectOption('high')
 
     await expect(page.getByText('No tasks match the active filters.')).toBeVisible()
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
@@ -845,6 +845,44 @@ test.describe('App smoke tests', () => {
     await expect(page.getByText('All caught up')).toBeVisible()
     await page.getByRole('button', { name: 'Back to Planner' }).click()
     await expect(page.getByRole('button', { name: /Overdue/ })).toHaveCount(0)
+  })
+
+  test('Priority filter supports all levels and search matches subtask titles and trims whitespace', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Discovery Task ${Date.now()}`
+    const subtaskTitle = `HiddenStep ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    // Set Medium priority and add a subtask
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('New checklist item').fill(subtaskTitle)
+    await dialog.getByRole('button', { name: 'Add' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Filter by High priority -> hidden; All priorities -> visible
+    const prioritySelect = page.getByLabel('Filter by priority')
+    await prioritySelect.selectOption('high')
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
+    await prioritySelect.selectOption('low')
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
+    await prioritySelect.selectOption('all')
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
+
+    // Whitespace-only search does not enter empty search state
+    const searchInput = page.getByLabel('Search tasks')
+    await searchInput.fill('   ')
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
+
+    // Search by subtask title surfaces parent task
+    await searchInput.fill(`  ${subtaskTitle}  `)
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
   })
 
   test('Offline update_task PT409 shows field-level diff and safely reapplies non-conflicting edit', async ({ page, context }) => {
