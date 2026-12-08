@@ -116,7 +116,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await expect(moreBtn).toBeVisible()
     await moreBtn.click()
     await expect(page.getByRole('button', { name: 'Show less' })).toBeVisible()
-    await expect(page.getByText('Finalize release checklist')).toBeVisible()
+    await expect(page.getByText('Finalize release checklist').last()).toBeVisible()
     await page.screenshot({ path: path.join(MILESTONE_6A_DIR, 'month-view-1440x900.png'), fullPage: true })
     await page.getByRole('button', { name: 'Show less' }).click()
 
@@ -919,7 +919,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await page.locator('button[aria-label="Edit task: Day Created Task"]').click()
     await page.locator('[role="dialog"] input[type="text"]').first().fill('Cancelled Edit Title')
     await page.keyboard.press('Escape')
-    await expect(page.getByText('Day Created Task')).toBeVisible()
+    await expect(page.getByText('Day Created Task').last()).toBeVisible()
     await expect(page.getByText('Cancelled Edit Title')).toHaveCount(0)
 
     // 4. Edit + Save (title & date change to tomorrow)
