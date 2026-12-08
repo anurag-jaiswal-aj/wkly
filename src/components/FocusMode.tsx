@@ -431,7 +431,7 @@ export default function FocusMode({
         <div className="card p-4 sm:p-6">
           <h2 className="text-lg font-medium mb-4">Today's Tasks</h2>
 
-          {todayTasks.length === 0 ? (
+          {visibleTasks.length === 0 ? (
             <div className="text-center py-12 text-gray-500">
               <p className="text-sm">No tasks scheduled for today</p>
               <p className="text-xs mt-1">Enjoy your free time or add tasks in the planner</p>

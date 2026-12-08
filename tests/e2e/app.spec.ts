@@ -404,5 +404,59 @@ test.describe('App smoke tests', () => {
     await expect(page.getByText('No tasks match the active filters.')).toHaveCount(0)
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
   })
+
+  test('Hide Completed shows active-filter empty state when all tasks are completed and Clear filters restores them', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Completed Filter Task ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+    const editBtn = page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)
+    await expect(editBtn).toBeVisible()
+
+    // Complete the task
+    await page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`).click()
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toBeVisible()
+
+    // Hide completed tasks
+    await page.getByRole('button', { name: 'Hide Completed' }).click()
+    await expect(page.getByText('No tasks match the active filters.')).toBeVisible()
+    await expect(editBtn).toHaveCount(0)
+
+    // Clear filters restores the completed task
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(page.getByText('No tasks match the active filters.')).toHaveCount(0)
+    await expect(editBtn).toBeVisible()
+  })
+
+  test('Focus Mode displays pinned non-today task in task list when today has no tasks', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const taskTitle = `Pinned Future Task ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    // Move task to tomorrow and launch Focus Mode from TaskModal
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.locator('input[type="date"]').fill(tomorrowIso)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Focus' }).click()
+
+    // Focus Mode should show the pinned task in the list, not "No tasks scheduled for today"
+    await expect(page.getByText(`Focusing on: ${taskTitle}`)).toBeVisible()
+    await expect(page.getByText('No tasks scheduled for today')).toHaveCount(0)
+    await expect(page.getByText(taskTitle).nth(1)).toBeVisible()
+  })
 })
 
