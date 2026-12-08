@@ -231,8 +231,21 @@ async function runTests() {
   const midRes = await replayOfflineQueue(midQueue, midExec)
   assert(midRes.succeededIds.includes('m1') && midRes.succeededIds.includes('m4'), 'Expected m1 and independent m4 to succeed')
   assert(midRes.remaining.map((i) => i.id).join(',') === 'm2,m3', 'Expected m2 and blocked m3 to remain')
-  assert((midRes.remaining[0].data as Record<string, unknown>).p_expected_version === 3, 'Expected remaining m2 not to mutate stored p_expected_version')
-  console.log('[PASS] 14. Mid-sequence transient failure blocks dependent mutation and allows independent task')
+  assert((midRes.remaining[0].data as Record<string, unknown>).p_expected_version === 4, 'Expected remaining m2 to advance p_expected_version to 4 after m1 succeeded')
+  assert((midRes.remaining[1].data as Record<string, unknown>).p_expected_version === 4, 'Expected blocked m3 to advance p_expected_version to 4 after m1 succeeded')
+
+  // Second replay invocation (e.g. after reload / backoff) succeeds with versions 4 and 5
+  const midRetryRes = await replayOfflineQueue(
+    midRes.remaining.map((i) => ({ ...i, nextRetryAt: Date.now() - 1 })),
+    midExec
+  )
+  assert(midRetryRes.remaining.length === 0 && midRetryRes.succeededIds.join(',') === 'm2,m3', 'Expected m2 and m3 to succeed on second invocation')
+  const seqAfterRetry = midVersions.filter((x) => x.id === 'task-seq').map((x) => x.v)
+  assert(
+    seqAfterRetry.join(',') === '3,4,5',
+    `Expected task-seq versions across two invocations to be [3,4,5], got ${JSON.stringify(seqAfterRetry)}`
+  )
+  console.log('[PASS] 14. Mid-sequence transient failure advances remaining versions safely across invocations')
 
   console.log('All 14 offline executor & lifecycle unit tests passed!')
 }

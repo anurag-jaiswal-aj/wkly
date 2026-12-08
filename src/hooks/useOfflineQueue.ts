@@ -178,24 +178,28 @@ export async function replayOfflineQueue(
     }
 
     const entityKey = getOfflineItemEntityKey(item)
+    const delta = entityKey ? (versionDelta.get(entityKey) ?? 0) : 0
+    if (
+      delta > 0 &&
+      item.data &&
+      typeof item.data === 'object' &&
+      typeof (item.data as Record<string, unknown>).p_expected_version === 'number'
+    ) {
+      item = {
+        ...item,
+        data: {
+          ...(item.data as Record<string, unknown>),
+          p_expected_version: ((item.data as Record<string, unknown>).p_expected_version as number) + delta,
+        },
+      }
+    }
     if (entityKey && blockedEntities.has(entityKey)) {
       remaining.push(item)
       continue
     }
 
     try {
-      const delta = entityKey ? (versionDelta.get(entityKey) ?? 0) : 0
-      const execItem =
-        delta > 0 && item.data && typeof item.data === 'object' && typeof (item.data as Record<string, unknown>).p_expected_version === 'number'
-          ? {
-              ...item,
-              data: {
-                ...(item.data as Record<string, unknown>),
-                p_expected_version: ((item.data as Record<string, unknown>).p_expected_version as number) + delta,
-              },
-            }
-          : item
-      const execResult = await executor(execItem)
+      const execResult = await executor(item)
       succeededIds.push(item.id)
       if (entityKey && item.action !== 'create') {
         versionDelta.set(entityKey, delta + 1)
