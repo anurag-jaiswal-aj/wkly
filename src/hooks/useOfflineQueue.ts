@@ -168,6 +168,14 @@ export async function replayOfflineQueue(
       continue
     }
 
+    // Respect per-item exponential backoff window
+    if (typeof item.nextRetryAt === 'number' && item.nextRetryAt > Date.now()) {
+      const entityKey = getOfflineItemEntityKey(item)
+      if (entityKey) blockedEntities.add(entityKey)
+      remaining.push(item)
+      continue
+    }
+
     const entityKey = getOfflineItemEntityKey(item)
     if (entityKey && blockedEntities.has(entityKey)) {
       remaining.push(item)

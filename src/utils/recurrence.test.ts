@@ -130,6 +130,13 @@ export function runTests() {
     assertEqual(parsedPlain.getMinutes(), 30, 'plain time minute')
   }
 
+  // 8. Invalid date & unknown/none recurrence fallback
+  {
+    assertEqual(calculateNextDate('not-a-date', 'daily'), 'not-a-date', 'invalid date returns input')
+    assertEqual(calculateNextDate('2026-11-10', 'none'), '2026-11-10', 'none recurrence returns currentDate')
+    assertEqual(calculateNextDate('2026-11-10', 'yearly' as never), '2026-11-10', 'unknown recurrence returns currentDate')
+  }
+
   console.log("All recurrence tests passed!");
 }
 

@@ -109,7 +109,10 @@ async function runTests() {
   const firstPass = await replayOfflineQueue([createItem], transientExec)
   assert(firstPass.transientFailedIds.length === 1, 'Expected 1 transient failure')
   assert(firstPass.remaining[0].retryCount === 1, 'Expected retryCount=1')
-  const secondPass = await replayOfflineQueue(firstPass.remaining, transientExec)
+  const secondPass = await replayOfflineQueue(
+    firstPass.remaining.map((i) => ({ ...i, nextRetryAt: Date.now() - 1 })),
+    transientExec
+  )
   assert(secondPass.remaining.length === 0 && secondPass.succeededIds.length === 1, 'Expected retry to succeed')
   console.log('[PASS] 8. Transient failure increments retryCount and succeeds on retry')
 
@@ -137,7 +140,7 @@ async function runTests() {
   let capItem: OfflineQueueItem = { ...createItem, id: 'cap-1' }
   const always503 = createSupabaseOfflineExecutor({ rpc: async () => ({ error: { status: 503, message: 'Down' } }) })
   for (let i = 0; i < 3; i++) {
-    const r = await replayOfflineQueue([capItem], always503)
+    const r = await replayOfflineQueue([{ ...capItem, nextRetryAt: Date.now() - 1 }], always503)
     capItem = r.remaining[0]
   }
   assert(capItem.retryCount === 3 && capItem.status === 'failed', 'Expected transient retry cap at 3 to mark failed')

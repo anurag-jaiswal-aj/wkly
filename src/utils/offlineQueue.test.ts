@@ -125,7 +125,22 @@ async function runReplayTests() {
   assertEqual(res4.remaining.map((i) => i.id), ['2', '3'], 'remaining items preserved on abort')
   console.log('[PASS] 9. Mid-replay abort (unmount/account switch) preserves remaining items')
 
-  console.log('\nAll 9 offline queue unit tests passed!')
+  // 10. nextRetryAt backoff window is respected per-item and blocks dependent entity
+  const futureRetryMs = Date.now() + 60_000
+  const backoffItems: OfflineQueueItem[] = [
+    { id: 'b1', action: 'update', table: 'tasks', data: { p_id: 'task-backoff' }, timestamp: 1, nextRetryAt: futureRetryMs },
+    { id: 'b2', action: 'delete', table: 'tasks', data: { p_id: 'task-backoff' }, timestamp: 2 },
+    { id: 'b3', action: 'update', table: 'tasks', data: { p_id: 'task-ready' }, timestamp: 3 },
+  ]
+  const executedBackoff: string[] = []
+  const res5 = await replayOfflineQueue(backoffItems, async (item) => {
+    executedBackoff.push(item.id)
+  })
+  assertEqual(executedBackoff, ['b3'], 'only ready item executes while backoff item and its dependent stay queued')
+  assertEqual(res5.remaining.map((i) => i.id), ['b1', 'b2'], 'backoff item and dependent remain in queue')
+  console.log('[PASS] 10. Per-item nextRetryAt backoff is enforced and blocks dependent entity')
+
+  console.log('\nAll 10 offline queue unit tests passed!')
 }
 
 runReplayTests().catch((err) => {
