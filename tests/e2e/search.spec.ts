@@ -42,6 +42,6 @@ test.describe('Search functionality', () => {
     await searchInput.fill('')
 
     // Verify task returns
-    await expect(page.locator(`text=${uniqueTitle}`).first()).toBeVisible()
+    await expect(page.locator('[data-tour="task-card"]').filter({ hasText: uniqueTitle })).toBeVisible({ timeout: 10000 })
   })
 })
