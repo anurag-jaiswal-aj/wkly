@@ -88,6 +88,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await expect(titleInput).toHaveValue('Review Q4 roadmap')
     await titleInput.fill('Review Q4 roadmap (unsaved edit)')
     await page.locator('button[type="button"]:has-text("Cancel")').click()
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
     await expect(titleInput).toBeHidden()
     await expect(page.getByText('Review Q4 roadmap (unsaved edit)')).toHaveCount(0)
     await expect(page.getByText('Review Q4 roadmap')).toHaveCount(1)
@@ -358,6 +359,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await expect(page.locator('select')).toHaveValue('weekly')
     await page.locator('select').selectOption('monthly')
     await page.locator('button[type="button"]:has-text("Cancel")').click()
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
     await page.locator('button[aria-label="Edit task: Weekly Ops Review"]:visible').first().click()
     await expect(page.locator('select')).toHaveValue('weekly')
     await page.keyboard.press('Escape')
@@ -919,6 +921,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await page.locator('button[aria-label="Edit task: Day Created Task"]').click()
     await page.locator('[role="dialog"] input[type="text"]').first().fill('Cancelled Edit Title')
     await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
     await expect(page.getByText('Day Created Task').last()).toBeVisible()
     await expect(page.getByText('Cancelled Edit Title')).toHaveCount(0)
 
@@ -1071,6 +1074,8 @@ test.describe('Isolated Local Workspace Preview', () => {
     await newTaskBtn.focus()
     await page.keyboard.press('Enter')
     await expect(page.locator('[role="dialog"]')).toBeVisible()
+    await expect(page.locator('[role="dialog"] input[type="text"]').first()).toBeFocused()
+    await page.waitForTimeout(150)
     await page.keyboard.press('Escape')
     await expect(page.locator('[role="dialog"]')).toHaveCount(0)
 
