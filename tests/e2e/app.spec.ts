@@ -686,5 +686,21 @@ test.describe('App smoke tests', () => {
     expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
   })
+
+  test('Today button indicates current period with aria-current and restores it after navigation', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const todayBtn = page.getByRole('button', { name: 'Go to today' })
+    await expect(todayBtn).toHaveAttribute('aria-current', 'date')
+
+    await page.locator('button[aria-label="Next period"]').click()
+    await expect(todayBtn).not.toHaveAttribute('aria-current', 'date')
+
+    await todayBtn.click()
+    await expect(todayBtn).toHaveAttribute('aria-current', 'date')
+  })
 })
 

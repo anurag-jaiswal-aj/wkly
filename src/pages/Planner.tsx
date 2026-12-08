@@ -21,7 +21,7 @@ import LoadingSpinner from '@/components/LoadingSpinner'
 import OnboardingTour from '@/components/OnboardingTour'
 import QuickAddTask from '@/components/QuickAddTask'
 import { motion } from 'framer-motion'
-import { isToday, parseISO, addDays, addWeeks, addMonths, startOfWeek, endOfWeek, format } from 'date-fns'
+import { isToday, isSameWeek, isSameMonth, parseISO, addDays, addWeeks, addMonths, startOfWeek, endOfWeek, format } from 'date-fns'
 import { supabase } from '@/lib/supabase'
 import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
 import { calculateNextOrderIndex } from '@/utils/dndUtils'
@@ -642,15 +642,30 @@ export default function Planner() {
               >
                 <span className="material-symbols-outlined text-base" aria-hidden="true">chevron_right</span>
               </button>
-              <button
-                type="button"
-                onClick={goToToday}
-                aria-label="Go to today"
-                title="Go to today"
-                className="ml-0.5 px-2 py-1 text-xs font-medium rounded-md text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-black transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white"
-              >
-                Today
-              </button>
+              {(() => {
+                const isCurrentPeriod =
+                  viewMode === 'day'
+                    ? isToday(weekStart)
+                    : viewMode === 'week'
+                    ? isSameWeek(weekStart, new Date(), { weekStartsOn: 1 })
+                    : isSameMonth(weekStart, new Date())
+                return (
+                  <button
+                    type="button"
+                    onClick={goToToday}
+                    aria-label="Go to today"
+                    aria-current={isCurrentPeriod ? 'date' : undefined}
+                    title="Go to today"
+                    className={`ml-0.5 px-2 py-1 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white ${
+                      isCurrentPeriod
+                        ? 'bg-white dark:bg-black text-gray-900 dark:text-white shadow-sm'
+                        : 'text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-black'
+                    }`}
+                  >
+                    Today
+                  </button>
+                )
+              })()}
             </div>
           </div>
 
