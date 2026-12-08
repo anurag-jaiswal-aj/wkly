@@ -153,11 +153,13 @@ export default function Planner() {
 
   // Check if user needs onboarding
   useEffect(() => {
-    const hasSeenOnboarding = localStorage.getItem('hasSeenOnboarding')
+    if (!user?.id) return
+    const onboardingKey = `wkly_onboarding_seen_${user.id}`
+    const hasSeenOnboarding = localStorage.getItem(onboardingKey) ?? localStorage.getItem('hasSeenOnboarding')
     if (!hasSeenOnboarding) {
       setShowOnboarding(true)
     }
-  }, [])
+  }, [user?.id])
 
   // Memoize callbacks to prevent unnecessary re-renders
   const editRequestIdRef = useRef(0)
@@ -1015,7 +1017,9 @@ export default function Planner() {
           isOpen={showOnboarding}
           onComplete={() => {
             setShowOnboarding(false)
-            localStorage.setItem('hasSeenOnboarding', 'true')
+            if (user?.id) {
+              localStorage.setItem(`wkly_onboarding_seen_${user.id}`, 'true')
+            }
           }}
         />
       )}

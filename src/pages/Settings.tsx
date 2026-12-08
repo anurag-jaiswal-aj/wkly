@@ -130,6 +130,7 @@ export default function Settings() {
           window.localStorage.removeItem(`wkly_focus_state_${user.id}`)
           window.localStorage.removeItem(`wkly_focus_history_${user.id}`)
           window.localStorage.removeItem(`wkly_outbox_seq_${user.id}`)
+          window.localStorage.removeItem(`wkly_onboarding_seen_${user.id}`)
         } catch {
           // Ignore storage errors
         }
