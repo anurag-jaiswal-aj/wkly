@@ -106,6 +106,7 @@ export default function Planner() {
   const [showCompleted, setShowCompleted] = useState(true)
   const [showTodayOnly, setShowTodayOnly] = useState(false)
   const [showOverdueOnly, setShowOverdueOnly] = useState(false)
+  const [reschedulingTaskIds, setReschedulingTaskIds] = useState<Set<string>>(() => new Set())
   const [statsOpen, setStatsOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
 
@@ -373,20 +374,39 @@ export default function Planner() {
     setShowSignOutConfirm(false)
   }, [signOut, toast])
 
+  const handleRescheduleTask = useCallback(async (task: Task, targetDate: string) => {
+    if (!targetDate || targetDate === task.date || reschedulingTaskIds.has(task.id)) return
+    setReschedulingTaskIds(prev => {
+      const next = new Set(prev)
+      next.add(task.id)
+      return next
+    })
+    try {
+      const updates: Partial<Task> = {
+        date: targetDate,
+        version: task.version,
+        ...(task.reminder_time ? { reminder_time: syncReminderDate(task.reminder_time, targetDate) } : {}),
+      }
+      const { error } = await updateTask(task.id, updates)
+      if (error) {
+        toast.showError('Failed to reschedule task')
+      } else {
+        const todayStr = format(new Date(), 'yyyy-MM-dd')
+        toast.showSuccess(targetDate === todayStr ? 'Moved to today' : `Rescheduled to ${targetDate}`)
+      }
+    } finally {
+      setReschedulingTaskIds(prev => {
+        const next = new Set(prev)
+        next.delete(task.id)
+        return next
+      })
+    }
+  }, [reschedulingTaskIds, updateTask, toast])
+
   const handleMoveToToday = useCallback(async (task: Task) => {
     const todayStr = format(new Date(), 'yyyy-MM-dd')
-    const updates: Partial<Task> = {
-      date: todayStr,
-      version: task.version,
-      ...(task.reminder_time ? { reminder_time: syncReminderDate(task.reminder_time, todayStr) } : {}),
-    }
-    const { error } = await updateTask(task.id, updates)
-    if (error) {
-      toast.showError('Failed to reschedule task')
-    } else {
-      toast.showSuccess('Moved to today')
-    }
-  }, [updateTask, toast])
+    await handleRescheduleTask(task, todayStr)
+  }, [handleRescheduleTask])
 
   // Memoize filter function to avoid recreating on every render
   const applyFilters = useCallback((taskList: Task[]) => {
@@ -997,14 +1017,29 @@ export default function Planner() {
                           showDate={true}
                         />
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleMoveToToday(task)}
-                        aria-label={`Move "${task.title}" to today`}
-                        className="self-start sm:self-center px-3 py-1.5 text-xs font-medium rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-                      >
-                        Move to today
-                      </button>
+                      <div className="flex items-center gap-2 flex-shrink-0 self-start sm:self-center">
+                        <input
+                          type="date"
+                          value={task.date}
+                          disabled={reschedulingTaskIds.has(task.id)}
+                          onChange={(e) => {
+                            if (e.target.value && e.target.value !== task.date) {
+                              void handleRescheduleTask(task, e.target.value)
+                            }
+                          }}
+                          aria-label={`Reschedule "${task.title}" to date`}
+                          className="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white disabled:opacity-50"
+                        />
+                        <button
+                          type="button"
+                          disabled={reschedulingTaskIds.has(task.id)}
+                          onClick={() => void handleMoveToToday(task)}
+                          aria-label={`Move "${task.title}" to today`}
+                          className="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white disabled:opacity-50"
+                        >
+                          Move to today
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
