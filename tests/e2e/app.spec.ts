@@ -66,5 +66,57 @@ test.describe('App smoke tests', () => {
     // Verify tag appears on task card in planner
     await expect(page.locator('[data-tour="task-card"]').filter({ hasText: 'E2E test task' }).getByText('e2e-temp')).toBeVisible()
   })
+
+  test('TaskModal delete confirmation, cancellation, and deletion', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const title = `Modal Delete Task ${Date.now()}`
+    const created = await utils.createTaskQuickAdd(page, title)
+    expect(created).toBe(true)
+
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+
+    // Click Delete -> Cancel keeps task
+    await dialog.getByRole('button', { name: 'Delete task', exact: true }).click()
+    await expect(dialog.getByRole('button', { name: 'Confirm Delete' })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).first().click()
+    await expect(dialog.getByRole('button', { name: 'Delete task', exact: true })).toBeVisible()
+
+    // Click Delete -> Confirm Delete removes task
+    await dialog.getByRole('button', { name: 'Delete task', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Confirm Delete' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${title}"]`)).toHaveCount(0)
+  })
+
+  test('Planner fetch-error banner displays Retry and recovers', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+
+    let shouldFail = true
+    await page.route('**/rest/v1/tasks*', async (route) => {
+      if (shouldFail && route.request().method() === 'GET') {
+        return route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Simulated fetch error' }),
+        })
+      }
+      return route.fallback()
+    })
+
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const alertBanner = page.getByRole('alert').filter({ hasText: 'Failed to load tasks. Please try again.' })
+    await expect(alertBanner).toBeVisible({ timeout: 7000 })
+    shouldFail = false
+    await alertBanner.getByRole('button', { name: 'Retry' }).click()
+    await expect(alertBanner).toHaveCount(0, { timeout: 7000 })
+  })
 })
 
