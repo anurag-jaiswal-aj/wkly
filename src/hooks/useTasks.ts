@@ -31,6 +31,7 @@ export function useTasks(
   const [tasks, setTasksState] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
+  const [realtimeTick, setRealtimeTick] = useState(0)
 
   const tasksRef = useRef<Task[]>([])
 
@@ -106,11 +107,70 @@ export function useTasks(
         .order('id', { ascending: true })
 
       const trimmedSearch = searchQuery?.trim()
-      // If searching, filter by search term, otherwise filter by week
+      // If searching, filter by search term across title, description, tags, and subtasks
       if (trimmedSearch) {
+        const [{ data: subtaskMatches }, { data: tagMatches }] = await Promise.all([
+          supabase.from('subtasks').select('task_id').ilike('title', `%${trimmedSearch}%`),
+          supabase.from('task_tags').select('task_id, tags!inner(name)').ilike('tags.name', `%${trimmedSearch}%`),
+        ])
+
+        if (options?.abortSignal?.aborted) return { success: false, error: new Error('Aborted') }
+        if (viewScopeGeneration.current !== fetchScopeGen) {
+          return { success: false, error: new Error('Stale fetch superseded by view/account change') }
+        }
+
+        const relatedTaskIds = Array.from(
+          new Set([
+            ...((subtaskMatches as Array<{ task_id?: string }> | null)?.map((r) => r.task_id).filter(Boolean) as string[] || []),
+            ...((tagMatches as Array<{ task_id?: string }> | null)?.map((r) => r.task_id).filter(Boolean) as string[] || []),
+          ])
+        )
+
         // Safely escape quotes for the Supabase .or() syntax
         const safeQuery = trimmedSearch.replace(/"/g, '""')
         query = query.or(`title.ilike."%${safeQuery}%",description.ilike."%${safeQuery}%"`)
+        if (relatedTaskIds.length > 0) {
+          const { data: relatedData, error: relatedError } = await supabase
+            .from('tasks')
+            .select(`
+              *,
+              task_tags(
+                tag_id,
+                tags(*)
+              ),
+              subtasks(*)
+            `)
+            .eq('user_id', userId)
+            .in('id', relatedTaskIds)
+          if (!relatedError && relatedData) {
+            const { data: textData, error: textError } = await query
+            if (textError) throw textError
+            const mergedById = new Map<string, Record<string, unknown>>()
+            for (const row of (textData as Array<Record<string, unknown>>) || []) {
+              mergedById.set(String(row.id), row)
+            }
+            for (const row of relatedData as Array<Record<string, unknown>>) {
+              mergedById.set(String(row.id), row)
+            }
+            const merged = Array.from(mergedById.values())
+            if (options?.abortSignal?.aborted) return { success: false, error: new Error('Aborted') }
+            if (viewScopeGeneration.current !== fetchScopeGen) {
+              return { success: false, error: new Error('Stale fetch superseded by view/account change') }
+            }
+            if (reorderOpCount.current !== fetchOpId) {
+              return { success: false, error: new Error('Stale fetch superseded by reorder') }
+            }
+            const tasksWithRelations = merged.map((task: Record<string, unknown>) => ({
+              ...task,
+              tags: ((task.task_tags as Array<{ tags?: Tag }>) || []).map((tt) => tt.tags).filter(Boolean) as Tag[],
+              subtasks: ((task.subtasks as Subtask[]) || []).sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
+              task_tags: undefined,
+            })) as unknown as Task[]
+            setTasks(tasksWithRelations)
+            setLoading(false)
+            return { success: true }
+          }
+        }
       } else {
         query = query.gte('date', startDate).lte('date', endDate)
       }
@@ -257,6 +317,7 @@ export function useTasks(
         );
 
         setTasks(result.tasks);
+        setRealtimeTick((t) => t + 1);
 
         for (const taskId of result.requireTagsForIds) {
           fetchTaskTags(taskId);
@@ -287,6 +348,7 @@ export function useTasks(
         if (targetTaskId && tasksRef.current.some(t => t.id === targetTaskId)) {
           fetchTaskSubtasks(targetTaskId)
         }
+        setRealtimeTick((t) => t + 1)
       };
 
       channel = supabase
@@ -1021,6 +1083,7 @@ export function useTasks(
     tasks,
     loading,
     fetchError,
+    realtimeTick,
     createTask,
     updateTask,
     deleteTask,

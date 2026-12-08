@@ -83,7 +83,7 @@ export default function Planner() {
     [weekStart, viewMode]
   )
   
-  const { tasks, loading, fetchError, createTask, updateTask, deleteTask, toggleTaskComplete, reorderTasks, refetch } = useTasks(
+  const { tasks, loading, fetchError, realtimeTick, createTask, updateTask, deleteTask, toggleTaskComplete, reorderTasks, refetch } = useTasks(
     dateRange, 
     debouncedSearchQuery,
     (error) => toast.showError(error),
@@ -171,6 +171,7 @@ export default function Planner() {
     weekStart,
     focusMode,
     statsOpen,
+    realtimeTick,
   })
   todayTasksRef.current = todayTasks
   overdueTasksRef.current = overdueTasks

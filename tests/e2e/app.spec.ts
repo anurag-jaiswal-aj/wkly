@@ -885,6 +885,42 @@ test.describe('App smoke tests', () => {
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
   })
 
+  test('Search finds out-of-period tasks by subtask title and tag name', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const nextWeek = new Date()
+    nextWeek.setDate(nextWeek.getDate() + 7)
+    const nextWeekStr = `${nextWeek.getFullYear()}-${String(nextWeek.getMonth() + 1).padStart(2, '0')}-${String(nextWeek.getDate()).padStart(2, '0')}`
+
+    const taskTitle = `OutOfPeriod Search ${Date.now()}`
+    const subtaskTitle = `RemoteSubtask ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('Date').fill(nextWeekStr)
+    await dialog.getByLabel('New checklist item').fill(subtaskTitle)
+    await dialog.getByRole('button', { name: 'Add' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Task is now next week, not visible in current week
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
+
+    // Search by subtask title -> surfaces out-of-period parent task
+    const searchInput = page.getByLabel('Search tasks')
+    await searchInput.fill(subtaskTitle)
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
+
+    // Clear search -> returns to current week
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
+  })
+
   test('Offline update_task PT409 shows field-level diff and safely reapplies non-conflicting edit', async ({ page, context }) => {
     const utils = await import('./utils')
     await utils.createAndSignInTestUser(page)

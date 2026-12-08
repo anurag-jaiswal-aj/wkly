@@ -14,6 +14,7 @@ interface UseTaskSlicesOptions {
   weekStart: Date
   focusMode: boolean
   statsOpen: boolean
+  realtimeTick?: number
 }
 
 export function useTaskSlices({
@@ -25,6 +26,7 @@ export function useTaskSlices({
   weekStart,
   focusMode,
   statsOpen,
+  realtimeTick = 0,
 }: UseTaskSlicesOptions) {
   const todayStr = format(new Date(), 'yyyy-MM-dd')
   const { weekStartStr, weekEndStr } = useMemo(() => getWeekBounds(weekStart), [weekStart])
@@ -157,7 +159,7 @@ export function useTaskSlices({
     }
 
     void loadOverdue()
-  }, [userId, todayStr, primaryTasks])
+  }, [userId, todayStr, primaryTasks, realtimeTick])
 
   const todayTasks = primaryCoversToday ? primaryTasks : fetchedTodayTasks
   const weekStatsTasks = primaryCoversWeek ? primaryTasks : fetchedWeekStatsTasks
