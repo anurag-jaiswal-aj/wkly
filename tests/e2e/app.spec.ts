@@ -265,5 +265,35 @@ test.describe('App smoke tests', () => {
     await expect(dialog).toHaveCount(0)
     await expect(page.locator(`button[aria-label="Edit task: ${originalTitle}"]`)).toBeVisible()
   })
+
+  test('QuickAddTask examples are keyboard-accessible and explicit NL dates take precedence over defaultDate', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const quickInput = page.getByRole('textbox', { name: 'Quick add task' })
+    await quickInput.focus()
+
+    // Examples dropdown opens and Tab moves focus into an example button without closing it
+    const firstExample = page.locator('button:has-text("Team meeting")').first()
+    await expect(firstExample).toBeVisible()
+    await firstExample.focus()
+    await expect(firstExample).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(quickInput).toHaveValue(/Team meeting/)
+
+    // Explicit "tomorrow" date takes precedence over defaultDate
+    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    await quickInput.fill('Buy milk tomorrow')
+    await quickInput.press('Enter')
+
+    const createdCard = page.locator('button[aria-label="Edit task: Buy milk"]').first()
+    await expect(createdCard).toBeVisible({ timeout: 7000 })
+    await createdCard.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('input[type="date"]')).toHaveValue(tomorrowIso)
+  })
 })
 
