@@ -41,15 +41,19 @@ export function useTaskSlices({
 
   const [fetchedTodayTasks, setFetchedTodayTasks] = useState<Task[]>([])
   const [fetchedWeekStatsTasks, setFetchedWeekStatsTasks] = useState<Task[]>([])
+  const [fetchedOverdueTasks, setFetchedOverdueTasks] = useState<Task[]>([])
   const todayFetchSeqRef = useRef(0)
   const weekFetchSeqRef = useRef(0)
+  const overdueFetchSeqRef = useRef(0)
 
   // Clear slice caches on user change
   useEffect(() => {
     todayFetchSeqRef.current += 1
     weekFetchSeqRef.current += 1
+    overdueFetchSeqRef.current += 1
     setFetchedTodayTasks([])
     setFetchedWeekStatsTasks([])
+    setFetchedOverdueTasks([])
   }, [userId])
 
   // Fetch todayTasks only when FocusMode is open and primary range does not cover today
@@ -112,12 +116,60 @@ export function useTaskSlices({
     void loadWeekStats()
   }, [userId, statsOpen, primaryCoversWeek, weekStartStr, weekEndStr, primaryTasks])
 
+  // Fetch overdueTasks independently of the active calendar dateRange
+  useEffect(() => {
+    if (!userId) return
+    const seq = ++overdueFetchSeqRef.current
+
+    if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
+      setFetchedOverdueTasks(
+        loadDemoTasks().filter((t) => !t.completed && t.date < todayStr)
+      )
+      return
+    }
+
+    const loadOverdue = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('tasks')
+          .select('*')
+          .eq('user_id', userId)
+          .eq('completed', false)
+          .lt('date', todayStr)
+          .order('date', { ascending: true })
+          .order('order_index', { ascending: true })
+
+        if (error || overdueFetchSeqRef.current !== seq) return
+        setFetchedOverdueTasks((data as Task[]) || [])
+      } catch {
+        // Degrade gracefully
+      }
+    }
+
+    void loadOverdue()
+  }, [userId, todayStr, primaryTasks])
+
   const todayTasks = primaryCoversToday ? primaryTasks : fetchedTodayTasks
   const weekStatsTasks = primaryCoversWeek ? primaryTasks : fetchedWeekStatsTasks
+  const overdueTasks = useMemo(() => {
+    const byId = new Map<string, Task>()
+    for (const t of fetchedOverdueTasks) {
+      if (!t.completed && t.date < todayStr) byId.set(t.id, t)
+    }
+    for (const t of primaryTasks) {
+      if (!t.completed && t.date < todayStr) {
+        byId.set(t.id, t)
+      } else {
+        byId.delete(t.id)
+      }
+    }
+    return Array.from(byId.values())
+  }, [fetchedOverdueTasks, primaryTasks, todayStr])
 
   return {
     todayTasks,
     weekStatsTasks,
+    overdueTasks,
     primaryCoversToday,
     primaryCoversWeek,
   }

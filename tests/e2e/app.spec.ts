@@ -316,7 +316,7 @@ test.describe('App smoke tests', () => {
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toHaveCount(0)
 
-    const overdueBtn = page.getByRole('button', { name: /Show 1 overdue tasks/i })
+    const overdueBtn = page.getByRole('button', { name: /Show 1 overdue task/i })
     await expect(overdueBtn).toBeVisible()
     await overdueBtn.click()
 
@@ -352,7 +352,7 @@ test.describe('App smoke tests', () => {
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toHaveCount(0)
 
-    const overdueBtn = page.getByRole('button', { name: /Show 1 overdue tasks/i })
+    const overdueBtn = page.getByRole('button', { name: /Show 1 overdue task/i })
     await expect(overdueBtn).toBeVisible()
     await overdueBtn.click()
 
@@ -805,6 +805,46 @@ test.describe('App smoke tests', () => {
     // Uncomplete from Focus Mode
     await focusDialog.getByRole('checkbox', { name: `Mark "${taskTitle}" as incomplete` }).click()
     await expect(focusDialog.getByRole('checkbox', { name: `Mark "${taskTitle}" as complete` })).toBeVisible()
+  })
+
+  test('Overdue count persists across period navigation and Move all to today moves all eligible tasks', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const yesterday = new Date()
+    yesterday.setDate(yesterday.getDate() - 1)
+    const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
+
+    const task1 = `Overdue Bulk 1 ${Date.now()}`
+    const task2 = `Overdue Bulk 2 ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, task1)).toBe(true)
+    expect(await utils.createTaskQuickAdd(page, task2)).toBe(true)
+
+    for (const title of [task1, task2]) {
+      await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toBeVisible()
+      await dialog.getByLabel('Date').fill(yStr)
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      await expect(dialog).toHaveCount(0)
+    }
+
+    // Navigate to next week -> Overdue (2) remains visible
+    await page.getByRole('button', { name: 'Next period' }).click()
+    const overdueBtn = page.getByRole('button', { name: 'Show 2 overdue tasks' })
+    await expect(overdueBtn).toBeVisible()
+
+    // Open Overdue view and Move all to today
+    await overdueBtn.click()
+    await expect(page.getByRole('heading', { name: 'Overdue (2)' })).toBeVisible()
+    await page.getByRole('button', { name: 'Move all to today' }).click()
+    await page.getByRole('button', { name: 'Confirm' }).click()
+
+    await expect(page.getByText('All caught up')).toBeVisible()
+    await page.getByRole('button', { name: 'Back to Planner' }).click()
+    await expect(page.getByRole('button', { name: /Overdue/ })).toHaveCount(0)
   })
 
   test('Offline update_task PT409 shows field-level diff and safely reapplies non-conflicting edit', async ({ page, context }) => {

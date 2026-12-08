@@ -39,3 +39,9 @@ export function getWeekBounds(referenceDate: Date): { weekStartStr: string; week
     weekEndStr: format(endOfWeek(referenceDate, { weekStartsOn: 1 }), 'yyyy-MM-dd'),
   }
 }
+
+export function selectEligibleOverdueTasks<
+  T extends { id: string; completed: boolean; date: string }
+>(tasks: T[], todayStr: string): T[] {
+  return tasks.filter((t) => !t.completed && t.date < todayStr)
+}

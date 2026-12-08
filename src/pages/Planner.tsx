@@ -23,6 +23,7 @@ import OnboardingTour from '@/components/OnboardingTour'
 import QuickAddTask from '@/components/QuickAddTask'
 import { motion } from 'framer-motion'
 import { isToday, isSameWeek, isSameMonth, parseISO, addDays, addWeeks, addMonths, startOfWeek, endOfWeek, format } from 'date-fns'
+import { selectEligibleOverdueTasks } from '@/utils/taskSlices'
 import { supabase } from '@/lib/supabase'
 import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
 import { calculateNextOrderIndex } from '@/utils/dndUtils'
@@ -91,10 +92,14 @@ export default function Planner() {
   )
 
   const todayTasksRef = useRef<Task[]>([])
+  const overdueTasksRef = useRef<Task[]>([])
   const inFlightSubtaskParentsRef = useRef<Set<string>>(new Set())
   const handleToggleSubtask = useCallback(async (taskId: string, subtaskId: string) => {
     if (inFlightSubtaskParentsRef.current.has(taskId)) return
-    const target = tasks.find((t) => t.id === taskId) ?? todayTasksRef.current.find((t) => t.id === taskId)
+    const target =
+      tasks.find((t) => t.id === taskId) ??
+      todayTasksRef.current.find((t) => t.id === taskId) ??
+      overdueTasksRef.current.find((t) => t.id === taskId)
     if (!target || !target.subtasks) return
 
     inFlightSubtaskParentsRef.current.add(taskId)
@@ -157,7 +162,7 @@ export default function Planner() {
   const [statsOpen, setStatsOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
 
-  const { todayTasks, weekStatsTasks } = useTaskSlices({
+  const { todayTasks, weekStatsTasks, overdueTasks } = useTaskSlices({
     userId: user?.id,
     primaryTasks: tasks,
     startDate: dateRange.startDate,
@@ -168,6 +173,9 @@ export default function Planner() {
     statsOpen,
   })
   todayTasksRef.current = todayTasks
+  overdueTasksRef.current = overdueTasks
+  const [confirmingBulkMove, setConfirmingBulkMove] = useState(false)
+  const [isBulkMovingOverdue, setIsBulkMovingOverdue] = useState(false)
   const [focusVersion, setFocusVersion] = useState(0)
 
   // Cross-tab focus-history synchronization via storage event + BroadcastChannel
@@ -475,6 +483,61 @@ export default function Planner() {
     await handleRescheduleTask(task, todayStr)
   }, [handleRescheduleTask])
 
+  const handleMoveAllToToday = useCallback(async (tasksToMove: Task[]) => {
+    if (isBulkMovingOverdue) return
+    const todayStr = format(new Date(), 'yyyy-MM-dd')
+    const eligible = selectEligibleOverdueTasks(tasksToMove, todayStr).filter(
+      (t) => !reschedulingTaskIds.has(t.id)
+    )
+    if (eligible.length === 0) {
+      setConfirmingBulkMove(false)
+      return
+    }
+
+    setConfirmingBulkMove(false)
+    setIsBulkMovingOverdue(true)
+    setReschedulingTaskIds((prev) => {
+      const next = new Set(prev)
+      for (const t of eligible) next.add(t.id)
+      return next
+    })
+
+    let succeeded = 0
+    let failed = 0
+    try {
+      for (const task of eligible) {
+        const updates: Partial<Task> = {
+          date: todayStr,
+          version: task.version,
+          ...(task.reminder_time
+            ? { reminder_time: syncReminderDate(task.reminder_time, todayStr) }
+            : {}),
+        }
+        const { error } = await updateTask(task.id, updates)
+        if (error) {
+          failed += 1
+        } else {
+          succeeded += 1
+        }
+      }
+
+      if (failed === 0) {
+        toast.showSuccess(`Moved ${succeeded} ${succeeded === 1 ? 'task' : 'tasks'} to today`)
+      } else if (succeeded > 0) {
+        toast.showError(`Moved ${succeeded} of ${eligible.length} tasks to today (${failed} failed)`)
+      } else {
+        toast.showError('Failed to move overdue tasks to today')
+      }
+    } finally {
+      setReschedulingTaskIds((prev) => {
+        const next = new Set(prev)
+        for (const t of eligible) next.delete(t.id)
+        return next
+      })
+      setIsBulkMovingOverdue(false)
+    }
+  }, [isBulkMovingOverdue, reschedulingTaskIds, updateTask, toast])
+
   // Memoize filter function to avoid recreating on every render
   const applyFilters = useCallback((taskList: Task[]) => {
     let filtered = taskList
@@ -533,16 +596,17 @@ export default function Planner() {
 
   // Memoize filtered tasks to avoid recomputing on every render
   const filteredTasks = useMemo(() => {
+    const sourceTasks = showOverdueOnly ? overdueTasks : tasksWithSyncedTags
     const searchFiltered = searchQuery
-      ? tasksWithSyncedTags.filter(task =>
+      ? sourceTasks.filter(task =>
           task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
           task.description?.toLowerCase().includes(searchQuery.toLowerCase())
         )
-      : tasksWithSyncedTags
-    
+      : sourceTasks
+
     const result = applyFilters(searchFiltered)
     return sortByPriority ? sortTasksByPriority(result) : result
-  }, [tasksWithSyncedTags, searchQuery, applyFilters, sortByPriority])
+  }, [showOverdueOnly, overdueTasks, tasksWithSyncedTags, searchQuery, applyFilters, sortByPriority])
 
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
@@ -939,8 +1003,7 @@ export default function Planner() {
               Today Only
             </button>
             {(() => {
-              const todayStr = format(new Date(), 'yyyy-MM-dd')
-              const overdueCount = tasks.filter(t => !t.completed && t.date < todayStr).length
+              const overdueCount = overdueTasks.length
               if (overdueCount === 0 && !showOverdueOnly) return null
               return (
                 <button
@@ -948,9 +1011,14 @@ export default function Planner() {
                   onClick={() => {
                     const next = !showOverdueOnly
                     setShowOverdueOnly(next)
+                    setConfirmingBulkMove(false)
                     if (next) setShowTodayOnly(false)
                   }}
-                  aria-label={showOverdueOnly ? 'Show all tasks' : `Show ${overdueCount} overdue tasks`}
+                  aria-label={
+                    showOverdueOnly
+                      ? 'Show all tasks'
+                      : `Show ${overdueCount} overdue ${overdueCount === 1 ? 'task' : 'tasks'}`
+                  }
                   aria-pressed={showOverdueOnly}
                   className={`px-3 py-1.5 text-xs rounded transition-all ${
                     showOverdueOnly
@@ -1125,15 +1193,58 @@ export default function Planner() {
         ) : showOverdueOnly ? (
           <div className="h-full overflow-y-auto p-4 sm:p-6">
             <div className="max-w-3xl mx-auto">
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h2 className="text-base sm:text-lg font-light text-gray-700 dark:text-gray-300">
                   Overdue ({filteredTasks.length})
                 </h2>
+                {filteredTasks.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    {confirmingBulkMove ? (
+                      <>
+                        <span className="text-xs text-gray-600 dark:text-gray-400">
+                          Move {filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'} to today?
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isBulkMovingOverdue}
+                          onClick={() => void handleMoveAllToToday(filteredTasks)}
+                          className="px-3 py-1.5 text-xs font-medium rounded bg-black text-white dark:bg-white dark:text-black hover:opacity-90 disabled:opacity-50"
+                        >
+                          {isBulkMovingOverdue ? 'Moving...' : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBulkMovingOverdue}
+                          onClick={() => setConfirmingBulkMove(false)}
+                          className="px-3 py-1.5 text-xs rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBulkMovingOverdue}
+                        onClick={() => setConfirmingBulkMove(true)}
+                        className="px-3 py-1.5 text-xs font-medium rounded bg-black text-white dark:bg-white dark:text-black hover:opacity-90 disabled:opacity-50"
+                      >
+                        Move all to today
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
               {filteredTasks.length === 0 ? (
                 <div className="text-center py-12 text-gray-400">
                   <div className="mb-2 text-xl font-light">All caught up</div>
-                  <p className="text-sm">No overdue tasks remaining.</p>
+                  <p className="text-sm mb-4">No overdue tasks remaining.</p>
+                  <button
+                    type="button"
+                    onClick={() => setShowOverdueOnly(false)}
+                    className="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  >
+                    Back to Planner
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -1145,6 +1256,7 @@ export default function Planner() {
                           onEdit={handleTaskEdit}
                           onToggle={toggleTaskComplete}
                           onDelete={deleteTask}
+                          onToggleSubtask={handleToggleSubtask}
                           showDate={true}
                         />
                       </div>

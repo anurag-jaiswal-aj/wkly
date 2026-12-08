@@ -1,4 +1,4 @@
-import { doesRangeCoverDate, doesRangeCoverWeek, getWeekBounds } from './taskSlices'
+import { doesRangeCoverDate, doesRangeCoverWeek, getWeekBounds, selectEligibleOverdueTasks } from './taskSlices'
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message)
@@ -51,6 +51,19 @@ function runTests() {
   assert(bounds.weekStartStr === '2026-12-07', `Expected 2026-12-07, got ${bounds.weekStartStr}`)
   assert(bounds.weekEndStr === '2026-12-13', `Expected 2026-12-13, got ${bounds.weekEndStr}`)
   console.log('[PASS] 3. getWeekBounds returns Monday-Sunday bounds')
+
+  // 4. selectEligibleOverdueTasks
+  const eligible = selectEligibleOverdueTasks(
+    [
+      { id: '1', completed: false, date: '2026-12-07' },
+      { id: '2', completed: true, date: '2026-12-07' },
+      { id: '3', completed: false, date: '2026-12-08' },
+      { id: '4', completed: false, date: '2026-12-09' },
+    ],
+    '2026-12-08'
+  )
+  assert(eligible.length === 1 && eligible[0].id === '1', 'Only incomplete past tasks are eligible')
+  console.log('[PASS] 4. selectEligibleOverdueTasks excludes completed, today, and future tasks')
 
   console.log('All taskSlices unit tests passed!')
 }
