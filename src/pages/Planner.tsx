@@ -43,10 +43,12 @@ export default function Planner() {
   const toast = useToast()
   const { showNotification } = useNotifications()
   const handleTaskReminder = useCallback((task: Task) => {
-    showNotification(`Reminder: ${task.title}`, {
+    const deliveredNatively = showNotification(`Reminder: ${task.title}`, {
       body: 'Scheduled task reminder',
     })
-    toast.showInfo(`Reminder: ${task.title}`)
+    if (!deliveredNatively) {
+      toast.showInfo(`Reminder: ${task.title}`)
+    }
   }, [showNotification, toast])
 
   const [weekStart, setWeekStart] = useState(new Date())
