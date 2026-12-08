@@ -16,6 +16,8 @@ import {
   replayOfflineQueue,
   type OfflineQueueItem,
 } from '../hooks/useOfflineQueue'
+import { analyzeUpdateConflict } from './conflictDiff'
+import type { Task } from '../types'
 
 console.log('=== Offline Queue Unit Tests ===')
 
@@ -242,7 +244,69 @@ async function runReplayTests() {
   assertEqual(rebaseRes.remaining.length, 0, 'queue is empty after rebase succeeds')
   console.log('[PASS] 14. Reapplying conflicted toggle_task_complete with refreshed version succeeds')
 
-  console.log('\nAll 14 offline queue unit tests passed!')
+  const makeServerTask = (overrides: Partial<Task> = {}): Task => ({
+    id: 't-1',
+    user_id: 'u-1',
+    title: 'Base Title',
+    description: 'Base Notes',
+    date: '2026-12-08',
+    completed: false,
+    order_index: 0,
+    reminder_time: null,
+    recurrence: null,
+    recurrence_parent_id: null,
+    version: 2,
+    created_at: '2026-12-08T00:00:00Z',
+    ...overrides,
+  })
+
+  // 15. Independent local and server field changes -> safe to reapply
+  const independent = analyzeUpdateConflict(
+    { title: 'Base Title' },
+    { p_patch: { title: 'Local Title' }, p_subtasks: null, p_tag_ids: null },
+    makeServerTask({ description: 'Server updated notes' })
+  )
+  assertEqual(independent.canSafeReapply, true, 'independent field change is safe to reapply')
+  assertEqual(independent.fields[0].status, 'local-only', 'field marked local-only')
+
+  // 16. Same-field concurrent change -> unsafe to auto-reapply
+  const sameField = analyzeUpdateConflict(
+    { title: 'Base Title' },
+    { p_patch: { title: 'Local Title' }, p_subtasks: null, p_tag_ids: null },
+    makeServerTask({ title: 'Server Title' })
+  )
+  assertEqual(sameField.canSafeReapply, false, 'same-field conflict is not safe to auto-reapply')
+  assertEqual(sameField.fields[0].status, 'same-field-conflict', 'field marked same-field-conflict')
+
+  // 17. Converged same-field change -> allConverged=true, canSafeReapply=true
+  const converged = analyzeUpdateConflict(
+    { title: 'Base Title' },
+    { p_patch: { title: 'Shared Title' }, p_subtasks: null, p_tag_ids: null },
+    makeServerTask({ title: 'Shared Title' })
+  )
+  assertEqual(converged.allConverged, true, 'identical resulting values marked converged')
+  assertEqual(converged.canSafeReapply, true, 'converged update can be safely reapplied')
+
+  // 18. Subtasks/tags replacement -> hasCollections=true, canSafeReapply=false
+  const collections = analyzeUpdateConflict(
+    { title: 'Base Title' },
+    { p_patch: { title: 'Local Title' }, p_subtasks: [{ title: 'Sub' }], p_tag_ids: null },
+    makeServerTask()
+  )
+  assertEqual(collections.hasCollections, true, 'subtasks replacement flagged')
+  assertEqual(collections.canSafeReapply, false, 'collection replacement cannot auto-reapply')
+
+  // 19. Missing/legacy baseSnapshot -> hasBaseSnapshot=false, canSafeReapply=false
+  const legacy = analyzeUpdateConflict(
+    undefined,
+    { p_patch: { title: 'Local Title' }, p_subtasks: null, p_tag_ids: null },
+    makeServerTask()
+  )
+  assertEqual(legacy.hasBaseSnapshot, false, 'missing snapshot detected')
+  assertEqual(legacy.canSafeReapply, false, 'missing snapshot cannot auto-reapply')
+  console.log('[PASS] 15-19. Field-level conflict analysis (independent, same-field, converged, collections, legacy)')
+
+  console.log('\nAll 19 offline queue unit tests passed!')
 }
 
 runReplayTests().catch((err) => {

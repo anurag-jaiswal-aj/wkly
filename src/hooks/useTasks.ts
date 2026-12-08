@@ -625,9 +625,18 @@ export function useTasks(
     )
 
     if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline) {
+      let baseSnapshot: Record<string, unknown> | undefined
+      if (targetTask) {
+        baseSnapshot = {}
+        const targetRecord = targetTask as unknown as Record<string, unknown>
+        for (const key of Object.keys(patchWithoutVersion)) {
+          baseSnapshot[key] = targetRecord[key] ?? null
+        }
+      }
       onQueueOffline({
         action: 'update',
         table: 'tasks',
+        baseSnapshot,
         data: {
           p_id: id,
           p_expected_version: expectedVersion,

@@ -5,6 +5,7 @@ export interface OfflineQueueItem {
   action: 'create' | 'update' | 'delete'
   table: string
   data: unknown
+  baseSnapshot?: Record<string, unknown>
   timestamp: number
   retryCount?: number
   status?: 'pending' | 'failed'

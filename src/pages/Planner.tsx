@@ -10,6 +10,7 @@ import { useNotifications, useReminderChecker } from '@/hooks/useNotifications'
 import { useToast } from '@/contexts/ToastContext'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
+import { analyzeUpdateConflict, formatConflictValue } from '@/utils/conflictDiff'
 import { createSupabaseOfflineExecutor } from '@/lib/offlineExecutor'
 import { Task, Subtask, Tag } from '@/types'
 import WeekView from '@/components/WeekView'
@@ -1406,6 +1407,11 @@ export default function Planner() {
                     (typeof taskObj?.title === 'string' ? taskObj.title : null) ||
                     'Task'
                   const isToggle = dataObj.rpc === 'toggle_task_complete'
+                  const isUpdate = item.action === 'update' && !isToggle
+                  const updateAnalysis =
+                    item.failureReason === 'conflict' && isUpdate
+                      ? analyzeUpdateConflict(item.baseSnapshot, dataObj, serverTask)
+                      : null
                   const actionLabel = isToggle
                     ? dataObj.p_completed
                       ? 'Complete'
@@ -1417,46 +1423,69 @@ export default function Planner() {
                         : 'Update'
                   const canReapply =
                     item.failureReason === 'conflict' &&
-                    isToggle &&
                     serverTask &&
-                    typeof serverTask.version === 'number'
+                    typeof serverTask.version === 'number' &&
+                    (isToggle || Boolean(updateAnalysis?.canSafeReapply))
 
                   return (
                     <li
                       key={item.id}
-                      className="flex items-center justify-between gap-2 text-xs bg-gray-50 dark:bg-gray-900 px-2.5 py-1.5 rounded border border-gray-200 dark:border-gray-800"
+                      className="flex flex-col gap-1.5 text-xs bg-gray-50 dark:bg-gray-900 px-2.5 py-2 rounded border border-gray-200 dark:border-gray-800"
                     >
-                      <div className="min-w-0">
-                        <div className="font-medium truncate">
-                          {actionLabel}: {taskTitle}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">
+                            {actionLabel}: {taskTitle}
+                          </div>
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                            {item.failureReason === 'conflict'
+                              ? canReapply
+                                ? updateAnalysis?.allConverged
+                                  ? 'Server already matches your changes.'
+                                  : 'Safe to reapply on latest server version.'
+                                : updateAnalysis?.hasCollections
+                                  ? 'Subtasks or tags changed; review and discard.'
+                                  : 'Newer server version conflicts with your edit. Refresh and discard.'
+                              : item.lastError || 'Sync failed'}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                          {item.failureReason === 'conflict'
-                            ? canReapply
-                              ? 'Newer server version found. Reapply or discard.'
-                              : 'Newer server version found. Refresh and review before discarding.'
-                            : item.lastError || 'Sync failed'}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {canReapply && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {canReapply && (
+                            <button
+                              type="button"
+                              disabled={isSyncing}
+                              onClick={() => rebaseQueueItem(item.id, serverTask.version!)}
+                              className="px-2 py-1 rounded bg-black text-white dark:bg-white dark:text-black font-medium hover:opacity-90 disabled:opacity-50"
+                            >
+                              Reapply
+                            </button>
+                          )}
                           <button
                             type="button"
-                            disabled={isSyncing}
-                            onClick={() => rebaseQueueItem(item.id, serverTask.version!)}
-                            className="px-2 py-1 rounded bg-black text-white dark:bg-white dark:text-black font-medium hover:opacity-90 disabled:opacity-50"
+                            onClick={() => discardQueueItem(item.id)}
+                            className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-200 dark:hover:bg-gray-800"
                           >
-                            Reapply
+                            Discard
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => discardQueueItem(item.id)}
-                          className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-200 dark:hover:bg-gray-800"
-                        >
-                          Discard
-                        </button>
+                        </div>
                       </div>
+                      {updateAnalysis && updateAnalysis.fields.length > 0 && (
+                        <div className="border-t border-gray-200 dark:border-gray-800 pt-1.5 space-y-1 text-[11px]">
+                          {updateAnalysis.fields.slice(0, 4).map((f) => (
+                            <div key={f.key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="font-medium">{f.label}:</span>
+                              <span className="truncate max-w-[140px]">
+                                Yours: {formatConflictValue(f.localValue)}
+                              </span>
+                              {serverTask && (
+                                <span className="text-gray-500 dark:text-gray-400 truncate max-w-[140px]">
+                                  Server: {formatConflictValue(f.serverValue)}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </li>
                   )
                 })}

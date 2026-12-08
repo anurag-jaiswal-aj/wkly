@@ -726,6 +726,49 @@ test.describe('App smoke tests', () => {
     await expect(page.getByText('1 offline change conflicted with newer server edits')).toHaveCount(0)
   })
 
+  test('Offline update_task PT409 shows field-level diff and safely reapplies non-conflicting edit', async ({ page, context }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const originalTitle = `Update Conflict ${Date.now()}`
+    const updatedTitle = `${originalTitle} Edited`
+    expect(await utils.createTaskQuickAdd(page, originalTitle)).toBe(true)
+
+    // Go offline and edit title in TaskModal
+    await context.setOffline(true)
+    await page.locator(`button[aria-label="Edit task: ${originalTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel(/Title/i).fill(updatedTitle)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Inject PT409 on update_task when coming back online
+    await page.route('**/rest/v1/rpc/update_task', async (route) => {
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'PT409', message: 'Version conflict' }),
+      })
+    })
+
+    await context.setOffline(false)
+    await expect(page.getByText('1 offline change conflicted with newer server edits')).toBeVisible()
+
+    // Refresh server state without discarding, then inspect Details
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await page.getByRole('button', { name: 'Details' }).click()
+    await expect(page.getByText(`Yours: ${updatedTitle}`)).toBeVisible()
+    await expect(page.getByText(`Server: ${originalTitle}`)).toBeVisible()
+
+    // Safe to reapply because server title still matches baseSnapshot
+    await page.unroute('**/rest/v1/rpc/update_task')
+    await page.getByRole('button', { name: 'Reapply' }).click()
+    await expect(page.getByText('1 offline change conflicted with newer server edits')).toHaveCount(0)
+  })
+
   test('Focus Mode displays focused task subtask checklist and progress', async ({ page }) => {
     const utils = await import('./utils')
     await utils.createAndSignInTestUser(page)
