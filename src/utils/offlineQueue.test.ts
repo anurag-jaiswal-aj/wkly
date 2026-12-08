@@ -200,7 +200,32 @@ async function runReplayTests() {
   assertEqual(attempt, 2, 'executor ran exactly twice (1 failed + 1 retry)')
   console.log('[PASS] 12. Transient replay failure followed by retry succeeds without duplicate execution')
 
-  console.log('\nAll 12 offline queue unit tests passed!')
+  // 13. PT409 conflict sets failureReason='conflict' without blocking unrelated entities
+  const conflictQueue = [
+    ...enqueueOfflineItem([], {
+      action: 'update',
+      table: 'tasks',
+      data: { rpc: 'toggle_task_complete', p_id: 'conflict-1', p_expected_version: 1, p_completed: true, p_next_task: null },
+    }),
+    ...enqueueOfflineItem([], {
+      action: 'update',
+      table: 'tasks',
+      data: { rpc: 'toggle_task_complete', p_id: 'other-1', p_expected_version: 1, p_completed: true, p_next_task: null },
+    }),
+  ]
+  const conflictRes = await replayOfflineQueue(conflictQueue, async (item) => {
+    const d = item.data as Record<string, unknown>
+    if (d.p_id === 'conflict-1') {
+      throw { code: 'PT409', status: 409, message: 'Version conflict' }
+    }
+  })
+  assertEqual(conflictRes.succeededIds.length, 1, 'unrelated entity still succeeds when another hits PT409')
+  assertEqual(conflictRes.remaining.length, 1, 'only conflicting item remains')
+  assertEqual(conflictRes.remaining[0].status, 'failed', 'conflicting item is marked failed')
+  assertEqual(conflictRes.remaining[0].failureReason, 'conflict', 'PT409 sets failureReason=conflict')
+  console.log('[PASS] 13. PT409 sets failureReason=conflict without blocking unrelated entities')
+
+  console.log('\nAll 13 offline queue unit tests passed!')
 }
 
 runReplayTests().catch((err) => {

@@ -685,6 +685,39 @@ test.describe('App smoke tests', () => {
     await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(1)
   })
 
+  test('Offline PT409 conflict surfaces conflict recovery banner and Refresh & Discard clears it', async ({ page, context }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Conflict Task ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    // Go offline and complete the task
+    await context.setOffline(true)
+    await page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`).click()
+
+    // Inject PT409 on replay when coming back online
+    await page.route('**/rest/v1/rpc/toggle_task_complete', async (route) => {
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'PT409', message: 'Version conflict' }),
+      })
+    })
+
+    await context.setOffline(false)
+
+    await expect(page.getByText('1 offline change conflicted with newer server edits')).toBeVisible()
+    const refreshDiscardBtn = page.getByRole('button', { name: 'Refresh & Discard' })
+    await expect(refreshDiscardBtn).toBeVisible()
+
+    await page.unroute('**/rest/v1/rpc/toggle_task_complete')
+    await refreshDiscardBtn.click()
+    await expect(page.getByText('1 offline change conflicted with newer server edits')).toHaveCount(0)
+  })
+
   test('Focus Mode displays focused task subtask checklist and progress', async ({ page }) => {
     const utils = await import('./utils')
     await utils.createAndSignInTestUser(page)

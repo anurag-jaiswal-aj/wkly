@@ -8,6 +8,7 @@ export interface OfflineQueueItem {
   timestamp: number
   retryCount?: number
   status?: 'pending' | 'failed'
+  failureReason?: 'conflict' | 'permanent' | 'transient'
   lastError?: string
   nextRetryAt?: number
 }
@@ -246,10 +247,17 @@ export async function replayOfflineQueue(
       if (entityKey) blockedEntities.add(entityKey)
 
       if (kind === 'permanent') {
+        const isConflict = Boolean(
+          err &&
+            typeof err === 'object' &&
+            'code' in err &&
+            String((err as { code?: unknown }).code || '') === 'PT409'
+        )
         permanentFailedIds.push(item.id)
         remaining.push({
           ...item,
           status: 'failed',
+          failureReason: isConflict ? 'conflict' : 'permanent',
           lastError: message,
         })
       } else {
@@ -260,6 +268,7 @@ export async function replayOfflineQueue(
             ...item,
             retryCount: nextRetryCount,
             status: 'failed',
+            failureReason: 'transient',
             lastError: message,
           })
         } else {
@@ -464,20 +473,38 @@ export function useOfflineQueue(
   }, [])
 
   const retryFailedItems = useCallback(() => {
-    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current) return
+    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current || syncingRef.current) return
     setQueue((prev) =>
       prev.map((item) =>
-        item.status === 'failed'
-          ? { ...item, status: 'pending', retryCount: 0, lastError: undefined, nextRetryAt: undefined }
+        item.status === 'failed' && item.failureReason !== 'conflict'
+          ? {
+              ...item,
+              status: 'pending',
+              failureReason: undefined,
+              retryCount: 0,
+              lastError: undefined,
+              nextRetryAt: undefined,
+            }
           : item
       )
     )
+  }, [])
+
+  const discardFailedItems = useCallback(() => {
+    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current) return
+    setQueue((prev) => prev.filter((item) => item.status !== 'failed'))
   }, [])
 
   const discardQueueItem = useCallback((id: string) => {
     if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current) return
     setQueue((prev) => prev.filter((item) => item.id !== id))
   }, [])
+
+  const pendingCount = queue.filter((item) => item.status !== 'failed').length
+  const failedCount = queue.filter((item) => item.status === 'failed').length
+  const conflictCount = queue.filter(
+    (item) => item.status === 'failed' && item.failureReason === 'conflict'
+  ).length
 
   return {
     isOnline,
@@ -487,8 +514,11 @@ export function useOfflineQueue(
     syncQueue,
     clearQueue,
     retryFailedItems,
+    discardFailedItems,
     discardQueueItem,
     queueCount: queue.length,
-    failedCount: queue.filter((item) => item.status === 'failed').length,
+    pendingCount,
+    failedCount,
+    conflictCount,
   }
 }

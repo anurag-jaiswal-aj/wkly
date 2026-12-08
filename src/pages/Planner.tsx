@@ -62,12 +62,13 @@ export default function Planner() {
   const offlineExecutor = useMemo(() => createSupabaseOfflineExecutor(supabase), [])
   const {
     isOnline,
-    queueCount,
+    pendingCount,
     failedCount,
+    conflictCount,
     isSyncing,
     addToQueue,
     retryFailedItems,
-    clearQueue,
+    discardFailedItems,
   } = useOfflineQueue(user?.id, offlineExecutor)
 
   // Compute exact query range matching the active view mode (day: 1 day, week: 7 days, month: 35-42 days)
@@ -1306,9 +1307,9 @@ export default function Planner() {
         >
           <span className="material-symbols-outlined text-lg" aria-hidden="true">cloud_off</span>
           <span className="text-sm">You're offline. Changes will sync when reconnected.</span>
-          {queueCount > 0 && (
+          {pendingCount > 0 && (
             <span className="ml-2 bg-white text-black dark:bg-black dark:text-white px-2 py-0.5 rounded-full text-xs font-medium tabular-nums">
-              {queueCount} pending
+              {pendingCount} pending
             </span>
           )}
           {isSyncing && (
@@ -1323,24 +1324,29 @@ export default function Planner() {
           className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 border border-red-300 dark:border-red-800 px-4 py-2.5 rounded-lg shadow-lg z-40 flex items-center gap-3 max-w-[92vw]"
         >
           <span className="text-xs sm:text-sm font-medium text-red-700 dark:text-red-400 tabular-nums">
-            {failedCount} offline {failedCount === 1 ? 'change' : 'changes'} failed to sync
+            {conflictCount > 0
+              ? `${conflictCount} offline ${conflictCount === 1 ? 'change' : 'changes'} conflicted with newer server edits`
+              : `${failedCount} offline ${failedCount === 1 ? 'change' : 'changes'} failed to sync`}
           </span>
-          <button
-            type="button"
-            onClick={retryFailedItems}
-            className="text-xs font-medium px-2.5 py-1 rounded bg-black text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity"
-          >
-            Retry
-          </button>
+          {failedCount > conflictCount && (
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={retryFailedItems}
+              className="text-xs font-medium px-2.5 py-1 rounded bg-black text-white dark:bg-white dark:text-black hover:opacity-90 disabled:opacity-50 transition-opacity"
+            >
+              Retry
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
-              clearQueue()
+              discardFailedItems()
               void refetch({ background: true })
             }}
             className="text-xs font-medium px-2.5 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
           >
-            Discard
+            {conflictCount > 0 && failedCount === conflictCount ? 'Refresh & Discard' : 'Discard'}
           </button>
         </div>
       )}
