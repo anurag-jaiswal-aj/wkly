@@ -458,5 +458,26 @@ test.describe('App smoke tests', () => {
     await expect(page.getByText('No tasks scheduled for today')).toHaveCount(0)
     await expect(page.getByText(taskTitle).nth(1)).toBeVisible()
   })
+
+  test('TaskCard displays scheduled reminder time badge in WeekView', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Timed WeekView Task ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    const editBtn = page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)
+    await editBtn.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.locator('input[type="time"]').fill('15:00')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await expect(editBtn).toBeVisible()
+    await expect(page.getByText('3:00 PM')).toBeVisible()
+  })
 })
 
