@@ -26,6 +26,7 @@ export default function Settings() {
   // Delete state
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleteLoading, setDeleteLoading] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
 
   const handleEmailUpdate = async (e: FormEvent) => {
     e.preventDefault()
@@ -160,7 +161,7 @@ export default function Settings() {
             <div className="flex items-center justify-between mb-4">
               <Link
                 to="/planner"
-                className="inline-flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
+                className="inline-flex items-center gap-1.5 min-h-[44px] text-sm text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
               >
                 <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_back</span>
                 <span>Back to Planner</span>
@@ -174,7 +175,7 @@ export default function Settings() {
 
           <div className="space-y-10">
             {/* Appearance Section */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex items-center justify-between gap-4">
+            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-medium text-gray-900 dark:text-white">Appearance</h2>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
@@ -185,6 +186,7 @@ export default function Settings() {
                 type="button"
                 onClick={toggleTheme}
                 aria-pressed={isDark}
+                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
                 className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               >
                 {isDark ? 'Dark Mode' : 'Light Mode'}
@@ -197,7 +199,7 @@ export default function Settings() {
               
               <div className="mb-6">
                 <p className="text-sm text-gray-500 mb-1">Current Email</p>
-                <p className="text-md font-medium text-gray-900 dark:text-gray-100">
+                <p className="text-md font-medium text-gray-900 dark:text-gray-100 break-all">
                   {user?.email}
                 </p>
               </div>
@@ -279,7 +281,7 @@ export default function Settings() {
             </section>
 
             {/* Session */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex items-center justify-between gap-4">
+            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-medium text-gray-900 dark:text-white">Session</h2>
                 <p className="text-sm text-gray-500 dark:text-gray-400">
@@ -288,13 +290,21 @@ export default function Settings() {
               </div>
               <button
                 type="button"
+                disabled={signingOut}
                 onClick={async () => {
-                  await signOut()
-                  navigate('/login', { replace: true })
+                  setSigningOut(true)
+                  try {
+                    await signOut()
+                    navigate('/login', { replace: true })
+                  } catch {
+                    toast.showError('Failed to sign out. Please try again.')
+                  } finally {
+                    setSigningOut(false)
+                  }
                 }}
-                className="btn-secondary text-sm px-4 py-2 flex-shrink-0"
+                className="btn-secondary text-sm px-4 py-2 flex-shrink-0 disabled:opacity-50"
               >
-                Sign Out
+                {signingOut ? 'Signing Out...' : 'Sign Out'}
               </button>
             </section>
 
