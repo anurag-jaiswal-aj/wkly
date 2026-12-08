@@ -583,5 +583,34 @@ test.describe('App smoke tests', () => {
 
     await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toBeVisible()
   })
+
+  test('Focus Mode displays focused task subtask checklist and progress', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Subtask Focus Task ${Date.now()}`
+    const subtaskTitle = `Step 1 ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+
+    await dialog.getByLabel('New checklist item').fill(subtaskTitle)
+    await dialog.getByRole('button', { name: 'Add' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Focus' }).click()
+
+    const checklist = page.getByTestId('focus-subtask-checklist')
+    await expect(checklist).toBeVisible()
+    await expect(checklist.getByText('Checklist (0/1)')).toBeVisible()
+    await expect(checklist.getByText(subtaskTitle)).toBeVisible()
+  })
 })
 

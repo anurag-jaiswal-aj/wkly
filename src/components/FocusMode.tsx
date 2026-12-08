@@ -342,9 +342,36 @@ export default function FocusMode({
               {timerState.mode === 'work' ? 'Work Session' : 'Break Time'}
             </span>
             {focusedTask && (
-              <p className="text-xs text-gray-600 dark:text-gray-300 mt-2 truncate max-w-md mx-auto">
-                Focusing on: <span className="font-medium">{focusedTask.title}</span>
-              </p>
+              <div className="mt-2 max-w-md mx-auto">
+                <p className="text-xs text-gray-600 dark:text-gray-300 truncate">
+                  Focusing on: <span className="font-medium">{focusedTask.title}</span>
+                </p>
+                {focusedTask.subtasks && focusedTask.subtasks.length > 0 && (
+                  <div
+                    className="mt-2 text-left bg-gray-50 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 rounded-lg p-2.5"
+                    data-testid="focus-subtask-checklist"
+                  >
+                    <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1.5">
+                      Checklist ({focusedTask.subtasks.filter((s) => s.completed).length}/{focusedTask.subtasks.length})
+                    </div>
+                    <ul className="space-y-1 max-h-28 overflow-y-auto">
+                      {focusedTask.subtasks.map((sub) => (
+                        <li
+                          key={sub.id}
+                          className={`flex items-center gap-1.5 text-xs ${
+                            sub.completed ? 'line-through text-gray-400' : 'text-gray-700 dark:text-gray-200'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[14px] flex-shrink-0" aria-hidden="true">
+                            {sub.completed ? 'check_box' : 'check_box_outline_blank'}
+                          </span>
+                          <span className="truncate">{sub.title}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
