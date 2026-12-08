@@ -535,5 +535,29 @@ test.describe('App smoke tests', () => {
     await expect(page.getByText('No tasks scheduled for today')).toHaveCount(0)
     await expect(page.getByLabel('Quick add task')).toBeVisible()
   })
+
+  test('Deleting a recurring task from TaskCard explains occurrence-only deletion', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Recurring Delete Test ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    // Set recurrence to Daily in TaskModal
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.locator('select').last().selectOption('daily')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Click inline delete on TaskCard
+    await page.locator(`button[aria-label="Delete task: ${taskTitle}"]`).click()
+    await expect(page.getByText('Delete Recurring Occurrence')).toBeVisible()
+    await expect(page.getByText(/removes only this occurrence/i)).toBeVisible()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+  })
 })
 
