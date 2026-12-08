@@ -232,11 +232,12 @@ export default function Planner() {
       if ((isModalOpen || showSignOutConfirm || showShortcuts) && e.key !== 'Escape') {
         return
       }
-      // Don't trigger shortcuts when typing in input fields or selects
+      // Don't trigger shortcuts when typing in input fields, selects, or contentEditable
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
       ) {
         // Allow Escape and Ctrl shortcuts even in inputs
         if (e.key !== 'Escape' && !(e.ctrlKey || e.metaKey)) {
@@ -246,9 +247,10 @@ export default function Planner() {
 
       const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0
       const cmdOrCtrl = isMac ? e.metaKey : e.ctrlKey
+      const key = e.key.toLowerCase()
 
       // Ctrl/Cmd + N: New task
-      if (cmdOrCtrl && e.key === 'n') {
+      if (cmdOrCtrl && key === 'n') {
         e.preventDefault()
         handleAddTask(format(new Date(), 'yyyy-MM-dd'))
       }

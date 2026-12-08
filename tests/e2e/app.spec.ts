@@ -494,5 +494,29 @@ test.describe('App smoke tests', () => {
     await page.locator('button[aria-label="Day view"]').click()
     await expect(page.getByTestId('planner-period-label')).toHaveText('Mon, Jun 15, 2026')
   })
+
+  test('Keyboard shortcuts modal opens on ?, closes on Escape, and / focuses search without leaking ? into modal', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    // Open shortcuts modal via toolbar button
+    await page.locator('button[title="Keyboard shortcuts (?)"]').click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText('Previous period (day / week / month)')).toBeVisible()
+
+    // Escape closes shortcuts modal
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+
+    // / focuses search input, and typing ? inside search does not open shortcuts modal
+    await page.keyboard.press('/')
+    const searchInput = page.getByPlaceholder('Search tasks... (Ctrl+K or /)')
+    await expect(searchInput).toBeFocused()
+    await page.keyboard.type('?')
+    await expect(dialog).toHaveCount(0)
+  })
 })
 
