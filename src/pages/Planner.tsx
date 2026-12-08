@@ -1072,6 +1072,7 @@ export default function Planner() {
                         onEdit={handleTaskEdit}
                         onToggle={toggleTaskComplete}
                         onDelete={deleteTask}
+                        onToggleSubtask={handleToggleSubtask}
                         showDate={true}
                       />
                     </div>
