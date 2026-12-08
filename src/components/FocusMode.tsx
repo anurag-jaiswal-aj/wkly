@@ -488,7 +488,7 @@ export default function FocusMode({
                                 ? `Clear focus task ${task.title}`
                                 : `Focus on ${task.title}`
                             }
-                            className={`px-2.5 py-1 text-xs rounded border transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
+                            className={`min-h-[36px] px-3 py-1.5 text-xs rounded border transition-colors flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
                               isFocused
                                 ? 'bg-black dark:bg-white text-white dark:text-black border-black dark:border-white'
                                 : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800'
@@ -509,7 +509,7 @@ export default function FocusMode({
                   <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-3 font-medium">
                     Completed ({completedTasks.length})
                   </h3>
-                  <div className="space-y-2 opacity-60">
+                  <div className="space-y-2">
                     {completedTasks.map((task) => (
                       <div
                         key={task.id}
