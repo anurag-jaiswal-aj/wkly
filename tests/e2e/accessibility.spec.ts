@@ -259,9 +259,10 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await expect(monthDragHandle).toBeFocused()
 
     // Checkbox and edit controls inside MonthView task remain fully functional
-    const toggleCheckbox = page.locator('input[aria-label="Toggle Month Drag Task"]')
+    const monthlyCalendar = page.locator('div[role="region"][aria-label="Monthly calendar"]')
+    const toggleCheckbox = monthlyCalendar.locator('input[aria-label="Toggle Month Drag Task"]')
     await expect(toggleCheckbox).toBeVisible()
-    const editBtn = page.locator('button[aria-label="Edit task: Month Drag Task"]')
+    const editBtn = monthlyCalendar.locator('button[aria-label="Edit task: Month Drag Task"]')
     await expect(editBtn).toBeVisible()
 
     // Lift task via Space
@@ -323,8 +324,9 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.locator('button[aria-label="Month view"]').click()
     await page.waitForTimeout(200)
 
-    const checkbox = page.locator('input[aria-label="Toggle Month Overlap Task"]').locator('..')
-    const editBtn = page.locator('button[aria-label="Edit task: Month Overlap Task"]')
+    const monthlyCalendar = page.locator('div[role="region"][aria-label="Monthly calendar"]')
+    const checkbox = monthlyCalendar.locator('input[aria-label="Toggle Month Overlap Task"]').locator('..')
+    const editBtn = monthlyCalendar.locator('button[aria-label="Edit task: Month Overlap Task"]')
 
     await editBtn.scrollIntoViewIfNeeded()
     await expect(checkbox).toBeVisible()
