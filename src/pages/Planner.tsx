@@ -1081,6 +1081,10 @@ export default function Planner() {
             onTaskDelete={deleteTask}
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}
+            onSelectDay={(dateStr) => {
+              setWeekStart(parseISO(dateStr))
+              setViewMode('day')
+            }}
             sortByPriority={sortByPriority}
           />
         )}

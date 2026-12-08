@@ -22,6 +22,7 @@ interface MonthViewProps {
   onTaskDelete: (id: string) => void
   onAddTask: (date: string) => void
   onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
+  onSelectDay?: (dateStr: string) => void
   sortByPriority?: boolean
 }
 
@@ -32,6 +33,7 @@ interface CalendarDayProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onAddTask: (date: string) => void
+  onSelectDay?: (dateStr: string) => void
   sortByPriority?: boolean
 }
 
@@ -151,7 +153,7 @@ function MonthTaskItem({ task, onEdit, onToggle }: MonthTaskItemProps) {
   )
 }
 
-function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAddTask, sortByPriority = false }: CalendarDayProps) {
+function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAddTask, onSelectDay, sortByPriority = false }: CalendarDayProps) {
   const [expanded, setExpanded] = useState(false)
   const dateStr = format(date, 'yyyy-MM-dd')
   const isCurrentMonth = isSameMonth(date, currentMonth)
@@ -179,13 +181,28 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
       `}
     >
       <div className="flex items-center justify-between mb-1 flex-shrink-0">
-        <span className={
-          today
-            ? 'w-6 h-6 rounded-full bg-black text-white dark:bg-white dark:text-black inline-flex items-center justify-center text-xs font-semibold'
-            : `text-sm font-medium ${isCurrentMonth ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-600'}`
-        }>
-          {format(date, 'd')}
-        </span>
+        {onSelectDay ? (
+          <button
+            type="button"
+            onClick={() => onSelectDay(dateStr)}
+            aria-label={`Open Day view for ${dateStr}`}
+            className={
+              today
+                ? 'w-6 h-6 rounded-full bg-black text-white dark:bg-white dark:text-black inline-flex items-center justify-center text-xs font-semibold hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white'
+                : `text-sm font-medium hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded px-0.5 ${isCurrentMonth ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-600'}`
+            }
+          >
+            {format(date, 'd')}
+          </button>
+        ) : (
+          <span className={
+            today
+              ? 'w-6 h-6 rounded-full bg-black text-white dark:bg-white dark:text-black inline-flex items-center justify-center text-xs font-semibold'
+              : `text-sm font-medium ${isCurrentMonth ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-600'}`
+          }>
+            {format(date, 'd')}
+          </span>
+        )}
         {isCurrentMonth && (
           <button
             onClick={() => onAddTask(dateStr)}
@@ -232,6 +249,7 @@ export default function MonthView({
   onTaskDelete,
   onAddTask,
   onTaskReorder,
+  onSelectDay,
   sortByPriority = false,
 }: MonthViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
@@ -374,13 +392,25 @@ export default function MonthView({
             <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100">
               {selectedDateStr}
             </h3>
-            <button
-              type="button"
-              onClick={() => onAddTask(selectedDateStr)}
-              className="min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg bg-black text-white dark:bg-white dark:text-black"
-            >
-              + Add task
-            </button>
+            <div className="flex items-center gap-2">
+              {onSelectDay && (
+                <button
+                  type="button"
+                  onClick={() => onSelectDay(selectedDateStr)}
+                  aria-label={`Open Day view for ${selectedDateStr}`}
+                  className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+                >
+                  Day view
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onAddTask(selectedDateStr)}
+                className="min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg bg-black text-white dark:bg-white dark:text-black"
+              >
+                + Add task
+              </button>
+            </div>
           </div>
           {selectedDayTasks.length === 0 ? (
             <p className="text-xs text-gray-500 dark:text-gray-400 py-4 text-center">
@@ -526,6 +556,7 @@ export default function MonthView({
                   onTaskEdit={onTaskEdit}
                   onTaskToggle={onTaskToggle}
                   onAddTask={onAddTask}
+                  onSelectDay={onSelectDay}
                   sortByPriority={sortByPriority}
                 />
               ))}

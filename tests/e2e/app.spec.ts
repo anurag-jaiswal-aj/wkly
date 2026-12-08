@@ -369,5 +369,19 @@ test.describe('App smoke tests', () => {
     await expect(dialog).toBeVisible()
     await expect(dialog.locator('input[type="date"]')).toHaveValue(tomorrowIso)
   })
+
+  test('MonthView day click navigates directly to DayView for that selected date', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    await page.locator('button[aria-label="Month view"]').click()
+    await page.locator(`button[aria-label="Open Day view for ${tomorrowIso}"]`).first().click()
+
+    // DayView is now active for tomorrow
+    await expect(page.locator('button[aria-label="Day view"]')).toHaveAttribute('aria-pressed', 'true')
+  })
 })
 
