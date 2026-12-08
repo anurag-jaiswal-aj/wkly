@@ -629,6 +629,62 @@ test.describe('App smoke tests', () => {
     await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(2)
   })
 
+  test('Offline recurring completion shows provisional occurrence, coalesces reopen, and replays on reconnect', async ({ page, context }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Offline Recurring ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    // Set recurrence to Daily
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('Repeat').selectOption('daily')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Go offline and complete the recurring task
+    await context.setOffline(true)
+    await page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`).click()
+
+    // Optimistic completion + provisional next-day occurrence appear immediately
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toHaveCount(1)
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(1)
+
+    // Reopen while offline -> provisional occurrence is removed
+    await page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`).click()
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(1)
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toHaveCount(0)
+
+    // Complete again while offline -> provisional occurrence reappears
+    await page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`).click()
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toHaveCount(1)
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(1)
+
+    // Reconnect and verify replay drains queue and persists across reload
+    await context.setOffline(false)
+    await expect.poll(async () => {
+      return page.evaluate(() => {
+        const key = Object.keys(localStorage).find((k) => k.startsWith('wkly_offline_queue_'))
+        if (!key) return 0
+        try {
+          const parsed = JSON.parse(localStorage.getItem(key) || '[]')
+          return Array.isArray(parsed) ? parsed.length : 0
+        } catch {
+          return -1
+        }
+      })
+    }, { timeout: 10000 }).toBe(0)
+
+    await page.reload()
+    await utils.dismissOverlays(page)
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as incomplete']`)).toHaveCount(1)
+    await expect(page.locator(`button[aria-label='Mark "${taskTitle}" as complete']`)).toHaveCount(1)
+  })
+
   test('Focus Mode displays focused task subtask checklist and progress', async ({ page }) => {
     const utils = await import('./utils')
     await utils.createAndSignInTestUser(page)

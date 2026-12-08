@@ -140,7 +140,67 @@ async function runReplayTests() {
   assertEqual(res5.remaining.map((i) => i.id), ['b1', 'b2'], 'backoff item and dependent remain in queue')
   console.log('[PASS] 10. Per-item nextRetryAt backoff is enforced and blocks dependent entity')
 
-  console.log('\nAll 10 offline queue unit tests passed!')
+  // 11. Coalescing toggle_task_complete preserves expected version and latest completion/recurrence state
+  let coalescedQueue = enqueueOfflineItem([], {
+    action: 'update',
+    table: 'tasks',
+    data: {
+      rpc: 'toggle_task_complete',
+      p_id: 'rec-1',
+      p_expected_version: 3,
+      p_completed: true,
+      p_next_task: { date: '2026-12-09', recurrence: 'daily' },
+    },
+  })
+  coalescedQueue = enqueueOfflineItem(coalescedQueue, {
+    action: 'update',
+    table: 'tasks',
+    data: {
+      rpc: 'toggle_task_complete',
+      p_id: 'rec-1',
+      p_expected_version: 3,
+      p_completed: false,
+      p_next_task: null,
+    },
+  })
+  assertEqual(coalescedQueue.length, 1, 'reopen coalesces into single pending toggle_task_complete')
+  assertEqual((coalescedQueue[0].data as Record<string, unknown>).p_completed, false, 'coalesced toggle has latest p_completed=false')
+  assertEqual((coalescedQueue[0].data as Record<string, unknown>).p_next_task, null, 'coalesced reopen clears p_next_task')
+  assertEqual((coalescedQueue[0].data as Record<string, unknown>).p_expected_version, 3, 'coalesced toggle preserves p_expected_version')
+
+  coalescedQueue = enqueueOfflineItem(coalescedQueue, {
+    action: 'update',
+    table: 'tasks',
+    data: {
+      rpc: 'toggle_task_complete',
+      p_id: 'rec-1',
+      p_expected_version: 3,
+      p_completed: true,
+      p_next_task: { date: '2026-12-09', recurrence: 'daily' },
+    },
+  })
+  assertEqual(coalescedQueue.length, 1, 're-complete coalesces instead of dropping or duplicating')
+  assertEqual((coalescedQueue[0].data as Record<string, unknown>).p_completed, true, 'final coalesced toggle has p_completed=true')
+  console.log('[PASS] 11. toggle_task_complete coalesces true -> false -> true without dropping or PT409')
+
+  // 12. Transient replay failure followed by retry succeeds without duplicate execution
+  let attempt = 0
+  const retryPass1 = await replayOfflineQueue(coalescedQueue, async () => {
+    attempt += 1
+    if (attempt === 1) throw { status: 503, message: 'Service Unavailable' }
+  })
+  assertEqual(retryPass1.transientFailedIds.length, 1, 'first pass records transient failure')
+  assertEqual(retryPass1.remaining.length, 1, 'item remains queued after transient failure')
+  const retryReady = retryPass1.remaining.map((i) => ({ ...i, nextRetryAt: 0 }))
+  const retryPass2 = await replayOfflineQueue(retryReady, async () => {
+    attempt += 1
+  })
+  assertEqual(retryPass2.succeededIds.length, 1, 'retry succeeds on second pass')
+  assertEqual(retryPass2.remaining.length, 0, 'queue is empty after retry succeeds')
+  assertEqual(attempt, 2, 'executor ran exactly twice (1 failed + 1 retry)')
+  console.log('[PASS] 12. Transient replay failure followed by retry succeeds without duplicate execution')
+
+  console.log('\nAll 12 offline queue unit tests passed!')
 }
 
 runReplayTests().catch((err) => {

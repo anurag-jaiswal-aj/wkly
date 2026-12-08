@@ -62,6 +62,35 @@ export function enqueueOfflineItem(
   queue: OfflineQueueItem[],
   item: Omit<OfflineQueueItem, 'id' | 'timestamp'>
 ): OfflineQueueItem[] {
+  const itemData = item.data && typeof item.data === 'object' ? (item.data as Record<string, unknown>) : null
+  if (
+    itemData &&
+    itemData.rpc === 'toggle_task_complete' &&
+    typeof itemData.p_id === 'string'
+  ) {
+    const existingIdx = queue.findIndex((existing) => {
+      if (existing.status !== 'pending' || existing.action !== 'update' || existing.table !== 'tasks') {
+        return false
+      }
+      const d = existing.data && typeof existing.data === 'object' ? (existing.data as Record<string, unknown>) : null
+      return d?.rpc === 'toggle_task_complete' && d?.p_id === itemData.p_id
+    })
+    if (existingIdx !== -1) {
+      const existing = queue[existingIdx]
+      const existingData = existing.data as Record<string, unknown>
+      const coalesced: OfflineQueueItem = {
+        ...existing,
+        timestamp: Date.now(),
+        data: {
+          ...existingData,
+          p_completed: itemData.p_completed,
+          p_next_task: itemData.p_next_task ?? null,
+        },
+      }
+      return queue.map((entry, idx) => (idx === existingIdx ? coalesced : entry))
+    }
+  }
+
   const serializedData = JSON.stringify(item.data ?? null)
   const isDuplicate = queue.some(
     (existing) =>

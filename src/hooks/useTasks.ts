@@ -813,6 +813,40 @@ export function useTasks(
       }
 
       if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline) {
+        if (completed && nextTaskPayload && task && parentId) {
+          const nextDate = String(nextTaskPayload.date)
+          const provisionalId = `offline-next-${parentId}-${nextDate}`
+          setTasks((prev) => {
+            const alreadyPresent = prev.some(
+              (t) =>
+                t.id === provisionalId ||
+                (t.recurrence_parent_id === parentId && t.date === nextDate)
+            )
+            if (alreadyPresent) return prev
+            const provisionalTask: Task = {
+              ...task,
+              id: provisionalId,
+              date: nextDate,
+              completed: false,
+              recurrence_parent_id: parentId,
+              reminder_time: (nextTaskPayload.reminder_time as string | null) ?? null,
+              reminder_enabled: Boolean(nextTaskPayload.reminder_enabled),
+              created_at: new Date().toISOString(),
+              subtasks: task.subtasks?.map((st) => ({ ...st, completed: false })),
+            }
+            const next = [...prev, provisionalTask]
+            tasksRef.current = next
+            return next
+          })
+        } else if (!completed && parentId) {
+          const provisionalPrefix = `offline-next-${parentId}-`
+          setTasks((prev) => {
+            const next = prev.filter((t) => !t.id.startsWith(provisionalPrefix))
+            tasksRef.current = next
+            return next
+          })
+        }
+
         onQueueOffline({
           action: 'update',
           table: 'tasks',
