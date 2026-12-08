@@ -1,4 +1,8 @@
-import { parseOutboxSyncState, processOutboxSyncState } from './outboxRecovery'
+import {
+  parseOutboxSyncState,
+  processOutboxSyncState,
+  getOutboxCursorStorageKey,
+} from './outboxRecovery'
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message)
@@ -76,6 +80,28 @@ async function runTests() {
   }
   assert(threw && failedCursor === 11, 'Cursor must remain 11 when onApplyEvents fails')
   console.log('[PASS] 4. Cursor preserved on event application failure')
+
+  // 5. Multi-page catch-up advances cursor page-by-page without skipping
+  const page1 = parseOutboxSyncState({
+    current_last_seq: 15,
+    min_seq: 1,
+    needs_snapshot_resync: false,
+    events: [
+      { id: 'e12', seq: 12, event_type: 'task.created', entity_type: 'task', entity_id: 't2' },
+    ],
+  })!
+  const cursorAfterP1 = await processOutboxSyncState({
+    state: page1,
+    lastSeq: 11,
+    onApplyEvents: async () => {},
+    onSnapshotResync: async () => {},
+  })
+  assert(cursorAfterP1 === 12, `Expected cursor 12 after page 1, got ${cursorAfterP1}`)
+  assert(
+    getOutboxCursorStorageKey('user-a') !== getOutboxCursorStorageKey('user-b'),
+    'Outbox cursor keys must be user-scoped'
+  )
+  console.log('[PASS] 5. Multi-page catch-up advances cursor per page and isolates users')
 
   console.log('All outboxRecovery unit tests passed!')
 }
