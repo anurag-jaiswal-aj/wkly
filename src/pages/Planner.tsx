@@ -90,10 +90,11 @@ export default function Planner() {
     addToQueue
   )
 
+  const todayTasksRef = useRef<Task[]>([])
   const inFlightSubtaskParentsRef = useRef<Set<string>>(new Set())
   const handleToggleSubtask = useCallback(async (taskId: string, subtaskId: string) => {
     if (inFlightSubtaskParentsRef.current.has(taskId)) return
-    const target = tasks.find((t) => t.id === taskId)
+    const target = tasks.find((t) => t.id === taskId) ?? todayTasksRef.current.find((t) => t.id === taskId)
     if (!target || !target.subtasks) return
 
     inFlightSubtaskParentsRef.current.add(taskId)
@@ -166,6 +167,7 @@ export default function Planner() {
     focusMode,
     statsOpen,
   })
+  todayTasksRef.current = todayTasks
   const [focusVersion, setFocusVersion] = useState(0)
 
   // Cross-tab focus-history synchronization via storage event + BroadcastChannel
@@ -1263,7 +1265,10 @@ export default function Planner() {
               setFocusMode(false)
               setFocusTaskId(null)
             }}
-            onToggle={(taskId) => toggleTaskComplete(taskId, !tasks.find(t => t.id === taskId)?.completed)}
+            onToggle={(taskId) => {
+              const target = tasks.find(t => t.id === taskId) ?? todayTasks.find(t => t.id === taskId)
+              return toggleTaskComplete(taskId, !target?.completed)
+            }}
             onFocusSessionRecorded={() => setFocusVersion(v => v + 1)}
           />
         </Suspense>

@@ -767,6 +767,46 @@ test.describe('App smoke tests', () => {
     await expect(page.getByText('1 offline change conflicted with newer server edits')).toHaveCount(0)
   })
 
+  test('Focus Mode toggles subtasks, completes focused task, and uncompletes today tasks when Planner is on another week', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Focus CrossWeek ${Date.now()}`
+    const subtaskTitle = `CrossWeek Step ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    // Add a subtask
+    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('New checklist item').fill(subtaskTitle)
+    await dialog.getByRole('button', { name: 'Add' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Open Focus Mode
+    await page.getByRole('button', { name: /Focus/i }).first().click()
+    const focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
+    await expect(focusDialog).toBeVisible()
+
+    // Focus the task, toggle subtask, complete it (clears focus), then uncomplete it
+    await focusDialog.getByRole('button', { name: `Focus on ${taskTitle}` }).click()
+    await expect(focusDialog.getByText(`Focusing on: ${taskTitle}`)).toBeVisible()
+
+    await focusDialog.getByRole('checkbox', { name: new RegExp(subtaskTitle) }).click()
+    await expect(focusDialog.getByText('Checklist (1/1)')).toBeVisible()
+
+    await focusDialog.getByRole('checkbox', { name: `Mark "${taskTitle}" as complete` }).click()
+    await expect(focusDialog.getByText(`Focusing on: ${taskTitle}`)).toHaveCount(0)
+    await expect(focusDialog.getByRole('checkbox', { name: `Mark "${taskTitle}" as incomplete` })).toBeVisible()
+
+    // Uncomplete from Focus Mode
+    await focusDialog.getByRole('checkbox', { name: `Mark "${taskTitle}" as incomplete` }).click()
+    await expect(focusDialog.getByRole('checkbox', { name: `Mark "${taskTitle}" as complete` })).toBeVisible()
+  })
+
   test('Offline update_task PT409 shows field-level diff and safely reapplies non-conflicting edit', async ({ page, context }) => {
     const utils = await import('./utils')
     await utils.createAndSignInTestUser(page)

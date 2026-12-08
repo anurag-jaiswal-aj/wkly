@@ -510,7 +510,13 @@ export default function FocusMode({
                         >
                           <button
                             type="button"
-                            onClick={() => onToggle(task.id)}
+                            onClick={() => {
+                              if (isFocused) {
+                                setTimerState((prev) => ({ ...prev, focusedTaskId: null }))
+                                setStatusAnnouncement(`Completed "${task.title}". Focus cleared.`)
+                              }
+                              onToggle(task.id)
+                            }}
                             aria-label={`Mark "${task.title}" as complete`}
                             aria-checked={false}
                             role="checkbox"
