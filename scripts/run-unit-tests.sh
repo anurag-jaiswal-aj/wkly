@@ -15,7 +15,7 @@ pattern="${1:-}"
 
 if [ -n "$pattern" ]; then
   # Match specific test suite
-  TEST_FILES=( $(find src/utils src/lib -type f -name "*${pattern}*.test.ts" | sort) )
+  TEST_FILES=( $(find src/utils src/lib src/hooks -type f -name "*${pattern}*.test.ts" | sort) )
   if [ ${#TEST_FILES[@]} -eq 0 ]; then
     echo "Error: No unit test files found matching pattern '$pattern'" >&2
     exit 1
@@ -35,15 +35,18 @@ else
     src/utils/subtaskUtils.test.ts
     src/utils/tagUtils.test.ts
     src/utils/taskRollback.test.ts
+    src/utils/taskSlices.test.ts
     src/lib/realtimeTasks.test.ts
     src/lib/tagStore.test.ts
     src/lib/outboxSync.test.ts
+    src/lib/outboxRecovery.test.ts
     src/lib/supabaseIndependence.test.ts
     src/lib/ephemeralHarnessGuards.test.ts
     src/lib/taskModalAndMutation.test.ts
     src/utils/offlineQueue.test.ts
     src/lib/offlineExecutor.test.ts
     src/lib/demoMode.test.ts
+    src/hooks/useNotifications.test.ts
     src/components/landing/heroDemoData.test.ts
   )
 fi

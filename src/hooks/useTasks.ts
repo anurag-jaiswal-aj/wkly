@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, type MutableRefObject } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/hooks/useAuth'
 import { DEMO_USER_ID, isDemoModeAllowed, loadDemoTasks, saveDemoTasks } from '@/lib/demoMode'
@@ -13,35 +13,96 @@ import {
   saveOutboxCursor,
 } from '@/lib/outboxRecovery'
 import { calculateNextDate, calculateNextReminderTime } from '@/utils/recurrence'
-import { matchesSearchQuery } from '@/utils/taskSlices'
-import { reorderColumnTasks } from '@/utils/dndUtils'
+import {
+  buildSearchIlikePattern,
+  buildTaskTextSearchOrFilter,
+  chunkArray,
+  matchesSearchQuery,
+  sortSubtasks,
+  upsertTaskInList,
+} from '@/utils/taskSlices'
+import { reorderColumnTasks, sortTasks } from '@/utils/dndUtils'
 import type { OfflineQueueItem } from '@/hooks/useOfflineQueue'
 
 export type { DateRange }
+
+export interface TaskSliceSyncOptions {
+  extraTasksRef?: MutableRefObject<Task[]>
+  onSliceTaskPatch?: (id: string, patch: Partial<Task>) => void
+  onSliceTaskUpsert?: (task: Task, options?: { allowLowerVersion?: boolean }) => void
+  onSliceTaskRemove?: (id: string) => void
+  onSliceRefetch?: () => void
+}
+
+const TASKS_PAGE_SIZE = 500
+const MAX_SEARCH_PAGES = 10
+const RELATED_ID_CHUNK_SIZE = 50
+
+type RawTaskRow = Task & {
+  task_tags?: Array<{ tags?: Tag | null }>
+}
+
+function hydrateTaskRow(row: RawTaskRow): Task {
+  const { task_tags, ...rest } = row
+  const tags = Array.isArray(task_tags)
+    ? task_tags.map((tt) => tt.tags).filter((tag): tag is Tag => Boolean(tag))
+    : row.tags
+  return {
+    ...rest,
+    tags,
+    subtasks: sortSubtasks(row.subtasks),
+  }
+}
+
+function attachAbortSignal<T>(query: T, signal?: AbortSignal): T {
+  if (
+    signal &&
+    query &&
+    typeof (query as { abortSignal?: unknown }).abortSignal === 'function'
+  ) {
+    return (query as unknown as { abortSignal: (s: AbortSignal) => T }).abortSignal(signal)
+  }
+  return query
+}
 
 export function useTasks(
   dateOrRange: Date | DateRange,
   searchQuery?: string,
   onError?: (message: string) => void,
   onInfo?: (message: string) => void,
-  onQueueOffline?: (item: Omit<OfflineQueueItem, 'id' | 'timestamp'>) => void
+  onQueueOffline?: (item: Omit<OfflineQueueItem, 'id' | 'timestamp'>) => void,
+  sliceOptions?: TaskSliceSyncOptions
 ) {
   const { user } = useAuth()
   const userId = user?.id ?? null
   const [tasks, setTasksState] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
+  const [searchTruncated, setSearchTruncated] = useState(false)
   const [realtimeTick, setRealtimeTick] = useState(0)
 
   const tasksRef = useRef<Task[]>([])
+  const sliceOptionsRef = useRef<TaskSliceSyncOptions | undefined>(sliceOptions)
+  sliceOptionsRef.current = sliceOptions
 
   const setTasks = useCallback((action: Task[] | ((prev: Task[]) => Task[])) => {
-    setTasksState((prev) => {
-      const next = typeof action === 'function' ? action(prev) : action;
-      tasksRef.current = next;
-      return next;
-    });
-  }, []);
+    const next = typeof action === 'function' ? action(tasksRef.current) : action
+    tasksRef.current = next
+    setTasksState(next)
+  }, [])
+
+  const findKnownTask = useCallback((id: string): { task: Task | undefined; inPrimary: boolean } => {
+    const primary = tasksRef.current.find((t) => t.id === id)
+    if (primary) return { task: primary, inPrimary: true }
+    const extra = sliceOptionsRef.current?.extraTasksRef?.current.find((t) => t.id === id)
+    return { task: extra, inPrimary: false }
+  }, [])
+
+  const isTaskInPrimaryScope = useCallback((task: Task): boolean => {
+    const q = searchQueryRef.current?.trim()
+    if (q) return matchesSearchQuery(task, q)
+    return task.date >= startDateRef.current && task.date <= endDateRef.current
+  }, [])
 
   const startDate = dateOrRange instanceof Date
     ? format(startOfWeek(dateOrRange, { weekStartsOn: 1 }), 'yyyy-MM-dd')
@@ -60,10 +121,16 @@ export function useTasks(
   searchQueryRef.current = searchQuery
 
   const reorderOpCount = useRef(0)
+  const fetchSeqRef = useRef(0)
   const viewScopeGeneration = useRef(0)
   const prevUserIdRef = useRef(userId)
   const lastOutboxSeqRef = useRef(loadOutboxCursor(userId))
   const outboxInFlightRef = useRef(false)
+  const outboxPendingRef = useRef(false)
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
+  const onInfoRef = useRef(onInfo)
+  onInfoRef.current = onInfo
 
   useEffect(() => {
     viewScopeGeneration.current += 1
@@ -71,120 +138,264 @@ export function useTasks(
       prevUserIdRef.current = userId
       lastOutboxSeqRef.current = loadOutboxCursor(userId)
       outboxInFlightRef.current = false
+      outboxPendingRef.current = false
       setFetchError(null)
+      setSearchTruncated(false)
       setTasks([])
-      tasksRef.current = []
     }
   }, [userId, startDate, endDate, searchQuery, setTasks])
 
   const fetchTasks = useCallback(async (options?: { abortSignal?: AbortSignal; background?: boolean }): Promise<{ success: boolean; error?: unknown }> => {
+    const fetchOpId = reorderOpCount.current
+    const fetchScopeGen = viewScopeGeneration.current
+    const seq = ++fetchSeqRef.current
+    const isStale = () =>
+      Boolean(options?.abortSignal?.aborted) ||
+      viewScopeGeneration.current !== fetchScopeGen ||
+      fetchSeqRef.current !== seq
+
     try {
       if (!options?.background) setLoading(true)
 
+      if (!userId) {
+        setTasks([])
+        setFetchError(null)
+        setSearchTruncated(false)
+        return { success: true }
+      }
+
       if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
         const allDemo = loadDemoTasks()
-        const q = searchQueryRef.current?.trim()
+        const q = searchQuery?.trim()
         const filtered = q
           ? allDemo.filter((t) => matchesSearchQuery(t, q))
           : allDemo.filter(
-              (t) => t.date >= startDateRef.current && t.date <= endDateRef.current
+              (t) => t.date >= startDate && t.date <= endDate
             )
-        setTasks(filtered)
-        setLoading(false)
+        setTasks(sortTasks(filtered))
+        setFetchError(null)
+        setSearchTruncated(false)
         return { success: true }
       }
-      const fetchOpId = reorderOpCount.current
-      const fetchScopeGen = viewScopeGeneration.current
-      let query = supabase
-        .from('tasks')
-        .select(`
-          *,
-          task_tags(tag_id, tags(*)),
-          subtasks(*)
-        `)
-        .order('order_index', { ascending: true })
-        .order('created_at', { ascending: true })
-        .order('id', { ascending: true })
-
       const trimmedSearch = searchQuery?.trim()
-      // If searching, filter by search term across title, description, tags, and subtasks
-      if (trimmedSearch) {
-        const [{ data: subtaskMatches }, { data: tagMatches }] = await Promise.all([
-          supabase.from('subtasks').select('task_id').ilike('title', `%${trimmedSearch}%`),
-          supabase.from('task_tags').select('task_id, tags!inner(name)').ilike('tags.name', `%${trimmedSearch}%`),
-        ])
 
-        if (options?.abortSignal?.aborted) return { success: false, error: new Error('Aborted') }
-        if (viewScopeGeneration.current !== fetchScopeGen) {
-          return { success: false, error: new Error('Stale fetch superseded by view/account change') }
+      if (trimmedSearch) {
+        const ilikePattern = buildSearchIlikePattern(trimmedSearch)
+        const textFilter = buildTaskTextSearchOrFilter(trimmedSearch)
+        let truncated = false
+
+        const fetchMatchingSubtaskTaskIds = async (): Promise<Set<string>> => {
+          const ids = new Set<string>()
+          for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
+            const from = page * TASKS_PAGE_SIZE
+            const to = from + TASKS_PAGE_SIZE - 1
+            const q = attachAbortSignal(
+              supabase
+                .from('subtasks')
+                .select('task_id')
+                .eq('user_id', userId)
+                .ilike('title', ilikePattern)
+                .order('task_id', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, to),
+              options?.abortSignal
+            )
+            const { data, error } = await q
+            if (error) throw error
+            if (isStale()) return ids
+            const rows = (data as Array<{ task_id?: string | null }> | null) || []
+            for (const row of rows) {
+              if (row.task_id) ids.add(row.task_id)
+            }
+            if (rows.length < TASKS_PAGE_SIZE) break
+            if (page === MAX_SEARCH_PAGES - 1) truncated = true
+          }
+          return ids
         }
 
-        const relatedTaskIds = Array.from(
-          new Set([
-            ...((subtaskMatches as Array<{ task_id?: string }> | null)?.map((r) => r.task_id).filter(Boolean) as string[] || []),
-            ...((tagMatches as Array<{ task_id?: string }> | null)?.map((r) => r.task_id).filter(Boolean) as string[] || []),
-          ])
+        const fetchMatchingTagTaskIds = async (): Promise<Set<string>> => {
+          const tagIds: string[] = []
+          for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
+            const from = page * TASKS_PAGE_SIZE
+            const to = from + TASKS_PAGE_SIZE - 1
+            const tagQuery = attachAbortSignal(
+              supabase
+                .from('tags')
+                .select('id')
+                .eq('user_id', userId)
+                .ilike('name', ilikePattern)
+                .order('id', { ascending: true })
+                .range(from, to),
+              options?.abortSignal
+            )
+            const { data, error } = await tagQuery
+            if (error) throw error
+            if (isStale()) return new Set()
+            const tagRows = (data as Array<{ id?: string | null }> | null) || []
+            for (const row of tagRows) {
+              if (row.id) tagIds.push(row.id)
+            }
+            if (tagRows.length < TASKS_PAGE_SIZE) break
+            if (page === MAX_SEARCH_PAGES - 1) truncated = true
+          }
+
+          const taskIds = new Set<string>()
+          if (tagIds.length === 0) return taskIds
+
+          const tagChunks = chunkArray(tagIds, RELATED_ID_CHUNK_SIZE)
+          for (const tagChunk of tagChunks) {
+            for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
+              const from = page * TASKS_PAGE_SIZE
+              const to = from + TASKS_PAGE_SIZE - 1
+              const taskTagsQuery = attachAbortSignal(
+                supabase
+                  .from('task_tags')
+                  .select('task_id')
+                  .in('tag_id', tagChunk)
+                  .order('task_id', { ascending: true })
+                  .order('tag_id', { ascending: true })
+                  .range(from, to),
+                options?.abortSignal
+              )
+              const { data, error } = await taskTagsQuery
+              if (error) throw error
+              if (isStale()) return taskIds
+              const ttRows = (data as Array<{ task_id?: string | null }> | null) || []
+              for (const row of ttRows) {
+                if (row.task_id) taskIds.add(row.task_id)
+              }
+              if (ttRows.length < TASKS_PAGE_SIZE) break
+              if (page === MAX_SEARCH_PAGES - 1) truncated = true
+            }
+          }
+          return taskIds
+        }
+
+        const fetchTextMatchedTasks = async (): Promise<Map<string, RawTaskRow>> => {
+          const rowsById = new Map<string, RawTaskRow>()
+          for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
+            const from = page * TASKS_PAGE_SIZE
+            const to = from + TASKS_PAGE_SIZE - 1
+            const q = attachAbortSignal(
+              supabase
+                .from('tasks')
+                .select(`
+                  *,
+                  task_tags(tag_id, tags(*)),
+                  subtasks(*)
+                `)
+                .eq('user_id', userId)
+                .or(textFilter)
+                .order('order_index', { ascending: true })
+                .order('created_at', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, to),
+              options?.abortSignal
+            )
+            const { data, error } = await q
+            if (error) throw error
+            if (isStale()) return rowsById
+            const batch = (data as RawTaskRow[] | null) || []
+            for (const row of batch) {
+              rowsById.set(row.id, row)
+            }
+            if (batch.length < TASKS_PAGE_SIZE) break
+            if (page === MAX_SEARCH_PAGES - 1) truncated = true
+          }
+          return rowsById
+        }
+
+        const [subtaskTaskIds, tagTaskIds, mergedById] = await Promise.all([
+          fetchMatchingSubtaskTaskIds(),
+          fetchMatchingTagTaskIds(),
+          fetchTextMatchedTasks(),
+        ])
+
+        if (isStale()) {
+          return { success: false, error: new Error('Aborted or superseded search') }
+        }
+
+        const missingRelatedIds = Array.from(new Set([...subtaskTaskIds, ...tagTaskIds])).filter(
+          (id) => !mergedById.has(id)
         )
 
-        // Safely escape quotes for the Supabase .or() syntax
-        const safeQuery = trimmedSearch.replace(/"/g, '""')
-        query = query.or(`title.ilike."%${safeQuery}%",description.ilike."%${safeQuery}%"`)
-        if (relatedTaskIds.length > 0) {
-          const { data: relatedData, error: relatedError } = await supabase
+        if (missingRelatedIds.length > 0) {
+          const idChunks = chunkArray(missingRelatedIds, RELATED_ID_CHUNK_SIZE)
+          for (let i = 0; i < idChunks.length; i += 4) {
+            const batchChunks = idChunks.slice(i, i + 4)
+            const batchResults = await Promise.all(
+              batchChunks.map(async (chunk) => {
+                const chunkQuery = attachAbortSignal(
+                  supabase
+                    .from('tasks')
+                    .select(`
+                      *,
+                      task_tags(tag_id, tags(*)),
+                      subtasks(*)
+                    `)
+                    .eq('user_id', userId)
+                    .in('id', chunk),
+                  options?.abortSignal
+                )
+                const { data, error } = await chunkQuery
+                if (error) throw error
+                return (data as RawTaskRow[] | null) || []
+              })
+            )
+            if (isStale()) {
+              return { success: false, error: new Error('Aborted or superseded search') }
+            }
+            for (const chunkRows of batchResults) {
+              for (const row of chunkRows) {
+                mergedById.set(row.id, row)
+              }
+            }
+          }
+        }
+
+        if (reorderOpCount.current !== fetchOpId) {
+          return { success: false, error: new Error('Stale fetch superseded by reorder') }
+        }
+
+        const hydrated = sortTasks(Array.from(mergedById.values()).map(hydrateTaskRow))
+        setTasks(hydrated)
+        setFetchError(null)
+        setSearchTruncated(truncated)
+        return { success: true }
+      }
+
+      const rangeRows: RawTaskRow[] = []
+      for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
+        const from = page * TASKS_PAGE_SIZE
+        const to = from + TASKS_PAGE_SIZE - 1
+        const rangeQuery = attachAbortSignal(
+          supabase
             .from('tasks')
             .select(`
               *,
-              task_tags(
-                tag_id,
-                tags(*)
-              ),
+              task_tags(tag_id, tags(*)),
               subtasks(*)
             `)
             .eq('user_id', userId)
-            .in('id', relatedTaskIds)
-          if (!relatedError && relatedData) {
-            const { data: textData, error: textError } = await query
-            if (textError) throw textError
-            const mergedById = new Map<string, Record<string, unknown>>()
-            for (const row of (textData as Array<Record<string, unknown>>) || []) {
-              mergedById.set(String(row.id), row)
-            }
-            for (const row of relatedData as Array<Record<string, unknown>>) {
-              mergedById.set(String(row.id), row)
-            }
-            const merged = Array.from(mergedById.values())
-            if (options?.abortSignal?.aborted) return { success: false, error: new Error('Aborted') }
-            if (viewScopeGeneration.current !== fetchScopeGen) {
-              return { success: false, error: new Error('Stale fetch superseded by view/account change') }
-            }
-            if (reorderOpCount.current !== fetchOpId) {
-              return { success: false, error: new Error('Stale fetch superseded by reorder') }
-            }
-            const tasksWithRelations = merged.map((task: Record<string, unknown>) => ({
-              ...task,
-              tags: ((task.task_tags as Array<{ tags?: Tag }>) || []).map((tt) => tt.tags).filter(Boolean) as Tag[],
-              subtasks: ((task.subtasks as Subtask[]) || []).sort((a, b) => (a.order_index || 0) - (b.order_index || 0)),
-              task_tags: undefined,
-            })) as unknown as Task[]
-            setTasks(tasksWithRelations)
-            setLoading(false)
-            return { success: true }
-          }
+            .gte('date', startDate)
+            .lte('date', endDate)
+            .order('order_index', { ascending: true })
+            .order('created_at', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+          options?.abortSignal
+        )
+        const { data, error } = await rangeQuery
+        if (isStale()) {
+          return { success: false, error: new Error('Aborted or superseded range fetch') }
         }
-      } else {
-        query = query.gte('date', startDate).lte('date', endDate)
-      }
-
-      const { data, error } = await query
-
-      if (options?.abortSignal?.aborted) return { success: false, error: new Error('Aborted') }
-      if (viewScopeGeneration.current !== fetchScopeGen) {
-        return { success: false, error: new Error('Stale fetch superseded by view/account change') }
-      }
-
-      if (error) {
-        console.error('Supabase query error:', { message: error.message, code: (error as { code?: string }).code })
-        throw error
+        if (error) {
+          console.error('Supabase query error:', { message: error.message, code: (error as { code?: string }).code })
+          throw error
+        }
+        const batch = (data as RawTaskRow[] | null) || []
+        rangeRows.push(...batch)
+        if (batch.length < TASKS_PAGE_SIZE) break
       }
 
       // Guard: If a reorder started while this fetch was in flight, do not overwrite optimistic state
@@ -192,40 +403,39 @@ export function useTasks(
         return { success: false, error: new Error('Stale fetch superseded by reorder') }
       }
 
-      // Transform the data to include tags and subtasks directly on the task
-      const rows = (data as unknown as Array<Task & {
-        task_tags?: Array<{ tags?: Tag }>
-        subtasks?: Subtask[]
-      }>) || []
-      const tasksWithRelations = rows.map((task) => ({
-        ...task,
-        tags: (task.task_tags || []).map(tt => tt.tags as Tag).filter(Boolean),
-        subtasks: ((task.subtasks || []) as Subtask[]).sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
-      }))
-
-      setTasks(tasksWithRelations || [])
+      const tasksWithRelations = sortTasks(rangeRows.map(hydrateTaskRow))
+      setTasks(tasksWithRelations)
       setFetchError(null)
+      setSearchTruncated(false)
       return { success: true }
     } catch (error) {
-      if (options?.abortSignal?.aborted) return { success: false, error }
+      if (options?.abortSignal?.aborted || fetchSeqRef.current !== seq || viewScopeGeneration.current !== fetchScopeGen) {
+        return { success: false, error }
+      }
       console.error('Error fetching tasks:', error instanceof Error ? error.message : 'Unknown error')
       setFetchError('Failed to load tasks. Please try again.')
       onErrorRef.current?.('Failed to load tasks. Please refresh the page.')
       return { success: false, error }
     } finally {
-      if (!options?.abortSignal?.aborted && !options?.background) {
+      if (!options?.abortSignal?.aborted && !options?.background && fetchSeqRef.current === seq) {
         setLoading(false)
       }
     }
   }, [userId, startDate, endDate, searchQuery, setTasks])
 
-  const inFlightTags = useRef<Set<string>>(new Set())
+  const fetchTasksRef = useRef(fetchTasks)
+  fetchTasksRef.current = fetchTasks
+
+  const inFlightTags = useRef<Map<string, boolean>>(new Map())
   const inFlightToggles = useRef<Set<string>>(new Set())
   const inFlightDeletes = useRef<Set<string>>(new Set())
 
   const fetchTaskTags = useCallback(async (taskId: string) => {
-    if (inFlightTags.current.has(taskId)) return;
-    inFlightTags.current.add(taskId);
+    if (inFlightTags.current.has(taskId)) {
+      inFlightTags.current.set(taskId, true)
+      return
+    }
+    inFlightTags.current.set(taskId, false)
 
     try {
       const { data, error } = await supabase
@@ -236,13 +446,18 @@ export function useTasks(
       if (!error && data) {
         const tags = data.map(tt => tt.tags as unknown as Tag).filter(Boolean)
         setTasks(prev => prev.map(t => t.id === taskId ? { ...t, tags } : t))
+        sliceOptionsRef.current?.onSliceTaskPatch?.(taskId, { tags })
       }
     } catch (e) {
       console.error('Failed to fetch tags for task', taskId, e)
     } finally {
-      inFlightTags.current.delete(taskId);
+      const shouldRerun = inFlightTags.current.get(taskId)
+      inFlightTags.current.delete(taskId)
+      if (shouldRerun) {
+        void fetchTaskTags(taskId)
+      }
     }
-  }, [setTasks]);
+  }, [setTasks])
 
   const inFlightSubtasks = useRef<Map<string, boolean>>(new Map())
 
@@ -262,10 +477,9 @@ export function useTasks(
         .order('order_index', { ascending: true })
 
       if (!error && data) {
-        const subtasks = ((data || []) as unknown as Subtask[]).sort(
-          (a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)
-        )
+        const subtasks = sortSubtasks(data as unknown as Subtask[]) || []
         setTasks(prev => prev.map(t => t.id === taskId ? { ...t, subtasks } : t))
+        sliceOptionsRef.current?.onSliceTaskPatch?.(taskId, { subtasks })
       }
     } catch (e) {
       console.error('Failed to fetch subtasks for task', taskId, e)
@@ -273,21 +487,15 @@ export function useTasks(
       const shouldRerun = inFlightSubtasks.current.get(taskId)
       inFlightSubtasks.current.delete(taskId)
       if (shouldRerun) {
-        fetchTaskSubtasks(taskId)
+        void fetchTaskSubtasks(taskId)
       }
     }
-  }, [setTasks]);
-
-  const onErrorRef = useRef(onError)
-  onErrorRef.current = onError
-
-  const onInfoRef = useRef(onInfo)
-  onInfoRef.current = onInfo
+  }, [setTasks])
 
   // Effect 1: Fetch tasks when week or search parameters change
   useEffect(() => {
     const abortController = new AbortController()
-    fetchTasks({ abortSignal: abortController.signal })
+    void fetchTasks({ abortSignal: abortController.signal })
 
     return () => {
       abortController.abort()
@@ -300,136 +508,33 @@ export function useTasks(
       return
     }
 
-    let channel: ReturnType<typeof supabase.channel> | undefined;
-    let isMounted = true;
+    let channel: ReturnType<typeof supabase.channel> | undefined
+    let isMounted = true
+    let hasSubscribedOnce = false
+    const activeUserId = userId
 
-    const setupSubscription = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user || !isMounted) return;
-
-      const handlePayload = (payload: unknown) => {
-        const result = applyRealtimeEvent(
-          tasksRef.current,
-          payload as import('@/lib/realtimeTasks').RealtimePayload,
-          searchQueryRef.current,
-          startDateRef.current,
-          endDateRef.current
-        );
-
-        setTasks(result.tasks);
-        setRealtimeTick((t) => t + 1);
-
-        for (const taskId of result.requireTagsForIds) {
-          fetchTaskTags(taskId);
-          fetchTaskSubtasks(taskId);
-        }
-      };
-
-      const handleSubtaskPayload = (payload: {
-        eventType: 'INSERT' | 'UPDATE' | 'DELETE'
-        new: Record<string, unknown>
-        old: Record<string, unknown>
-      }) => {
-        const newTaskId = (payload.new as { task_id?: string })?.task_id
-        const oldTaskId = (payload.old as { task_id?: string })?.task_id
-        let targetTaskId = newTaskId || oldTaskId
-
-        // Fallback for DELETE when old row only contains primary key under DEFAULT replica identity
-        if (!targetTaskId && payload.eventType === 'DELETE' && payload.old?.id) {
-          const deletedId = payload.old.id
-          const foundTask = tasksRef.current.find(t =>
-            t.subtasks?.some(st => st.id === deletedId)
-          )
-          if (foundTask) {
-            targetTaskId = foundTask.id
-          }
-        }
-
-        if (targetTaskId && tasksRef.current.some(t => t.id === targetTaskId)) {
-          fetchTaskSubtasks(targetTaskId)
-        }
-        setRealtimeTick((t) => t + 1)
-      };
-
-      channel = supabase
-        .channel(`tasks-changes-${user.id}`)
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'tasks',
-            filter: `user_id=eq.${user.id}`
-          },
-          handlePayload
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'tasks',
-            filter: `user_id=eq.${user.id}`
-          },
-          handlePayload
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'DELETE',
-            schema: 'public',
-            table: 'tasks'
-          },
-          handlePayload
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'subtasks',
-            filter: `user_id=eq.${user.id}`
-          },
-          handleSubtaskPayload
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'subtasks',
-            filter: `user_id=eq.${user.id}`
-          },
-          handleSubtaskPayload
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'DELETE',
-            schema: 'public',
-            table: 'subtasks'
-          },
-          handleSubtaskPayload
-        )
-        .subscribe((status, err) => {
-          if (status === 'SUBSCRIBED') {
-            if (hasSubscribedOnce) {
-              void runOutboxCatchUp()
-            }
-            hasSubscribedOnce = true
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            console.error('Realtime tasks subscription error:', status, err)
-            onErrorRef.current?.('Realtime connection error. Please refresh the page.')
-          }
-        })
-    };
+    const isKnownTask = (taskId: string) =>
+      tasksRef.current.some((t) => t.id === taskId) ||
+      Boolean(sliceOptionsRef.current?.extraTasksRef?.current.some((t) => t.id === taskId))
 
     const runOutboxCatchUp = async () => {
-      if (!userId || (userId === DEMO_USER_ID && isDemoModeAllowed()) || outboxInFlightRef.current) {
+      if (!activeUserId || !isMounted || prevUserIdRef.current !== activeUserId) {
         return
       }
-      const scopeGen = viewScopeGeneration.current
+      if (outboxInFlightRef.current) {
+        outboxPendingRef.current = true
+        return
+      }
       outboxInFlightRef.current = true
+      outboxPendingRef.current = false
+
+      const triggerSnapshotSync = async () => {
+        const res = await fetchTasksRef.current({ background: true })
+        if (!isMounted || prevUserIdRef.current !== activeUserId) return
+        setRealtimeTick((t) => t + 1)
+        return res
+      }
+
       try {
         let cursor = lastOutboxSeqRef.current
         const maxPages = 10
@@ -438,53 +543,231 @@ export function useTasks(
             p_after_seq: cursor,
             p_limit: 200,
           })
-          if (error || !isMounted || viewScopeGeneration.current !== scopeGen) {
-            // RPC unavailable or error: fall back to snapshot refetch without advancing cursor
-            if (isMounted && viewScopeGeneration.current === scopeGen) {
-              await fetchTasks({ background: true })
+          if (error || !isMounted || prevUserIdRef.current !== activeUserId) {
+            if (isMounted && prevUserIdRef.current === activeUserId) {
+              await triggerSnapshotSync()
             }
             return
           }
           const parsed = parseOutboxSyncState(data)
           if (!parsed) {
-            await fetchTasks({ background: true })
+            await triggerSnapshotSync()
             return
           }
+          let syncedViaCallback = false
           const nextSeq = await processOutboxSyncState({
             state: parsed,
             lastSeq: cursor,
             onApplyEvents: async () => {
-              const res = await fetchTasks({ background: true })
+              const res = await fetchTasksRef.current({ background: true })
               if (!res.success) throw res.error ?? new Error('Snapshot sync failed')
+              syncedViaCallback = true
             },
             onSnapshotResync: async () => {
-              const res = await fetchTasks({ background: true })
+              const res = await fetchTasksRef.current({ background: true })
               if (!res.success) throw res.error ?? new Error('Snapshot resync failed')
+              syncedViaCallback = true
             },
           })
-          if (!isMounted || viewScopeGeneration.current !== scopeGen) return
+          if (!isMounted || prevUserIdRef.current !== activeUserId) return
           cursor = nextSeq
           lastOutboxSeqRef.current = cursor
-          saveOutboxCursor(userId, cursor)
+          saveOutboxCursor(activeUserId, cursor)
+          if (syncedViaCallback) {
+            setRealtimeTick((t) => t + 1)
+          }
           if (parsed.needs_snapshot_resync || parsed.events.length === 0 || cursor >= parsed.current_last_seq) {
             break
           }
         }
       } catch {
-        if (isMounted && viewScopeGeneration.current === scopeGen) {
-          await fetchTasks({ background: true })
+        if (isMounted && prevUserIdRef.current === activeUserId) {
+          await fetchTasksRef.current({ background: true })
+          if (isMounted && prevUserIdRef.current === activeUserId) {
+            setRealtimeTick((t) => t + 1)
+          }
         }
       } finally {
         outboxInFlightRef.current = false
+        if (outboxPendingRef.current && isMounted && prevUserIdRef.current === activeUserId) {
+          outboxPendingRef.current = false
+          void runOutboxCatchUp()
+        }
       }
     }
 
-    let hasSubscribedOnce = false
-    setupSubscription();
+    const setupSubscription = async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (!user || !isMounted || channel) return
+
+        const handlePayload = (payload: unknown) => {
+          if (!isMounted) return
+          const typedPayload = payload as import('@/lib/realtimeTasks').RealtimePayload
+          const eventRecordId =
+            (typedPayload.eventType === 'DELETE'
+              ? typedPayload.old?.id
+              : typedPayload.new?.id) as string | undefined
+          if (eventRecordId && inFlightDeletes.current.has(eventRecordId)) {
+            return
+          }
+
+          const result = applyRealtimeEvent(
+            tasksRef.current,
+            typedPayload,
+            searchQueryRef.current,
+            startDateRef.current,
+            endDateRef.current
+          )
+
+          setTasks(sortTasks(result.tasks))
+          setRealtimeTick((t) => t + 1)
+
+          for (const taskId of result.requireTagsForIds) {
+            void fetchTaskTags(taskId)
+            void fetchTaskSubtasks(taskId)
+          }
+        }
+
+        const handleSubtaskPayload = (payload: {
+          eventType: 'INSERT' | 'UPDATE' | 'DELETE'
+          new: Record<string, unknown>
+          old: Record<string, unknown>
+        }) => {
+          if (!isMounted) return
+          const newTaskId = (payload.new as { task_id?: string })?.task_id
+          const oldTaskId = (payload.old as { task_id?: string })?.task_id
+          let targetTaskId = newTaskId || oldTaskId
+
+          // Fallback for DELETE when old row only contains primary key under DEFAULT replica identity
+          if (!targetTaskId && payload.eventType === 'DELETE' && payload.old?.id) {
+            const deletedId = payload.old.id
+            const foundTask =
+              tasksRef.current.find(t => t.subtasks?.some(st => st.id === deletedId)) ||
+              sliceOptionsRef.current?.extraTasksRef?.current.find(t =>
+                t.subtasks?.some(st => st.id === deletedId)
+              )
+            if (foundTask) {
+              targetTaskId = foundTask.id
+            }
+          }
+
+          if (targetTaskId && isKnownTask(targetTaskId)) {
+            void fetchTaskSubtasks(targetTaskId)
+          }
+          setRealtimeTick((t) => t + 1)
+        }
+
+        const handleTaskTagsPayload = (payload: {
+          eventType: 'INSERT' | 'UPDATE' | 'DELETE'
+          new: Record<string, unknown>
+          old: Record<string, unknown>
+        }) => {
+          if (!isMounted) return
+          const newTaskId = (payload.new as { task_id?: string })?.task_id
+          const oldTaskId = (payload.old as { task_id?: string })?.task_id
+          const targetTaskId = newTaskId || oldTaskId
+
+          if (targetTaskId && isKnownTask(targetTaskId)) {
+            void fetchTaskTags(targetTaskId)
+          }
+          setRealtimeTick((t) => t + 1)
+        }
+
+        channel = supabase
+          .channel(`tasks-changes-${user.id}`)
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'tasks',
+              filter: `user_id=eq.${user.id}`,
+            },
+            handlePayload
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'tasks',
+              filter: `user_id=eq.${user.id}`,
+            },
+            handlePayload
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'DELETE',
+              schema: 'public',
+              table: 'tasks',
+            },
+            handlePayload
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'subtasks',
+              filter: `user_id=eq.${user.id}`,
+            },
+            handleSubtaskPayload
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'subtasks',
+              filter: `user_id=eq.${user.id}`,
+            },
+            handleSubtaskPayload
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'DELETE',
+              schema: 'public',
+              table: 'subtasks',
+            },
+            handleSubtaskPayload
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'task_tags',
+            },
+            handleTaskTagsPayload
+          )
+          .subscribe((status, err) => {
+            if (!isMounted) return
+            if (status === 'SUBSCRIBED') {
+              if (hasSubscribedOnce) {
+                void runOutboxCatchUp()
+              }
+              hasSubscribedOnce = true
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              console.error('Realtime tasks subscription error:', status, err)
+              onErrorRef.current?.('Realtime connection error. Please refresh the page.')
+            }
+          })
+      } catch (err) {
+        console.error('Failed to setup realtime subscription:', err)
+      }
+    }
+
+    void setupSubscription()
 
     const handleReconnectSync = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       if (typeof navigator !== 'undefined' && !navigator.onLine) return
+      if (!channel) {
+        void setupSubscription()
+      }
       void runOutboxCatchUp()
     }
 
@@ -492,12 +775,15 @@ export function useTasks(
     document.addEventListener('visibilitychange', handleReconnectSync)
 
     return () => {
-      isMounted = false;
+      isMounted = false
       window.removeEventListener('online', handleReconnectSync)
       document.removeEventListener('visibilitychange', handleReconnectSync)
-      if (channel) supabase.removeChannel(channel)
+      if (channel) {
+        void supabase.removeChannel(channel)
+        channel = undefined
+      }
     }
-  }, [userId, setTasks, fetchTaskTags, fetchTaskSubtasks, fetchTasks])
+  }, [userId, setTasks, fetchTaskTags, fetchTaskSubtasks])
 
   const createTask = async (
     task: Omit<Task, 'id' | 'user_id' | 'created_at'>,
@@ -526,6 +812,7 @@ export function useTasks(
       }
       saveDemoTasks([...loadDemoTasks(), newTask])
       setTasks((prev) => [...prev, newTask])
+      sliceOptionsRef.current?.onSliceTaskUpsert?.(newTask)
       return { data: newTask, error: null }
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline && userId) {
@@ -562,6 +849,7 @@ export function useTasks(
         tags: optimisticTags || [],
       }
       setTasks((prev) => [...prev, optimisticTask])
+      sliceOptionsRef.current?.onSliceTaskUpsert?.(optimisticTask)
       onQueueOffline({
         action: 'create',
         table: 'tasks',
@@ -612,6 +900,7 @@ export function useTasks(
         setTasks(prevTasks =>
           prevTasks.some(t => t.id === enrichedTask.id) ? prevTasks : [...prevTasks, enrichedTask]
         )
+        sliceOptionsRef.current?.onSliceTaskUpsert?.(enrichedTask)
       }
 
       return { data, error }
@@ -651,12 +940,19 @@ export function useTasks(
       )
       saveDemoTasks(nextAll)
       const updated = nextAll.find((t) => t.id === id) || null
-      setTasks((prev) => prev.map((t) => (t.id === id && updated ? updated : t)))
+      if (updated) {
+        setTasks((prev) =>
+          prev.some((t) => t.id === id) || isTaskInPrimaryScope(updated)
+            ? sortTasks(upsertTaskInList(prev, updated, { allowLowerVersion: true }))
+            : prev
+        )
+        sliceOptionsRef.current?.onSliceTaskUpsert?.(updated)
+      }
       return { data: updated, error: null }
     }
-    // Capture state for potential rollback
-    const previousTasks = tasksRef.current
-    const targetTask = tasksRef.current.find(t => t.id === id)
+    // Capture state from either primary view or auxiliary slices (e.g. overdue / today)
+    const opScopeGen = viewScopeGeneration.current
+    const { task: targetTask, inPrimary } = findKnownTask(id)
     const { version: requestedVersion, ...patchWithoutVersion } = updates
     const expectedVersion = requestedVersion ?? targetTask?.version ?? 1
 
@@ -666,23 +962,31 @@ export function useTasks(
       ...(subtasks !== undefined
         ? {
             subtasks: subtasks.map((st, idx) => ({
-              id: `optimistic-sub-${id}-${idx}`,
+              id: targetTask?.subtasks?.[idx]?.id || `optimistic-sub-${id}-${idx}`,
               task_id: id,
               title: st.title,
               completed: st.completed,
               order_index: st.order_index,
-              created_at: new Date().toISOString(),
+              created_at: targetTask?.subtasks?.[idx]?.created_at || new Date().toISOString(),
             })),
           }
         : {}),
     }
 
-    // Optimistic update
-    setTasks(prevTasks =>
-      prevTasks.map(task =>
-        task.id === id ? { ...task, ...optimisticPatch } : task
-      )
-    )
+    // Optimistic update across primary and auxiliary slices
+    setTasks(prevTasks => {
+      if (prevTasks.some(task => task.id === id)) {
+        return prevTasks.map(task => (task.id === id ? { ...task, ...optimisticPatch } : task))
+      }
+      if (targetTask) {
+        const optimisticTask = { ...targetTask, ...optimisticPatch }
+        if (isTaskInPrimaryScope(optimisticTask)) {
+          return sortTasks(upsertTaskInList(prevTasks, optimisticTask))
+        }
+      }
+      return prevTasks
+    })
+    sliceOptionsRef.current?.onSliceTaskPatch?.(id, optimisticPatch)
 
     if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline) {
       let baseSnapshot: Record<string, unknown> | undefined
@@ -711,6 +1015,16 @@ export function useTasks(
       return { data: targetTask ? { ...targetTask, ...optimisticPatch } : null, error: null }
     }
 
+    const rollbackTask = () => {
+      if (!targetTask || viewScopeGeneration.current !== opScopeGen) return
+      setTasks(prevTasks =>
+        inPrimary
+          ? prevTasks.map(t => (t.id === id ? targetTask : t))
+          : prevTasks.filter(t => t.id !== id)
+      )
+      sliceOptionsRef.current?.onSliceTaskUpsert?.(targetTask, { allowLowerVersion: true })
+    }
+
     try {
       const { data, error } = await supabase.rpc('update_task', {
         p_id: id,
@@ -720,31 +1034,32 @@ export function useTasks(
         p_tag_ids: _tagIds ?? null,
       })
 
-      // Revert on error (targeted per-task rollback so concurrent edits are preserved)
+      // Revert only the failed task so unrelated concurrent edits/fetches remain intact
       if (error) {
-        if (targetTask) {
-          setTasks(prevTasks => prevTasks.map(t => (t.id === id ? targetTask : t)))
-        } else {
-          setTasks(previousTasks)
-        }
+        rollbackTask()
         return { data: null, error }
       }
 
       if (data) {
         const updated = data as Task
-        tasksRef.current = tasksRef.current.map(t => (t.id === id ? { ...t, ...updated } : t))
-        setTasks(prevTasks =>
-          prevTasks.map(t => (t.id === id ? { ...t, ...updated } : t))
-        )
+        const mergedUpdated: Task = {
+          ...(targetTask || {}),
+          ...updated,
+          ...(optimisticPatch.tags !== undefined ? { tags: optimisticPatch.tags } : {}),
+          ...(optimisticPatch.subtasks !== undefined ? { subtasks: optimisticPatch.subtasks } : {}),
+        }
+        setTasks(prevTasks => {
+          if (prevTasks.some(t => t.id === id) || isTaskInPrimaryScope(mergedUpdated)) {
+            return sortTasks(upsertTaskInList(prevTasks, mergedUpdated))
+          }
+          return prevTasks
+        })
+        sliceOptionsRef.current?.onSliceTaskUpsert?.(mergedUpdated)
       }
 
       return { data, error: null }
     } catch (err) {
-      if (targetTask) {
-        setTasks(prevTasks => prevTasks.map(t => (t.id === id ? targetTask : t)))
-      } else {
-        setTasks(previousTasks)
-      }
+      rollbackTask()
       return { data: null, error: err }
     }
   }
@@ -753,6 +1068,7 @@ export function useTasks(
     if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
       saveDemoTasks(loadDemoTasks().filter((t) => t.id !== id))
       setTasks((prev) => prev.filter((t) => t.id !== id))
+      sliceOptionsRef.current?.onSliceTaskRemove?.(id)
       return { error: null }
     }
     if (inFlightDeletes.current.has(id)) {
@@ -760,10 +1076,11 @@ export function useTasks(
     }
     inFlightDeletes.current.add(id)
 
-    // Optimistically remove from local state
+    // Optimistically remove from primary and auxiliary slices
     const opScopeGen = viewScopeGeneration.current
-    const previousTask = tasksRef.current.find(t => t.id === id)
+    const { task: previousTask, inPrimary } = findKnownTask(id)
     setTasks(prevTasks => prevTasks.filter(task => task.id !== id))
+    sliceOptionsRef.current?.onSliceTaskRemove?.(id)
 
     if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOffline) {
       inFlightDeletes.current.delete(id)
@@ -778,6 +1095,17 @@ export function useTasks(
       return { error: null }
     }
 
+    const rollbackDelete = () => {
+      if (!previousTask || viewScopeGeneration.current !== opScopeGen) return
+      if (inPrimary) {
+        setTasks(prevTasks => {
+          if (prevTasks.some(t => t.id === id)) return prevTasks
+          return sortTasks([...prevTasks, previousTask])
+        })
+      }
+      sliceOptionsRef.current?.onSliceTaskUpsert?.(previousTask, { allowLowerVersion: true })
+    }
+
     try {
       const { error } = await supabase.rpc('delete_task', {
         p_id: id,
@@ -786,12 +1114,7 @@ export function useTasks(
 
       // Targeted rollback on error: re-insert only if still in the same view scope
       if (error) {
-        if (previousTask && viewScopeGeneration.current === opScopeGen) {
-          setTasks(prevTasks => {
-            if (prevTasks.some(t => t.id === id)) return prevTasks
-            return [...prevTasks, previousTask]
-          })
-        }
+        rollbackDelete()
         onErrorRef.current?.(
           (error as { code?: string }).code === 'PT409'
             ? 'Task was modified elsewhere. Please refresh.'
@@ -801,12 +1124,7 @@ export function useTasks(
 
       return { error }
     } catch (err) {
-      if (previousTask && viewScopeGeneration.current === opScopeGen) {
-        setTasks(prevTasks => {
-          if (prevTasks.some(t => t.id === id)) return prevTasks
-          return [...prevTasks, previousTask]
-        })
-      }
+      rollbackDelete()
       onErrorRef.current?.('Failed to delete task.')
       return { error: err }
     } finally {
@@ -841,11 +1159,17 @@ export function useTasks(
           }
           nextAll = [...nextAll, nextTask]
           setTasks((prev) => [...prev.map((t) => (t.id === id ? updated : t)), nextTask])
+          sliceOptionsRef.current?.onSliceTaskUpsert?.(updated)
+          sliceOptionsRef.current?.onSliceTaskUpsert?.(nextTask)
         } else {
           setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)))
+          sliceOptionsRef.current?.onSliceTaskUpsert?.(updated)
         }
       } else {
         setTasks((prev) => prev.map((t) => (t.id === id && updated ? updated : t)))
+        if (updated) {
+          sliceOptionsRef.current?.onSliceTaskUpsert?.(updated)
+        }
       }
 
       saveDemoTasks(nextAll)
@@ -857,13 +1181,25 @@ export function useTasks(
     }
     inFlightToggles.current.add(id)
 
-    try {
-      // Find the task to check if it's recurring
-      const task = tasksRef.current.find(t => t.id === id)
-      const previousTask = task ? { ...task } : null
+    const opScopeGen = viewScopeGeneration.current
+    const { task } = findKnownTask(id)
+    const previousTask = task ? { ...task } : null
 
-      // Optimistic update
+    const rollbackToggle = () => {
+      if (viewScopeGeneration.current !== opScopeGen) return
+      if (previousTask) {
+        setTasks(prev => prev.map(t => (t.id === id ? previousTask : t)))
+        sliceOptionsRef.current?.onSliceTaskUpsert?.(previousTask, { allowLowerVersion: true })
+      } else {
+        setTasks(prev => prev.map(t => (t.id === id ? { ...t, completed: !completed } : t)))
+        sliceOptionsRef.current?.onSliceTaskPatch?.(id, { completed: !completed })
+      }
+    }
+
+    try {
+      // Optimistic update across primary and auxiliary slices
       setTasks(prev => prev.map(t => (t.id === id ? { ...t, completed } : t)))
+      sliceOptionsRef.current?.onSliceTaskPatch?.(id, { completed })
 
       let nextTaskPayload: Record<string, unknown> | null = null
       const parentId = task?.recurrence_parent_id || task?.id
@@ -888,6 +1224,17 @@ export function useTasks(
         if (completed && nextTaskPayload && task && parentId) {
           const nextDate = String(nextTaskPayload.date)
           const provisionalId = `offline-next-${parentId}-${nextDate}`
+          const provisionalTask: Task = {
+            ...task,
+            id: provisionalId,
+            date: nextDate,
+            completed: false,
+            recurrence_parent_id: parentId,
+            reminder_time: (nextTaskPayload.reminder_time as string | null) ?? null,
+            reminder_enabled: Boolean(nextTaskPayload.reminder_enabled),
+            created_at: new Date().toISOString(),
+            subtasks: task.subtasks?.map((st) => ({ ...st, completed: false })),
+          }
           setTasks((prev) => {
             const alreadyPresent = prev.some(
               (t) =>
@@ -895,28 +1242,21 @@ export function useTasks(
                 (t.recurrence_parent_id === parentId && t.date === nextDate)
             )
             if (alreadyPresent) return prev
-            const provisionalTask: Task = {
-              ...task,
-              id: provisionalId,
-              date: nextDate,
-              completed: false,
-              recurrence_parent_id: parentId,
-              reminder_time: (nextTaskPayload.reminder_time as string | null) ?? null,
-              reminder_enabled: Boolean(nextTaskPayload.reminder_enabled),
-              created_at: new Date().toISOString(),
-              subtasks: task.subtasks?.map((st) => ({ ...st, completed: false })),
-            }
-            const next = [...prev, provisionalTask]
-            tasksRef.current = next
-            return next
+            return [...prev, provisionalTask]
           })
+          sliceOptionsRef.current?.onSliceTaskUpsert?.(provisionalTask)
         } else if (!completed && parentId) {
           const provisionalPrefix = `offline-next-${parentId}-`
-          setTasks((prev) => {
-            const next = prev.filter((t) => !t.id.startsWith(provisionalPrefix))
-            tasksRef.current = next
-            return next
-          })
+          const matchingProvisionalIds = [
+            ...tasksRef.current.filter((t) => t.id.startsWith(provisionalPrefix)).map((t) => t.id),
+            ...(sliceOptionsRef.current?.extraTasksRef?.current
+              .filter((t) => t.id.startsWith(provisionalPrefix))
+              .map((t) => t.id) ?? []),
+          ]
+          setTasks((prev) => prev.filter((t) => !t.id.startsWith(provisionalPrefix)))
+          for (const provId of matchingProvisionalIds) {
+            sliceOptionsRef.current?.onSliceTaskRemove?.(provId)
+          }
         }
 
         onQueueOffline({
@@ -941,9 +1281,7 @@ export function useTasks(
       })
 
       if (error) {
-        if (previousTask) {
-          setTasks(prev => prev.map(t => (t.id === id ? previousTask : t)))
-        }
+        rollbackToggle()
         if ((error as { code?: string }).code === 'PT409') {
           onErrorRef.current?.('Task was modified elsewhere. Please refresh.')
         } else {
@@ -953,11 +1291,23 @@ export function useTasks(
       }
 
       if (data) {
+        const updatedRow = data as Task
+        const mergedUpdated: Task = {
+          ...(task || {}),
+          ...updatedRow,
+          subtasks: task?.subtasks,
+          tags: task?.tags,
+        }
         setTasks(prev =>
           prev.map(t =>
-            t.id === id ? { ...(data as Task), subtasks: t.subtasks, tags: t.tags } : t
+            t.id === id ? { ...updatedRow, subtasks: t.subtasks, tags: t.tags } : t
           )
         )
+        sliceOptionsRef.current?.onSliceTaskUpsert?.(mergedUpdated)
+        if (nextTaskPayload) {
+          void fetchTasksRef.current({ background: true })
+          sliceOptionsRef.current?.onSliceRefetch?.()
+        }
       }
 
       if (!completed && task?.recurrence && task.recurrence !== 'none' && parentId) {
@@ -967,10 +1317,7 @@ export function useTasks(
 
       return { data: data as Task | null, error: null }
     } catch (err) {
-      const task = tasksRef.current.find(t => t.id === id)
-      if (task) {
-        setTasks(prev => prev.map(t => (t.id === id ? { ...t, completed: !completed } : t)))
-      }
+      rollbackToggle()
       onErrorRef.current?.('Failed to update task completion.')
       return { error: err }
     } finally {
@@ -1083,6 +1430,7 @@ export function useTasks(
     tasks,
     loading,
     fetchError,
+    searchTruncated,
     realtimeTick,
     createTask,
     updateTask,

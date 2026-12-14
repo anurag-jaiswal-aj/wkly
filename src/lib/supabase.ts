@@ -55,8 +55,17 @@ const fetchWithTimeout = (timeoutMs = 15000): typeof fetch => {
       controller.abort(new Error(`Supabase request timed out after ${timeoutMs}ms`))
     }, timeoutMs)
 
-    if (init.signal) {
-      init.signal.addEventListener('abort', () => controller.abort())
+    const callerSignal = init.signal
+    const onCallerAbort = () => {
+      controller.abort(callerSignal?.reason)
+    }
+
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        onCallerAbort()
+      } else {
+        callerSignal.addEventListener('abort', onCallerAbort, { once: true })
+      }
     }
 
     try {
@@ -66,6 +75,9 @@ const fetchWithTimeout = (timeoutMs = 15000): typeof fetch => {
       })
     } finally {
       clearTimeout(timer)
+      if (callerSignal) {
+        callerSignal.removeEventListener('abort', onCallerAbort)
+      }
     }
   }
 }

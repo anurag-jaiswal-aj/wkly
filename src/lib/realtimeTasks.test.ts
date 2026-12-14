@@ -95,6 +95,58 @@ export function runTests() {
   assertEqual(res10.tasks.length, 1, 'UPDATE moving out of week should remain visible if searching');
   assertEqual(res10.tasks[0].date, '2023-11-01', 'UPDATE should apply new date');
 
+  // TEST: Stale-version UPDATE cannot evict task that moved back into range
+  const newerInWeek: Task = { ...task1, version: 3, date: '2023-10-04', title: 'Updated title' };
+  const staleOutOfWeekPayload: RealtimePayload = {
+    eventType: 'UPDATE',
+    new: { ...task1, version: 2, date: '2023-11-05', title: 'Old title' } as unknown as Record<string, unknown>,
+    old: task1 as unknown as Record<string, unknown>,
+  };
+  const res11 = applyRealtimeEvent([newerInWeek], staleOutOfWeekPayload, undefined, '2023-10-01', '2023-10-07');
+  assertEqual(res11.tasks.length, 1, 'Stale UPDATE out-of-week must not evict newer local version');
+  assertEqual(res11.tasks[0].title, 'Updated title', 'Newer title must remain preserved');
+
+  // TEST: Stale-version UPDATE cannot overwrite or evict in search mode
+  const staleSearchEvictPayload: RealtimePayload = {
+    eventType: 'UPDATE',
+    new: { ...task2, version: 1, title: 'Task 2' } as unknown as Record<string, unknown>,
+    old: task2 as unknown as Record<string, unknown>,
+  };
+  const res12 = applyRealtimeEvent([{ ...task2, version: 2 }], staleSearchEvictPayload, 'interview', '2023-10-01', '2023-10-07');
+  assertEqual(res12.tasks.length, 1, 'Stale UPDATE must not evict matching search task');
+
+  // TEST: Search UPDATE preserves task matching by tag or subtask
+  const taggedTask: Task = {
+    ...task1,
+    id: '4',
+    title: 'Launch plan',
+    description: null,
+    version: 1,
+    tags: [{ id: 'tag1', user_id: 'u1', name: 'Urgent', color: '#ef4444', created_at: '2023-10-01T00:00:00Z' }],
+    subtasks: [{ id: 'sub1', task_id: '4', title: 'Finalize deck', completed: false, order_index: 0, created_at: '2023-10-01T00:00:00Z' }],
+  };
+  const completeTagTaskPayload: RealtimePayload = {
+    eventType: 'UPDATE',
+    new: { ...task1, id: '4', title: 'Launch plan', description: null, completed: true, version: 2 } as unknown as Record<string, unknown>,
+    old: { id: '4' },
+  };
+  const res13 = applyRealtimeEvent([taggedTask], completeTagTaskPayload, 'urgent', '2023-10-01', '2023-10-07');
+  assertEqual(res13.tasks.length, 1, 'UPDATE on tag-matched search task must keep task in search results');
+  assertEqual(res13.tasks[0].completed, true, 'UPDATE should merge new completed state');
+  assertDeepEqual(res13.requireTagsForIds, ['4'], 'Version bump UPDATE should trigger relation refresh');
+
+  const res14 = applyRealtimeEvent([taggedTask], completeTagTaskPayload, 'finalize deck', '2023-10-01', '2023-10-07');
+  assertEqual(res14.tasks.length, 1, 'UPDATE on subtask-matched search task must keep task in search results');
+
+  // TEST: Whitespace-only search query acts as normal range view
+  const res15 = applyRealtimeEvent([], insertPayload, '   ', '2023-10-01', '2023-10-07');
+  assertEqual(res15.tasks.length, 1, 'Whitespace-only search should use normal week bounds');
+
+  // TEST: Non-matching DELETE preserves array reference stability
+  const listBefore = [task2];
+  const res16 = applyRealtimeEvent(listBefore, deletePayload, undefined, '2023-10-01', '2023-10-07');
+  assertEqual(res16.tasks, listBefore, 'DELETE of absent task should preserve array reference');
+
   console.log("All tests passed!");
 }
 

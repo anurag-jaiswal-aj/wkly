@@ -36,6 +36,7 @@ export interface InMemTaskTag {
 export interface InMemSubtask {
   id: string
   task_id: string
+  user_id?: string
   title: string
   completed: boolean
   order_index: number
@@ -482,6 +483,7 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
           state.subtasks.push({
             id: `subtask-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
             task_id: newId,
+            user_id: state.user.id,
             title: st.title || '',
             completed: Boolean(st.completed),
             order_index: st.order_index ?? idx,
@@ -510,8 +512,20 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
             body: JSON.stringify({ message: 'Task not found', code: 'PGRST116' }),
           })
         }
+        const expectedVersion = body.p_expected_version
+        const currentVersion = task.version ?? 1
+        if (typeof expectedVersion === 'number' && expectedVersion !== currentVersion) {
+          return route.fulfill({
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              message: `Version conflict: expected ${expectedVersion}, actual ${currentVersion}`,
+              code: 'PT409',
+            }),
+          })
+        }
         Object.assign(task, patch)
-        task.version = (task.version ?? 1) + 1
+        task.version = currentVersion + 1
         if (Array.isArray(body.p_subtasks)) {
           state.subtasks = state.subtasks.filter(st => st.task_id !== taskId)
           const nowIso = new Date().toISOString()
@@ -519,6 +533,7 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
             state.subtasks.push({
               id: `subtask-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
               task_id: taskId,
+              user_id: state.user.id,
               title: st.title || '',
               completed: Boolean(st.completed),
               order_index: st.order_index ?? idx,
@@ -542,6 +557,21 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
       if (url.includes('/delete_task')) {
         const body = req.postDataJSON() || {}
         const taskId = body.p_id
+        const task = state.tasks.find(t => t.id === taskId)
+        if (
+          task &&
+          typeof body.p_expected_version === 'number' &&
+          body.p_expected_version !== (task.version ?? 1)
+        ) {
+          return route.fulfill({
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              message: `Version conflict: expected ${body.p_expected_version}, actual ${task.version ?? 1}`,
+              code: 'PT409',
+            }),
+          })
+        }
         state.tasks = state.tasks.filter(t => t.id !== taskId)
         state.subtasks = state.subtasks.filter(st => st.task_id !== taskId)
         state.taskTags = state.taskTags.filter(tt => tt.task_id !== taskId)
@@ -802,6 +832,55 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
       })
     }
 
+    const decodeDirectIlikeNeedle = (raw: string): string => {
+      let val = raw.startsWith('ilike.') ? raw.slice(6) : raw
+      if (val.startsWith('"') && val.endsWith('"')) {
+        val = val.slice(1, -1).replace(/\\(["\\])/g, '$1')
+      }
+      if (val.startsWith('%')) val = val.slice(1)
+      if (val.endsWith('%')) val = val.slice(0, -1)
+      return val.replace(/\\([\\_%])/g, '$1').toLowerCase()
+    }
+
+    const decodeOrTextNeedle = (orParam: string): string => {
+      const quotedMatch = orParam.match(/(?:title|description)\.ilike\."((?:[^"\\]|\\.)*)"/)
+      if (quotedMatch) {
+        let val = quotedMatch[1].replace(/\\(["\\])/g, '$1')
+        if (val.startsWith('%')) val = val.slice(1)
+        if (val.endsWith('%')) val = val.slice(0, -1)
+        return val.replace(/\\([\\_%])/g, '$1').toLowerCase()
+      }
+      const unquotedMatch = orParam.match(/ilike\.%?([^%,)]+)%?/)
+      return unquotedMatch ? unquotedMatch[1].replace(/\\([\\_%])/g, '$1').toLowerCase() : ''
+    }
+
+    const parseInValues = (param: string | null): string[] | null => {
+      if (!param || !param.startsWith('in.(') || !param.endsWith(')')) return null
+      const inner = param.slice(4, -1)
+      if (!inner) return []
+      return inner.split(',').map((item) => item.trim().replace(/^"(.*)"$/, '$1'))
+    }
+
+    const applyRangeSlice = <T>(rows: T[]): { sliced: T[]; contentRange: string } => {
+      const total = rows.length
+      const rangeHeader = req.headers()['range']
+      if (rangeHeader) {
+        const match = rangeHeader.match(/^(\d+)-(\d+)$/)
+        if (match) {
+          const start = Number(match[1])
+          const end = Number(match[2])
+          const sliced = rows.slice(start, end + 1)
+          const contentRange =
+            sliced.length > 0 ? `${start}-${start + sliced.length - 1}/${total}` : `*/${total}`
+          return { sliced, contentRange }
+        }
+      }
+      return {
+        sliced: rows,
+        contentRange: total > 0 ? `0-${total - 1}/${total}` : '*/0',
+      }
+    }
+
     // Hermetic REST Tasks routes: /rest/v1/tasks*
     if (url.includes('/rest/v1/tasks')) {
       const isSingle = req.headers()['accept']?.includes('vnd.pgrst.object+json')
@@ -810,14 +889,20 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
         let filtered = [...state.tasks]
         try {
           const urlObj = new URL(url)
+
+          const userIdParam = urlObj.searchParams.get('user_id')
+          if (userIdParam && userIdParam.startsWith('eq.')) {
+            const uId = userIdParam.slice(3)
+            filtered = filtered.filter(t => t.user_id === uId)
+          }
+
           const orParam = urlObj.searchParams.get('or')
           if (orParam) {
-            const match = orParam.match(/ilike\.(?:"%|%)?([^%"]+)(?:%"|%)?/)
-            const query = match ? decodeURIComponent(match[1]).toLowerCase() : ''
-            if (query) {
+            const needle = decodeOrTextNeedle(orParam)
+            if (needle) {
               filtered = filtered.filter(t =>
-                t.title.toLowerCase().includes(query) ||
-                (t.description && t.description.toLowerCase().includes(query))
+                t.title.toLowerCase().includes(needle) ||
+                (t.description && t.description.toLowerCase().includes(needle))
               )
             }
           }
@@ -825,29 +910,50 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
           let gteDate: string | null = null
           let lteDate: string | null = null
           let eqDate: string | null = null
+          let ltDate: string | null = null
           for (const d of urlObj.searchParams.getAll('date')) {
             if (d.startsWith('gte.')) gteDate = d.slice(4)
             if (d.startsWith('lte.')) lteDate = d.slice(4)
             if (d.startsWith('eq.')) eqDate = d.slice(3)
+            if (d.startsWith('lt.')) ltDate = d.slice(3)
           }
           if (gteDate) filtered = filtered.filter(t => t.date >= gteDate!)
           if (lteDate) filtered = filtered.filter(t => t.date <= lteDate!)
           if (eqDate) filtered = filtered.filter(t => t.date === eqDate!)
+          if (ltDate) filtered = filtered.filter(t => t.date < ltDate!)
+
+          const completedParam = urlObj.searchParams.get('completed')
+          if (completedParam === 'eq.true') {
+            filtered = filtered.filter(t => t.completed === true)
+          } else if (completedParam === 'eq.false') {
+            filtered = filtered.filter(t => t.completed === false)
+          }
 
           const parentParam = urlObj.searchParams.get('recurrence_parent_id')
           if (parentParam && parentParam.startsWith('eq.')) {
-            const parentVal = decodeURIComponent(parentParam.slice(3))
+            const parentVal = parentParam.slice(3)
             filtered = filtered.filter(t => t.recurrence_parent_id === parentVal)
           }
 
           const idParam = urlObj.searchParams.get('id')
           if (idParam && idParam.startsWith('eq.')) {
-            const idVal = decodeURIComponent(idParam.slice(3))
+            const idVal = idParam.slice(3)
             filtered = filtered.filter(t => t.id === idVal)
+          } else {
+            const inIds = parseInValues(idParam)
+            if (inIds !== null) {
+              const idSet = new Set(inIds)
+              filtered = filtered.filter(t => idSet.has(t.id))
+            }
           }
         } catch { /* ignore */ }
 
-        filtered.sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+        filtered.sort(
+          (a, b) =>
+            (a.order_index ?? 0) - (b.order_index ?? 0) ||
+            (a.created_at || '').localeCompare(b.created_at || '') ||
+            a.id.localeCompare(b.id)
+        )
 
         const mapped = filtered.map(t => ({
           ...t,
@@ -863,13 +969,14 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
             .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)),
         }))
 
+        const { sliced, contentRange } = applyRangeSlice(mapped)
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
           headers: {
-            'content-range': `0-${Math.max(0, mapped.length - 1)}/${mapped.length}`,
+            'content-range': contentRange,
           },
-          body: JSON.stringify(mapped),
+          body: JSON.stringify(sliced),
         })
       }
 
@@ -943,10 +1050,29 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
       const isSingle = req.headers()['accept']?.includes('vnd.pgrst.object+json')
 
       if (method === 'GET') {
+        let filteredTags = [...state.tags]
+        try {
+          const urlObj = new URL(url)
+          const userIdParam = urlObj.searchParams.get('user_id')
+          if (userIdParam && userIdParam.startsWith('eq.')) {
+            const uId = userIdParam.slice(3)
+            filteredTags = filteredTags.filter(tag => tag.user_id === uId)
+          }
+          const nameParam = urlObj.searchParams.get('name')
+          if (nameParam && nameParam.startsWith('ilike.')) {
+            const needle = decodeDirectIlikeNeedle(nameParam)
+            if (needle) {
+              filteredTags = filteredTags.filter(tag => tag.name.toLowerCase().includes(needle))
+            }
+          }
+        } catch { /* ignore */ }
+        filteredTags.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+        const { sliced, contentRange } = applyRangeSlice(filteredTags)
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify(state.tags),
+          headers: { 'content-range': contentRange },
+          body: JSON.stringify(sliced),
         })
       }
 
@@ -1008,16 +1134,47 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
     // Hermetic REST TaskTags routes: /rest/v1/task_tags*
     if (url.includes('/rest/v1/task_tags')) {
       if (method === 'GET') {
-        const taskIdMatch = url.match(/[?&]task_id=eq\.([^&]+)/)
-        const taskId = taskIdMatch ? decodeURIComponent(taskIdMatch[1]) : null
-        const matches = (taskId ? state.taskTags.filter(tt => tt.task_id === taskId) : state.taskTags).map(tt => ({
+        let filteredTaskTags = [...state.taskTags]
+        try {
+          const urlObj = new URL(url)
+          const taskIdParam = urlObj.searchParams.get('task_id')
+          if (taskIdParam && taskIdParam.startsWith('eq.')) {
+            const taskIdVal = taskIdParam.slice(3)
+            filteredTaskTags = filteredTaskTags.filter(tt => tt.task_id === taskIdVal)
+          }
+          const tagIdParam = urlObj.searchParams.get('tag_id')
+          if (tagIdParam && tagIdParam.startsWith('eq.')) {
+            const tagIdVal = tagIdParam.slice(3)
+            filteredTaskTags = filteredTaskTags.filter(tt => tt.tag_id === tagIdVal)
+          } else {
+            const inTagIds = parseInValues(tagIdParam)
+            if (inTagIds !== null) {
+              const tagSet = new Set(inTagIds)
+              filteredTaskTags = filteredTaskTags.filter(tt => tagSet.has(tt.tag_id))
+            }
+          }
+          const embeddedTagNameParam = urlObj.searchParams.get('tags.name')
+          if (embeddedTagNameParam && embeddedTagNameParam.startsWith('ilike.')) {
+            const needle = decodeDirectIlikeNeedle(embeddedTagNameParam)
+            if (needle) {
+              const matchingTagIds = new Set(
+                state.tags.filter(t => t.name.toLowerCase().includes(needle)).map(t => t.id)
+              )
+              filteredTaskTags = filteredTaskTags.filter(tt => matchingTagIds.has(tt.tag_id))
+            }
+          }
+        } catch { /* ignore */ }
+
+        const matches = filteredTaskTags.map(tt => ({
           ...tt,
           tags: state.tags.find(t => t.id === tt.tag_id) || null,
         }))
+        const { sliced, contentRange } = applyRangeSlice(matches)
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify(matches),
+          headers: { 'content-range': contentRange },
+          body: JSON.stringify(sliced),
         })
       }
 
@@ -1051,13 +1208,38 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
     // Hermetic REST Subtasks routes: /rest/v1/subtasks*
     if (url.includes('/rest/v1/subtasks')) {
       if (method === 'GET') {
-        const taskIdMatch = url.match(/[?&]task_id=eq\.([^&]+)/)
-        const taskId = taskIdMatch ? decodeURIComponent(taskIdMatch[1]) : null
-        const results = taskId ? state.subtasks.filter(st => st.task_id === taskId) : state.subtasks
+        let results = [...state.subtasks]
+        try {
+          const urlObj = new URL(url)
+          const taskIdParam = urlObj.searchParams.get('task_id')
+          if (taskIdParam && taskIdParam.startsWith('eq.')) {
+            const taskIdVal = taskIdParam.slice(3)
+            results = results.filter(st => st.task_id === taskIdVal)
+          }
+          const userIdParam = urlObj.searchParams.get('user_id')
+          if (userIdParam && userIdParam.startsWith('eq.')) {
+            const uId = userIdParam.slice(3)
+            results = results.filter(st => {
+              if (st.user_id) return st.user_id === uId
+              const parentTask = state.tasks.find(t => t.id === st.task_id)
+              return parentTask?.user_id === uId
+            })
+          }
+          const titleParam = urlObj.searchParams.get('title')
+          if (titleParam && titleParam.startsWith('ilike.')) {
+            const needle = decodeDirectIlikeNeedle(titleParam)
+            if (needle) {
+              results = results.filter(st => st.title.toLowerCase().includes(needle))
+            }
+          }
+        } catch { /* ignore */ }
+        results.sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0) || a.id.localeCompare(b.id))
+        const { sliced, contentRange } = applyRangeSlice(results)
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify(results),
+          headers: { 'content-range': contentRange },
+          body: JSON.stringify(sliced),
         })
       }
 
@@ -1074,6 +1256,7 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
             const newSubtask: InMemSubtask = {
               id: item.id || `subtask-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
               task_id: item.task_id,
+              user_id: item.user_id || state.user.id,
               title: item.title || '',
               completed: Boolean(item.completed),
               order_index: item.order_index ?? 0,

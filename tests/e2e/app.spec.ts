@@ -171,7 +171,11 @@ test.describe('App smoke tests', () => {
     await editDialog.getByRole('button', { name: 'Save' }).click()
     await expect(editDialog).toHaveCount(0)
 
-    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const pastEditBtn = page.locator(`button[aria-label="Edit task: ${title}"]`)
+    if ((await pastEditBtn.count()) === 0) {
+      await page.getByRole('button', { name: 'Previous period' }).click()
+    }
+    await pastEditBtn.click()
     await expect(editDialog).toBeVisible()
     await editDialog.getByRole('button', { name: 'Focus on this task' }).click()
 
@@ -208,7 +212,11 @@ test.describe('App smoke tests', () => {
     await editDialog.getByRole('button', { name: 'Save' }).click()
     await expect(editDialog).toHaveCount(0)
 
-    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const pastEditBtn = page.locator(`button[aria-label="Edit task: ${title}"]`)
+    if ((await pastEditBtn.count()) === 0) {
+      await page.getByRole('button', { name: 'Previous period' }).click()
+    }
+    await pastEditBtn.click()
     await expect(editDialog).toBeVisible()
     await editDialog.getByRole('button', { name: 'Focus on this task' }).click()
 
@@ -786,7 +794,11 @@ test.describe('App smoke tests', () => {
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toHaveCount(0)
 
-    // Open Focus Mode
+    // Navigate away to next week so today is completely outside primaryTasks
+    await page.getByRole('button', { name: 'Next period' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
+
+    // Open Focus Mode (must fetch todayTasks with subtasks + tags across weeks)
     await page.getByRole('button', { name: /Focus/i }).first().click()
     const focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
     await expect(focusDialog).toBeVisible()
@@ -897,6 +909,7 @@ test.describe('App smoke tests', () => {
 
     const taskTitle = `OutOfPeriod Search ${Date.now()}`
     const subtaskTitle = `RemoteSubtask ${Date.now()}`
+    const tagName = `RemoteTag-${Date.now()}`
     expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
 
     await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
@@ -905,14 +918,28 @@ test.describe('App smoke tests', () => {
     await dialog.getByLabel('Date').fill(nextWeekStr)
     await dialog.getByLabel('New checklist item').fill(subtaskTitle)
     await dialog.getByRole('button', { name: 'Add' }).click()
+
+    // Attach a newly created tag in TaskModal
+    await dialog.locator('button:has-text("Add tag")').click()
+    await dialog.locator('button:has-text("Create new tag")').click()
+    await dialog.locator('input[placeholder="Tag name"]').fill(tagName)
+    await dialog.locator('button:has-text("Create")').click()
+    await expect(dialog.getByText(tagName)).toBeVisible()
+
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toHaveCount(0)
 
     // Task is now next week, not visible in current week
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
 
-    // Search by subtask title -> surfaces out-of-period parent task
+    // Search by tag name -> surfaces out-of-period parent task
     const searchInput = page.getByLabel('Search tasks')
+    await searchInput.fill(tagName)
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
+
+    // Search by subtask title -> surfaces out-of-period parent task
     await searchInput.fill(subtaskTitle)
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toBeVisible()
 
@@ -1081,6 +1108,151 @@ test.describe('App smoke tests', () => {
 
     await todayBtn.click()
     await expect(todayBtn).toHaveAttribute('aria-current', 'date')
+  })
+
+  test('Out-of-range overdue recurring completion, subtask toggle, and delete work with OCC', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const yesterday = new Date()
+    yesterday.setDate(yesterday.getDate() - 1)
+    const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
+
+    const recurringTitle = `Overdue Recur ${Date.now()}`
+    const stepTitle = `Overdue Step ${Date.now()}`
+    const deleteTitle = `Overdue Delete ${Date.now()}`
+
+    expect(await utils.createTaskQuickAdd(page, recurringTitle)).toBe(true)
+    expect(await utils.createTaskQuickAdd(page, deleteTitle)).toBe(true)
+
+    // Configure overdue recurring task (bumps version to 2)
+    await page.locator(`button[aria-label="Edit task: ${recurringTitle}"]`).click()
+    let dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('Date').fill(yStr)
+    await dialog.getByLabel('Repeat').selectOption('daily')
+    await dialog.getByLabel('New checklist item').fill(stepTitle)
+    await dialog.getByRole('button', { name: 'Add' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Move second task to yesterday too
+    await page.locator(`button[aria-label="Edit task: ${deleteTitle}"]`).click()
+    dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('Date').fill(yStr)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Navigate to next week so both overdue tasks are outside primaryTasks
+    await page.getByRole('button', { name: 'Next period' }).click()
+    const overdueBtn = page.getByRole('button', { name: 'Show 2 overdue tasks' })
+    await expect(overdueBtn).toBeVisible()
+    await overdueBtn.click()
+    await expect(page.getByRole('heading', { name: 'Overdue (2)' })).toBeVisible()
+
+    // Toggle subtask inline on out-of-range overdue task (OCC version 2 -> 3)
+    await page.getByRole('button', { name: `Expand subtasks for ${recurringTitle}` }).click()
+    await page.getByRole('checkbox', { name: `Complete subtask: ${stepTitle}` }).click()
+    await expect(page.getByText('1/1')).toBeVisible()
+
+    // Complete recurring overdue task (OCC version 3 -> 4, spawns today's occurrence)
+    await page.getByRole('checkbox', { name: `Mark "${recurringTitle}" as complete` }).click()
+    await expect(page.getByRole('heading', { name: 'Overdue (1)' })).toBeVisible()
+
+    // Delete remaining out-of-range overdue task without resurrection
+    await page.getByRole('button', { name: `Delete task: ${deleteTitle}` }).click()
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(page.getByText('All caught up')).toBeVisible()
+
+    // Return to today and verify spawned daily occurrence exists and deleted task stays gone
+    await page.getByRole('button', { name: 'Back to Planner' }).click()
+    await page.getByRole('button', { name: 'Go to today' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${recurringTitle}"]`)).toBeVisible()
+    await expect(page.locator(`button[aria-label="Edit task: ${deleteTitle}"]`)).toHaveCount(0)
+  })
+
+  test('Move all to today preserves failed overdue task on partial PT409 failure', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const yesterday = new Date()
+    yesterday.setDate(yesterday.getDate() - 1)
+    const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
+
+    const failTask = `Partial Fail ${Date.now()}`
+    const okTask = `Partial Ok ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, failTask)).toBe(true)
+    expect(await utils.createTaskQuickAdd(page, okTask)).toBe(true)
+
+    for (const title of [failTask, okTask]) {
+      await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toBeVisible()
+      await dialog.getByLabel('Date').fill(yStr)
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      await expect(dialog).toHaveCount(0)
+    }
+
+    await page.getByRole('button', { name: 'Next period' }).click()
+    await page.getByRole('button', { name: 'Show 2 overdue tasks' }).click()
+    await expect(page.getByRole('heading', { name: 'Overdue (2)' })).toBeVisible()
+
+    // Fail the first RPC update_task with PT409, let the second succeed
+    let interceptedFirst = false
+    await page.route('**/rest/v1/rpc/update_task', async (route) => {
+      if (!interceptedFirst) {
+        interceptedFirst = true
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'PT409', message: 'Version conflict' }),
+        })
+      }
+      return route.fallback()
+    })
+
+    await page.getByRole('button', { name: 'Move all to today' }).click()
+    await page.getByRole('button', { name: 'Confirm' }).click()
+
+    await expect(page.getByText('Moved 1 of 2 tasks to today (1 failed)')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Overdue (1)' })).toBeVisible()
+    await expect(page.locator(`button[aria-label="Edit task: ${failTask}"]`)).toBeVisible()
+    await expect(page.locator(`button[aria-label="Edit task: ${okTask}"]`)).toHaveCount(0)
+  })
+
+  test('Search backend error surfaces Retry banner instead of false No Results', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    let failSearch = true
+    await page.route('**/rest/v1/subtasks*', async (route) => {
+      if (failSearch && route.request().url().includes('ilike')) {
+        return route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Database error', code: '500' }),
+        })
+      }
+      return route.fallback()
+    })
+
+    const searchInput = page.getByLabel('Search tasks')
+    await searchInput.fill('nonexistent-query')
+
+    await expect(page.getByText('Failed to load tasks. Please try again.')).toBeVisible()
+    await expect(page.getByText('Search unavailable')).toBeVisible()
+    await expect(page.getByText('No Results')).toHaveCount(0)
+
+    failSearch = false
+    await page.getByRole('button', { name: 'Retry' }).click()
+    await expect(page.getByText('No Results')).toBeVisible()
   })
 })
 

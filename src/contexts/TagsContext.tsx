@@ -146,12 +146,69 @@ export function TagsProvider({ children }: { children: ReactNode }) {
   }, [store])
 
   useEffect(() => {
-    if (user?.id) {
-      void store.fetchTags()
-    } else {
-      store.reset()
+    store.reset()
+    if (!user?.id) {
+      return
     }
-  }, [user?.id, store])
+    if (!isDemo && typeof navigator !== 'undefined' && !navigator.onLine) {
+      return
+    }
+    void store.fetchTags()
+  }, [user?.id, store, isDemo])
+
+  useEffect(() => {
+    if (!user?.id || isDemo) return
+
+    const refreshTags = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return
+      void store.fetchTags()
+    }
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        refreshTags()
+      }
+    }
+
+    window.addEventListener('online', refreshTags)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
+    const channel =
+      typeof supabase.channel === 'function'
+        ? supabase
+            .channel(`tags-realtime-${user.id}`)
+            .on(
+              'postgres_changes',
+              {
+                event: '*',
+                schema: 'public',
+                table: 'tags',
+                filter: `user_id=eq.${user.id}`,
+              },
+              (payload) => {
+                if (
+                  payload.eventType === 'INSERT' ||
+                  payload.eventType === 'UPDATE' ||
+                  payload.eventType === 'DELETE'
+                ) {
+                  store.applyRealtimeTag(
+                    payload.eventType,
+                    (payload.eventType === 'DELETE' ? payload.old : payload.new) as Partial<Tag>
+                  )
+                }
+              }
+            )
+            .subscribe()
+        : null
+
+    return () => {
+      window.removeEventListener('online', refreshTags)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      if (channel && typeof supabase.removeChannel === 'function') {
+        void supabase.removeChannel(channel)
+      }
+    }
+  }, [user?.id, isDemo, store])
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined' || !user?.id) return

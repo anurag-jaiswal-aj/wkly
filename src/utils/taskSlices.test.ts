@@ -1,4 +1,18 @@
-import { doesRangeCoverDate, doesRangeCoverWeek, getWeekBounds, selectEligibleOverdueTasks, matchesSearchQuery } from './taskSlices'
+import {
+  doesRangeCoverDate,
+  doesRangeCoverWeek,
+  getWeekBounds,
+  selectEligibleOverdueTasks,
+  matchesSearchQuery,
+  escapeLikePattern,
+  buildSearchIlikePattern,
+  buildTaskTextSearchOrFilter,
+  chunkArray,
+  applyTaskPatchToList,
+  upsertTaskInList,
+  mergeOverdueTasks,
+} from './taskSlices'
+import { Task } from '@/types'
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message)
@@ -79,6 +93,67 @@ function runTests() {
   assert(matchesSearchQuery(sampleTask, 'export csv'), 'Subtask title match')
   assert(!matchesSearchQuery(sampleTask, 'nonexistent'), 'Non-matching query returns false')
   console.log('[PASS] 5. matchesSearchQuery matches title, description, tags, and subtasks')
+
+  // 6. Search escaping and PostgREST .or() quoting
+  assert(escapeLikePattern('100%_a\\b') === '100\\%\\_a\\\\b', 'LIKE wildcards and backslashes are escaped')
+  assert(buildSearchIlikePattern('  50%_off  ') === '%50\\%\\_off%', 'ILIKE pattern trims and escapes wildcards')
+  const orFilter = buildTaskTextSearchOrFilter('foo, bar(1) "baz" %')
+  const expectedOrFilter = 'title.ilike."%foo, bar(1) \\"baz\\" \\\\%%",description.ilike."%foo, bar(1) \\"baz\\" \\\\%%"'
+  assert(
+    orFilter === expectedOrFilter,
+    `Unexpected .or() filter: ${orFilter}`
+  )
+  console.log('[PASS] 6. Search escaping protects LIKE wildcards and PostgREST .or() syntax')
+
+  // 7. chunkArray
+  const ids = Array.from({ length: 120 }, (_, i) => `id-${i}`)
+  const chunks = chunkArray(ids, 50)
+  assert(chunks.length === 3 && chunks[0].length === 50 && chunks[1].length === 50 && chunks[2].length === 20, 'chunkArray should split 120 items into 50, 50, 20')
+  assert(chunkArray([], 50).length === 0, 'chunkArray of empty array is empty')
+  console.log('[PASS] 7. chunkArray splits oversized ID arrays cleanly')
+
+  // 8. applyTaskPatchToList & upsertTaskInList & mergeOverdueTasks
+  const baseTask: Task = {
+    id: 't-1',
+    user_id: 'u-1',
+    title: 'Overdue report',
+    description: null,
+    date: '2026-12-06',
+    completed: false,
+    order_index: 0,
+    recurrence: null,
+    created_at: '2026-12-01T00:00:00Z',
+    reminder_time: null,
+    version: 2,
+    tags: [{ id: 'tag-1', user_id: 'u-1', name: 'Work', color: '#000', created_at: '2026-12-01T00:00:00Z' }],
+    subtasks: [{ id: 'sub-1', task_id: 't-1', title: 'Draft', completed: false, order_index: 0, created_at: '2026-12-01T00:00:00Z' }],
+  }
+  const patched = applyTaskPatchToList([baseTask], 't-1', { completed: true, version: 3 })
+  assert(patched[0].completed === true && patched[0].tags?.length === 1 && patched[0].subtasks?.length === 1, 'Patch should preserve tags and subtasks when omitted')
+
+  const staleRejected = upsertTaskInList(patched, { ...baseTask, title: 'Stale', version: 2 })
+  assert(staleRejected[0].title === 'Overdue report', 'upsertTaskInList should reject stale lower version by default')
+  const rollbackApplied = upsertTaskInList(patched, baseTask, { allowLowerVersion: true })
+  assert(rollbackApplied[0].version === 2 && rollbackApplied[0].completed === false, 'Rollback should allow restoring lower version')
+
+  const mergedOverdue = mergeOverdueTasks(
+    [baseTask, { ...baseTask, id: 't-2', date: '2026-12-05', title: 'Deleted task' }],
+    [{ ...baseTask, completed: true }],
+    '2026-12-08',
+    new Set(['t-2'])
+  )
+  assert(mergedOverdue.length === 0, 'mergeOverdueTasks should exclude completed primary tasks and deleted tombstones')
+
+  const orderedOverdue = mergeOverdueTasks(
+    [
+      { ...baseTask, id: 'later', date: '2026-12-07' },
+      { ...baseTask, id: 'earlier', date: '2026-12-04' },
+    ],
+    [],
+    '2026-12-08'
+  )
+  assert(orderedOverdue[0].id === 'earlier' && orderedOverdue[1].id === 'later', 'mergeOverdueTasks should sort chronologically by date')
+  console.log('[PASS] 8. Slice patch, upsert version guard, and overdue merging work deterministically')
 
   console.log('All taskSlices unit tests passed!')
 }

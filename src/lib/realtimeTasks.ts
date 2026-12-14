@@ -1,4 +1,5 @@
 import { Task } from '@/types';
+import { matchesSearchQuery } from '@/utils/taskSlices';
 
 export type RealtimePayload = {
   eventType: 'INSERT' | 'UPDATE' | 'DELETE';
@@ -20,17 +21,47 @@ export function applyRealtimeEvent(
 ): RealtimeResult {
   const { eventType, new: newRow, old: oldRow } = payload;
   const requireTagsForIds: string[] = [];
+  const trimmedQuery = searchQuery?.trim() ?? '';
 
   if (eventType === 'DELETE') {
+    const deletedId = typeof oldRow?.id === 'string' ? oldRow.id : null;
+    if (!deletedId || !currentTasks.some((t) => t.id === deletedId)) {
+      return {
+        tasks: currentTasks,
+        requireTagsForIds
+      };
+    }
     return {
-      tasks: currentTasks.filter((t) => t.id !== oldRow.id),
+      tasks: currentTasks.filter((t) => t.id !== deletedId),
       requireTagsForIds
     };
   }
 
   if (eventType === 'UPDATE') {
     const updatedTask = newRow as unknown as Task;
-    const exists = currentTasks.some((t) => t.id === updatedTask.id);
+    const existingTask = currentTasks.find((t) => t.id === updatedTask.id);
+
+    // Reject stale realtime UPDATE events up front so an out-of-order older
+    // payload cannot overwrite or evict a newer optimistic/local task state.
+    if (
+      existingTask &&
+      typeof updatedTask.version === 'number' &&
+      typeof existingTask.version === 'number' &&
+      updatedTask.version < existingTask.version
+    ) {
+      return { tasks: currentTasks, requireTagsForIds };
+    }
+
+    const exists = Boolean(existingTask);
+    if (
+      existingTask &&
+      typeof updatedTask.version === 'number' &&
+      typeof existingTask.version === 'number' &&
+      updatedTask.version > existingTask.version
+    ) {
+      requireTagsForIds.push(updatedTask.id);
+    }
+
     const mergeIfNewer = (t: Task) => {
       if (t.id !== updatedTask.id) return t;
       if (
@@ -43,11 +74,13 @@ export function applyRealtimeEvent(
       return { ...t, ...updatedTask };
     };
 
-    if (searchQuery) {
-      const safeQuery = searchQuery.toLowerCase();
-      const matches =
-        updatedTask.title.toLowerCase().includes(safeQuery) ||
-        (updatedTask.description && updatedTask.description.toLowerCase().includes(safeQuery));
+    if (trimmedQuery) {
+      // Preserve existing client-hydrated tags/subtasks when evaluating whether
+      // an updated task still matches active tag/subtask search filters.
+      const candidateTask: Task = existingTask
+        ? { ...existingTask, ...updatedTask }
+        : updatedTask;
+      const matches = matchesSearchQuery(candidateTask, trimmedQuery);
 
       if (matches) {
         if (exists) {
@@ -103,11 +136,8 @@ export function applyRealtimeEvent(
       return { tasks: currentTasks, requireTagsForIds };
     }
 
-    if (searchQuery) {
-      const safeQuery = searchQuery.toLowerCase();
-      const matches =
-        newTask.title.toLowerCase().includes(safeQuery) ||
-        (newTask.description && newTask.description.toLowerCase().includes(safeQuery));
+    if (trimmedQuery) {
+      const matches = matchesSearchQuery(newTask, trimmedQuery);
       if (matches) {
         requireTagsForIds.push(newTask.id);
         return {
