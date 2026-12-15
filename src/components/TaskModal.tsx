@@ -180,7 +180,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setDescription('')
         setDate(defaultDate)
         setReminderTime(defaultTime || '')
-        setIsDateUserEdited(true)
+        setIsDateUserEdited(false)
         setPriority(undefined)
         setCompleted(false)
         setRecurrence('none')
@@ -262,13 +262,15 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     setSaving(true)
     setSaveError(null)
     try {
+      const appendedDraft = appendSubtaskDraft(subtasks, newSubtaskTitle, task?.id)
+      const finalSubtasks = appendedDraft ?? subtasks
       const currentSubtasksJson = JSON.stringify(
-        subtasks.map((s) => ({ id: s.id ?? null, title: s.title, completed: Boolean(s.completed) }))
+        finalSubtasks.map((s) => ({ id: s.id ?? null, title: s.title, completed: Boolean(s.completed) }))
       )
       const currentTagIdsJson = JSON.stringify(selectedTags.map((t) => t.id).sort())
       const subtasksArg =
         !task || currentSubtasksJson !== initialSubtasksJsonRef.current
-          ? toSubtasksPayload(subtasks)
+          ? toSubtasksPayload(finalSubtasks)
           : undefined
       const tagsArg =
         !task || currentTagIdsJson !== initialTagIdsJsonRef.current
@@ -289,6 +291,10 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         recurrence_parent_id: task?.recurrence_parent_id || null,
       }, subtasksArg, tagsArg)
 
+      if (appendedDraft) {
+        setSubtasks(appendedDraft)
+        setNewSubtaskTitle('')
+      }
       forceClose()
     } catch (err: unknown) {
       const msg = err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'PT409'
@@ -574,7 +580,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
                   // Auto-parse natural language if creating new task
                   if (!task && value.length > 5) {
                     const parsed = parseNaturalLanguage(value)
-                    if (parsed.date !== date && !isDateUserEdited) {
+                    if (parsed.hasExplicitDate && parsed.date !== date && !isDateUserEdited) {
                       setDate(parsed.date)
                     }
                     if (parsed.time && !reminderTime) {
