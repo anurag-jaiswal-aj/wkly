@@ -223,17 +223,6 @@ export type Database = {
       }
     }
     Functions: {
-      reorder_tasks: {
-        Args: {
-          p_updates: Array<{
-            id: string
-            date: string
-            order_index: number
-            reminder_time?: string | null
-          }>
-        }
-        Returns: void
-      }
       create_task: {
         Args: {
           p_task: Record<string, unknown>

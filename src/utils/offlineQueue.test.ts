@@ -461,9 +461,30 @@ async function runReplayTests() {
   assertEqual((translatedConcurrent.data as Record<string, unknown>).p_id, 'srv-1', 'concurrent item receives idRemap')
   assertEqual((translatedConcurrent.data as Record<string, unknown>).p_expected_version, 2, 'concurrent item receives versionDelta')
 
-  console.log('[PASS] 25-29. Blocked queue loop guard, A->B->A dedup, minimalPatch rebase, and abort progress persistence passed')
+  // 30. applyReplayTranslationsToItem remaps nested recurrence_parent_id in p_next_task, p_task, and p_patch
+  const translatedRecurToggle = applyReplayTranslationsToItem(
+    {
+      id: 'recur-toggle',
+      action: 'update',
+      table: 'tasks',
+      data: {
+        p_id: 'tmp-parent',
+        p_completed: true,
+        p_expected_version: 1,
+        p_next_task: { id: 'tmp-next', title: 'Daily', recurrence_parent_id: 'tmp-parent' },
+      },
+      timestamp: 5,
+    },
+    new Map([['tmp-parent', 'srv-parent']]),
+    new Map()
+  )
+  const recurData = translatedRecurToggle.data as Record<string, unknown>
+  assertEqual(recurData.p_id, 'srv-parent', 'toggle_task_complete p_id remapped')
+  assertEqual((recurData.p_next_task as Record<string, unknown>).recurrence_parent_id, 'srv-parent', 'p_next_task.recurrence_parent_id remapped')
 
-  console.log('\nAll 29 offline queue unit tests passed!')
+  console.log('[PASS] 25-30. Blocked queue loop guard, A->B->A dedup, minimalPatch rebase, abort progress, and recurrence_parent_id remap passed')
+
+  console.log('\nAll 30 offline queue unit tests passed!')
 }
 
 runReplayTests().catch((err) => {

@@ -235,17 +235,34 @@ export function applyReplayTranslationsToItem(
           : typeof d.taskId === 'string'
             ? d.taskId
             : null
+    const nextData: Record<string, unknown> = { ...d }
+    let changed = false
+
     if (oldId && idRemap.has(oldId)) {
       const newId = idRemap.get(oldId)!
-      item = {
-        ...item,
-        data: {
-          ...d,
-          ...(typeof d.p_id === 'string' ? { p_id: newId } : {}),
-          ...(typeof d.id === 'string' ? { id: newId } : {}),
-          ...(typeof d.taskId === 'string' ? { taskId: newId } : {}),
-        },
+      if (typeof d.p_id === 'string') nextData.p_id = newId
+      if (typeof d.id === 'string') nextData.id = newId
+      if (typeof d.taskId === 'string') nextData.taskId = newId
+      changed = true
+    }
+
+    for (const nestedKey of ['p_next_task', 'p_task', 'p_patch'] as const) {
+      const nested = d[nestedKey]
+      if (nested && typeof nested === 'object') {
+        const nestedObj = nested as Record<string, unknown>
+        const parentId = nestedObj.recurrence_parent_id
+        if (typeof parentId === 'string' && idRemap.has(parentId)) {
+          nextData[nestedKey] = {
+            ...nestedObj,
+            recurrence_parent_id: idRemap.get(parentId)!,
+          }
+          changed = true
+        }
       }
+    }
+
+    if (changed) {
+      item = { ...item, data: nextData }
     }
   }
 
