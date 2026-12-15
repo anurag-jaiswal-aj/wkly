@@ -64,7 +64,7 @@ function MonthTaskItem({ task, onEdit, onToggle, onDelete }: MonthTaskItemProps)
     <div
       ref={setNodeRef}
       style={style}
-      className={`text-xs p-1.5 rounded hover:shadow-sm transition-shadow
+      className={`group/task text-xs p-1.5 rounded hover:shadow-sm transition-shadow
                  bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800
                  flex items-center gap-1.5 ${isDragging ? 'opacity-50 shadow-md z-20' : ''}`}
     >
