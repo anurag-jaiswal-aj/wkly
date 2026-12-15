@@ -1076,7 +1076,6 @@ test.describe('Isolated Local Workspace Preview', () => {
     await page.keyboard.press('Enter')
     await expect(page.locator('[role="dialog"]')).toBeVisible()
     await expect(page.locator('[role="dialog"] input[type="text"]').first()).toBeFocused()
-    await page.waitForTimeout(150)
     await page.keyboard.press('Escape')
     await expect(page.locator('[role="dialog"]')).toHaveCount(0)
 

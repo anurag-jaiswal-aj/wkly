@@ -55,7 +55,6 @@ test.describe('Drag and drop E2E verification', () => {
     await page.mouse.down()
     await page.mouse.move(boxB!.x + boxB!.width / 2, boxB!.y + boxB!.height / 2, { steps: 15 })
     await page.mouse.up()
-    await page.waitForTimeout(400)
 
     // 2. Assert relative order swapped: Task Beta is now before Task Alpha
     await expect(async () => {
@@ -125,7 +124,6 @@ test.describe('Drag and drop E2E verification', () => {
     await page.mouse.down()
     await page.mouse.move(boxTue!.x + boxTue!.width / 2, boxTue!.y + boxTue!.height / 2, { steps: 20 })
     await page.mouse.up()
-    await page.waitForTimeout(400)
 
     // Assert task date was updated to Tuesday
     await expect(async () => {
@@ -376,7 +374,6 @@ test.describe('Drag and drop E2E verification', () => {
 
     // Drop task (triggers optimistic update, followed by 500 RPC response and rollback)
     await page.keyboard.press('Space')
-    await page.waitForTimeout(500)
 
     // Assert that the placement rolled back to original order
     await expect(async () => {

@@ -508,8 +508,8 @@ export default function Planner() {
         e.preventDefault()
         searchInputRef.current?.focus()
       }
-      // Ctrl/Cmd + F: Toggle focus mode
-      else if (cmdOrCtrl && e.key === 'f') {
+      // Ctrl/Cmd + Shift + F: Toggle focus mode (preserves native Cmd/Ctrl + F find-in-page)
+      else if (cmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         setFocusMode(!focusMode)
       }

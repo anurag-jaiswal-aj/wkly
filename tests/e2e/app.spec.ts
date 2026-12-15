@@ -1664,5 +1664,28 @@ test.describe('App smoke tests', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
   })
+
+  test('TagPicker uses list semantics, restores focus on Escape, and Planner preserves native Cmd/Ctrl+F', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    // Cmd/Ctrl+F must NOT open Focus Mode
+    const isMac = process.platform === 'darwin'
+    const mod = isMac ? 'Meta' : 'Control'
+    await page.keyboard.press(`${mod}+f`)
+    await expect(page.getByRole('button', { name: 'Exit Focus Mode' })).toHaveCount(0)
+
+    // TagPicker uses role="list" and Escape restores focus to #tag-picker-trigger
+    await page.getByRole('button', { name: 'New task' }).click()
+    const dialog = page.getByRole('dialog')
+    const trigger = dialog.locator('#tag-picker-trigger')
+    await trigger.click()
+    await expect(dialog.getByRole('list', { name: 'Available tags' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog.getByRole('list', { name: 'Available tags' })).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  })
 })
 
