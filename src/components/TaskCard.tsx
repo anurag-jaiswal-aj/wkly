@@ -52,6 +52,11 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
     }
   }
 
+  const reminderDt = task.reminder_time
+    ? parseTaskReminderDateTime(task.date, task.reminder_time)
+    : null
+  const formattedReminderTime = reminderDt ? format(reminderDt, 'h:mm a') : null
+
   return (
     <motion.div
       ref={setNodeRef}
@@ -139,29 +144,22 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
             </p>
           )}
           {/* Secondary Metadata Row: Due Date, Scheduled Time & Recurrence */}
-          {(showDate || (task.reminder_time && parseTaskReminderDateTime(task.date, task.reminder_time)) || (task.recurrence && task.recurrence !== 'none')) && (
+          {(showDate || formattedReminderTime || (task.recurrence && task.recurrence !== 'none')) && (
             <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-gray-500 dark:text-gray-400">
               {showDate && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
                   {format(parseISO(task.date), 'MMM d')}
                 </span>
               )}
-              {(() => {
-                const reminderDt = task.reminder_time
-                  ? parseTaskReminderDateTime(task.date, task.reminder_time)
-                  : null
-                if (!reminderDt) return null
-                const formattedTime = format(reminderDt, 'h:mm a')
-                return (
-                  <span
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
-                    title={`Scheduled at ${formattedTime}`}
-                  >
-                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">schedule</span>
-                    {formattedTime}
-                  </span>
-                )
-              })()}
+              {formattedReminderTime && (
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+                  title={`Scheduled at ${formattedReminderTime}`}
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">schedule</span>
+                  {formattedReminderTime}
+                </span>
+              )}
               {task.recurrence && task.recurrence !== 'none' && (
                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300" title={`Repeats ${task.recurrence}`}>
                   <span className="material-symbols-outlined text-[13px]" aria-hidden="true">loop</span>

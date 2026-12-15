@@ -272,10 +272,13 @@ export function createTagStore(adapter: TagStoreAdapter) {
     } catch (error: unknown) {
       console.error('Error updating tag:', error)
       if (previousTag && opEpoch === storeEpoch) {
-        setState((prev) => ({
-          ...prev,
-          tags: upsertTagSorted(prev.tags, previousTag),
-        }))
+        setState((prev) => {
+          if (prev.deletedTagIds.has(id)) return prev
+          return {
+            ...prev,
+            tags: upsertTagSorted(prev.tags, previousTag),
+          }
+        })
       }
       return { data: null, error }
     } finally {
