@@ -2,7 +2,7 @@ import {
   startOfWeek,
   endOfWeek,
   eachDayOfInterval,
-  isSameDay,
+  format,
   isValid,
   parseISO,
   startOfDay,
@@ -52,41 +52,51 @@ export function computeWeeklyTaskStats(
   const weekEndBound = endOfWeek(weekStart, { weekStartsOn: 1 })
   const weekDays = eachDayOfInterval({ start: weekStartBound, end: weekEndBound })
 
-  const weekTasks = tasks.filter((task) => {
-    const taskDate = parseISO(task.date)
-    return isValid(taskDate) && taskDate >= weekStartBound && taskDate <= weekEndBound
-  })
+  const completedDates = new Set<string>()
+  const dayBuckets = new Map<string, { total: number; completed: number }>()
+  let totalWeekTasks = 0
+  let completedWeekTasks = 0
+  let recurringCompletedCount = 0
 
-  const totalWeekTasks = weekTasks.length
-  const completedWeekTasks = weekTasks.filter((t) => t.completed).length
+  for (const task of tasks) {
+    const taskDate = parseISO(task.date)
+    if (!isValid(taskDate)) continue
+    const dateKey = format(taskDate, 'yyyy-MM-dd')
+    if (task.completed) {
+      completedDates.add(dateKey)
+    }
+    if (taskDate >= weekStartBound && taskDate <= weekEndBound) {
+      totalWeekTasks += 1
+      if (task.completed) {
+        completedWeekTasks += 1
+        if (task.recurrence && task.recurrence !== 'none') {
+          recurringCompletedCount += 1
+        }
+      }
+      const bucket = dayBuckets.get(dateKey) ?? { total: 0, completed: 0 }
+      bucket.total += 1
+      if (task.completed) bucket.completed += 1
+      dayBuckets.set(dateKey, bucket)
+    }
+  }
+
   const completionRate =
     totalWeekTasks > 0 ? Math.round((completedWeekTasks / totalWeekTasks) * 100) : 0
   const avgTasksPerDay = totalWeekTasks > 0 ? (totalWeekTasks / 7).toFixed(1) : '0'
-  const recurringCompletedCount = weekTasks.filter(
-    (t) => t.completed && t.recurrence && t.recurrence !== 'none'
-  ).length
 
   const tasksByDay = weekDays.map((day) => {
-    const dayTasks = weekTasks.filter((t) => {
-      const parsed = parseISO(t.date)
-      return isValid(parsed) && isSameDay(parsed, day)
-    })
+    const bucket = dayBuckets.get(format(day, 'yyyy-MM-dd'))
     return {
       date: day,
-      total: dayTasks.length,
-      completed: dayTasks.filter((t) => t.completed).length,
+      total: bucket?.total ?? 0,
+      completed: bucket?.completed ?? 0,
     }
   })
 
   let streak = 0
   let currentDate = startOfDay(now)
   while (streak < 365) {
-    const hasCompletedTask = tasks.some((t) => {
-      if (!t.completed) return false
-      const parsed = parseISO(t.date)
-      return isValid(parsed) && isSameDay(startOfDay(parsed), currentDate)
-    })
-    if (!hasCompletedTask) break
+    if (!completedDates.has(format(currentDate, 'yyyy-MM-dd'))) break
     streak += 1
     currentDate = subDays(currentDate, 1)
   }

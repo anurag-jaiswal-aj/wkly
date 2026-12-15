@@ -656,6 +656,7 @@ export function useOfflineQueue(
   }, [])
 
   const clearQueue = useCallback(() => {
+    if (syncingRef.current) return
     setQueue([])
     const activeKey = storageKeyRef.current
     if (!activeKey) return

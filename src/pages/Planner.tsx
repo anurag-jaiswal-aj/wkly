@@ -1210,7 +1210,7 @@ export default function Planner() {
               value={filterPriority}
               onChange={(e) => setFilterPriority(e.target.value as PriorityFilter)}
               aria-label="Filter by priority"
-              className="px-2.5 py-1.5 text-xs rounded bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border border-transparent focus:border-gray-300 dark:focus:border-gray-700 focus:outline-none"
+              className="px-2.5 py-1.5 text-xs rounded bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border border-transparent focus:border-gray-300 dark:focus:border-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               <option value="all">All priorities</option>
               <option value="high">High priority</option>
