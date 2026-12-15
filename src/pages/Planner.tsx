@@ -93,8 +93,39 @@ export default function Planner() {
     }
   }, [showNotification, toast])
 
-  const [weekStart, setWeekStart] = useState(new Date())
-  const [viewMode, setViewMode] = useState<'week' | 'month' | 'day'>('week')
+  const viewStorageKey = `wkly_planner_view_${user?.id || 'anon'}`
+  const dateStorageKey = `wkly_planner_date_${user?.id || 'anon'}`
+
+  const [weekStart, setWeekStart] = useState<Date>(() => {
+    try {
+      const saved = sessionStorage.getItem(dateStorageKey)
+      if (saved) {
+        const parsed = parseISO(saved)
+        if (!isNaN(parsed.getTime())) return parsed
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    return new Date()
+  })
+  const [viewMode, setViewMode] = useState<'week' | 'month' | 'day'>(() => {
+    try {
+      const saved = sessionStorage.getItem(viewStorageKey)
+      if (saved === 'week' || saved === 'month' || saved === 'day') return saved
+    } catch {
+      // Ignore storage failures
+    }
+    return 'week'
+  })
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(viewStorageKey, viewMode)
+      sessionStorage.setItem(dateStorageKey, format(weekStart, 'yyyy-MM-dd'))
+    } catch {
+      // Ignore storage failures
+    }
+  }, [viewStorageKey, dateStorageKey, viewMode, weekStart])
   const [searchQuery, setSearchQuery] = useState('')
   
   // Debounce search query for better performance
