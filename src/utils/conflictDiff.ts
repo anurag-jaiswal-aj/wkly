@@ -28,6 +28,7 @@ export interface UpdateConflictAnalysis {
   fields: FieldComparison[]
   collections: CollectionComparison[]
   mergedTagIds?: string[]
+  minimalPatch: Record<string, unknown>
   canSafeReapply: boolean
   allConverged: boolean
 }
@@ -44,8 +45,25 @@ const FIELD_LABELS: Record<string, string> = {
   order_index: 'Order',
 }
 
+const ISO_TIMESTAMP_PREFIX_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/
+
 function valuesEqual(a: unknown, b: unknown): boolean {
-  return (a ?? null) === (b ?? null)
+  const normA = a ?? null
+  const normB = b ?? null
+  if (normA === normB) return true
+  if (
+    typeof normA === 'string' &&
+    typeof normB === 'string' &&
+    ISO_TIMESTAMP_PREFIX_RE.test(normA) &&
+    ISO_TIMESTAMP_PREFIX_RE.test(normB)
+  ) {
+    const msA = Date.parse(normA)
+    const msB = Date.parse(normB)
+    if (!Number.isNaN(msA) && !Number.isNaN(msB)) {
+      return msA === msB
+    }
+  }
+  return false
 }
 
 export function formatConflictValue(value: unknown): string {
@@ -125,9 +143,17 @@ export function analyzeUpdateConflict(
       : {}
 
   const fields: FieldComparison[] = []
+  const minimalPatch: Record<string, unknown> = {}
 
   if (hasBaseSnapshot && baseSnapshot) {
-    const keys = Object.keys(patchObj).filter((k) => k in FIELD_LABELS)
+    const allKeys = Object.keys(patchObj)
+    for (const key of allKeys) {
+      if (!valuesEqual(patchObj[key], baseSnapshot[key])) {
+        minimalPatch[key] = patchObj[key]
+      }
+    }
+
+    const keys = allKeys.filter((k) => k in FIELD_LABELS)
     for (const key of keys) {
       const baseValue = baseSnapshot[key]
       const localValue = patchObj[key]
@@ -157,6 +183,8 @@ export function analyzeUpdateConflict(
         status,
       })
     }
+  } else {
+    Object.assign(minimalPatch, patchObj)
   }
 
   const hasSameFieldConflict = fields.some((f) => f.status === 'same-field-conflict')
@@ -180,6 +208,7 @@ export function analyzeUpdateConflict(
     fields,
     collections,
     mergedTagIds,
+    minimalPatch,
     canSafeReapply,
     allConverged,
   }

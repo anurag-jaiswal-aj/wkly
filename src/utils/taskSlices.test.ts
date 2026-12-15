@@ -11,6 +11,8 @@ import {
   applyTaskPatchToList,
   upsertTaskInList,
   mergeOverdueTasks,
+  getLocalDateStr,
+  attachAbortSignal,
 } from './taskSlices'
 import { Task } from '@/types'
 
@@ -154,6 +156,24 @@ function runTests() {
   )
   assert(orderedOverdue[0].id === 'earlier' && orderedOverdue[1].id === 'later', 'mergeOverdueTasks should sort chronologically by date')
   console.log('[PASS] 8. Slice patch, upsert version guard, and overdue merging work deterministically')
+
+  // 9. getLocalDateStr & attachAbortSignal
+  const localMorning = new Date(2026, 11, 15, 0, 30, 0)
+  assert(getLocalDateStr(localMorning) === '2026-12-15', `Expected 2026-12-15, got ${getLocalDateStr(localMorning)}`)
+
+  let attachedSignal: AbortSignal | undefined
+  const controller = new AbortController()
+  const mockQuery = {
+    abortSignal(signal: AbortSignal) {
+      attachedSignal = signal
+      return this
+    },
+  }
+  const returned = attachAbortSignal(mockQuery, controller.signal)
+  assert(returned === mockQuery && attachedSignal === controller.signal, 'attachAbortSignal should attach signal when supported')
+  const plainQuery = { plain: true }
+  assert(attachAbortSignal(plainQuery, controller.signal) === plainQuery, 'attachAbortSignal should pass through unsupported queries')
+  console.log('[PASS] 9. getLocalDateStr and attachAbortSignal behave cleanly')
 
   console.log('All taskSlices unit tests passed!')
 }

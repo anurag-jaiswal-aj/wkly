@@ -199,6 +199,24 @@ export function selectEligibleOverdueTasks<
   return tasks.filter((t) => !t.completed && t.date < todayStr)
 }
 
+export function attachAbortSignal<T>(query: T, signal?: AbortSignal): T {
+  if (
+    signal &&
+    query &&
+    typeof (query as { abortSignal?: unknown }).abortSignal === 'function'
+  ) {
+    return (query as unknown as { abortSignal: (s: AbortSignal) => T }).abortSignal(signal)
+  }
+  return query
+}
+
+/**
+ * Formats a Date (defaults to now) as a local calendar YYYY-MM-DD string.
+ */
+export function getLocalDateStr(date: Date = new Date()): string {
+  return format(date, 'yyyy-MM-dd')
+}
+
 export function matchesSearchQuery(
   task: {
     title: string

@@ -23,15 +23,55 @@ import OnboardingTour from '@/components/OnboardingTour'
 import QuickAddTask from '@/components/QuickAddTask'
 import { motion } from 'framer-motion'
 import { isToday, isSameWeek, isSameMonth, parseISO, addDays, addWeeks, addMonths, startOfWeek, endOfWeek, format } from 'date-fns'
-import { selectEligibleOverdueTasks, matchesSearchQuery } from '@/utils/taskSlices'
-import { supabase } from '@/lib/supabase'
-import { formatReminderInstant, syncReminderDate } from '@/utils/reminderUtils'
+import { selectEligibleOverdueTasks, matchesSearchQuery, getLocalDateStr } from '@/utils/taskSlices'
+import { supabase, normalizeMutationError } from '@/lib/supabase'
+import { calculateNextDate, calculateNextReminderTime } from '@/utils/recurrence'
+import { formatReminderInstant, isValidDateString, syncReminderDate } from '@/utils/reminderUtils'
 import { calculateNextOrderIndex } from '@/utils/dndUtils'
 import { getViewDateRange } from '@/utils/calendarGrid'
 import { toSubtasksPayload } from '@/utils/subtaskUtils'
 import { reconcileFilterTag } from '@/lib/tagStore'
 import { PriorityFilter, matchesPriorityFilter, sortTasksByPriority } from '@/utils/priorityUtils'
 import { getFocusHistoryStorageKey } from '@/utils/focusTimer'
+
+function timestampsEqual(a: string | null | undefined, b: string | null | undefined): boolean {
+  if ((a ?? null) === (b ?? null)) return true
+  if (!a || !b) return false
+  const msA = Date.parse(a)
+  const msB = Date.parse(b)
+  return Number.isFinite(msA) && Number.isFinite(msB) && msA === msB
+}
+
+function hasNonCompletionFieldChanges(original: Task, patch: Partial<Task>): boolean {
+  if (patch.title !== undefined && patch.title !== original.title) return true
+  if (patch.description !== undefined && (patch.description ?? null) !== (original.description ?? null)) {
+    return true
+  }
+  if (patch.date !== undefined && patch.date !== original.date) return true
+  if (patch.priority !== undefined && (patch.priority ?? null) !== (original.priority ?? null)) return true
+  if (patch.recurrence !== undefined && (patch.recurrence ?? null) !== (original.recurrence ?? null)) {
+    return true
+  }
+  if (
+    patch.recurrence_parent_id !== undefined &&
+    (patch.recurrence_parent_id ?? null) !== (original.recurrence_parent_id ?? null)
+  ) {
+    return true
+  }
+  if (
+    patch.reminder_time !== undefined &&
+    !timestampsEqual(patch.reminder_time, original.reminder_time)
+  ) {
+    return true
+  }
+  if (
+    patch.reminder_enabled !== undefined &&
+    Boolean(patch.reminder_enabled) !== Boolean(original.reminder_enabled)
+  ) {
+    return true
+  }
+  return false
+}
 
 // Lazy load heavy components
 const TaskModal = lazy(() => import('@/components/TaskModal'))
@@ -63,6 +103,7 @@ export default function Planner() {
   
   // Offline queue management
   const offlineExecutor = useMemo(() => createSupabaseOfflineExecutor(supabase), [])
+  const remapIdRef = useRef<((remap: Record<string, string>) => void) | null>(null)
   const {
     isOnline,
     queue,
@@ -75,7 +116,7 @@ export default function Planner() {
     discardFailedItems,
     discardQueueItem,
     rebaseQueueItem,
-  } = useOfflineQueue(user?.id, offlineExecutor)
+  } = useOfflineQueue(user?.id, offlineExecutor, (remap) => remapIdRef.current?.(remap))
   const [showConflictDetails, setShowConflictDetails] = useState(false)
 
   // Compute exact query range matching the active view mode (day: 1 day, week: 7 days, month: 35-42 days)
@@ -91,13 +132,29 @@ export default function Planner() {
       extraTasksRef: extraSliceTasksRef,
       onSliceTaskPatch: (id, patch) => sliceCallbacksRef.current.onSliceTaskPatch?.(id, patch),
       onSliceTaskUpsert: (task, opts) => sliceCallbacksRef.current.onSliceTaskUpsert?.(task, opts),
+      onSliceTaskIdReplace: (oldId, newTask) => sliceCallbacksRef.current.onSliceTaskIdReplace?.(oldId, newTask),
       onSliceTaskRemove: (id) => sliceCallbacksRef.current.onSliceTaskRemove?.(id),
+      onSliceTombstoneClear: (ids) => sliceCallbacksRef.current.onSliceTombstoneClear?.(ids),
       onSliceRefetch: () => sliceCallbacksRef.current.onSliceRefetch?.(),
     }),
     []
   )
   
-  const { tasks, loading, fetchError, searchTruncated, realtimeTick, createTask, updateTask, deleteTask, toggleTaskComplete, reorderTasks, refetch } = useTasks(
+  const {
+    tasks,
+    loading,
+    hasInitialized,
+    fetchError,
+    searchTruncated,
+    realtimeTick,
+    createTask,
+    updateTask,
+    deleteTask,
+    toggleTaskComplete,
+    reorderTasks,
+    remapTaskId,
+    refetch,
+  } = useTasks(
     dateRange, 
     debouncedSearchQuery,
     (error) => toast.showError(error),
@@ -106,38 +163,68 @@ export default function Planner() {
     sliceOptions
   )
 
+  const tasksRef = useRef<Task[]>(tasks)
+  tasksRef.current = tasks
   const todayTasksRef = useRef<Task[]>([])
   const overdueTasksRef = useRef<Task[]>([])
-  const inFlightSubtaskParentsRef = useRef<Set<string>>(new Set())
-  const handleToggleSubtask = useCallback(async (taskId: string, subtaskId: string) => {
-    if (inFlightSubtaskParentsRef.current.has(taskId)) return
-    const target =
-      tasks.find((t) => t.id === taskId) ??
-      todayTasksRef.current.find((t) => t.id === taskId) ??
-      overdueTasksRef.current.find((t) => t.id === taskId)
-    if (!target || !target.subtasks) return
+  const pendingSubtaskTogglesRef = useRef<Map<string, string[]>>(new Map())
+  const runningSubtaskParentsRef = useRef<Set<string>>(new Set())
 
-    inFlightSubtaskParentsRef.current.add(taskId)
+  const handleToggleSubtask = useCallback(async (taskId: string, subtaskId: string) => {
+    const existingQueue = pendingSubtaskTogglesRef.current.get(taskId) ?? []
+    pendingSubtaskTogglesRef.current.set(taskId, [...existingQueue, subtaskId])
+    if (runningSubtaskParentsRef.current.has(taskId)) return
+
+    runningSubtaskParentsRef.current.add(taskId)
+    let latestTarget: Task | undefined
     try {
-      const updatedSubtasks = target.subtasks.map((s) =>
-        s.id === subtaskId ? { ...s, completed: !s.completed } : s
-      )
-      const { error } = await updateTask(
-        taskId,
-        { version: target.version },
-        updatedSubtasks.map((s, idx) => ({
-          title: s.title,
-          completed: s.completed,
-          order_index: s.order_index ?? idx,
-        }))
-      )
-      if (error) {
-        toast.showError('Failed to update subtask')
+      while ((pendingSubtaskTogglesRef.current.get(taskId)?.length ?? 0) > 0) {
+        const queueForTask = pendingSubtaskTogglesRef.current.get(taskId)
+        if (!queueForTask || queueForTask.length === 0) break
+        const nextSubtaskId = queueForTask.shift()!
+        if (queueForTask.length === 0) {
+          pendingSubtaskTogglesRef.current.delete(taskId)
+        }
+        const target =
+          latestTarget ??
+          tasksRef.current.find((t) => t.id === taskId) ??
+          extraSliceTasksRef.current.find((t) => t.id === taskId) ??
+          todayTasksRef.current.find((t) => t.id === taskId) ??
+          overdueTasksRef.current.find((t) => t.id === taskId)
+        if (!target || !target.subtasks) continue
+
+        const updatedSubtasks = target.subtasks.map((s) =>
+          s.id === nextSubtaskId ? { ...s, completed: !s.completed } : s
+        )
+        const { data, error } = await updateTask(
+          taskId,
+          { version: target.version },
+          updatedSubtasks.map((s, idx) => ({
+            title: s.title,
+            completed: s.completed,
+            order_index: s.order_index ?? idx,
+          }))
+        )
+        if (error) {
+          latestTarget = undefined
+          const norm = normalizeMutationError(error)
+          toast.showError(
+            norm.kind === 'conflict'
+              ? 'Task was modified elsewhere. Please refresh.'
+              : 'Failed to update subtask'
+          )
+        } else {
+          latestTarget = {
+            ...target,
+            ...((data && typeof data === 'object' ? data : {}) as Partial<Task>),
+            subtasks: updatedSubtasks,
+          }
+        }
       }
     } finally {
-      inFlightSubtaskParentsRef.current.delete(taskId)
+      runningSubtaskParentsRef.current.delete(taskId)
     }
-  }, [tasks, updateTask, toast])
+  }, [updateTask, toast])
 
   const wasSyncingRef = useRef(false)
   useEffect(() => {
@@ -153,14 +240,29 @@ export default function Planner() {
   useEffect(() => {
     if (prevUserIdRef.current !== user?.id) {
       prevUserIdRef.current = user?.id
+      editRequestIdRef.current += 1
+      pendingSubtaskTogglesRef.current.clear()
       setIsModalOpen(false)
       setEditingTask(null)
       setTaskSubtasks([])
       setSearchQuery('')
+      setFocusMode(false)
+      setFocusTaskId(null)
+      setShowOverdueOnly(false)
+      setShowTodayOnly(false)
+      setShowConflictDetails(false)
+      setConfirmingBulkMove(false)
+      setFilterPriority('all')
+      setFilterStatus('all')
+      setFilterTag(null)
+      setShowCompleted(true)
+      setSortByPriority(false)
+      setShowShortcuts(false)
+      setShowSignOutConfirm(false)
     }
   }, [user?.id])
   const { isDark, toggleTheme } = useTheme()
-  const { tags: allTags, loading: tagsLoading } = useTags()
+  const { tags: allTags, loading: tagsLoading, hasLoaded: tagsHasLoaded, error: tagsError } = useTags()
 
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
@@ -179,11 +281,15 @@ export default function Planner() {
   const [focusMode, setFocusMode] = useState(false)
 
   const {
+    todayStr,
     todayTasks,
+    todayLoading,
     weekStatsTasks,
     overdueTasks,
+    primaryCoversToday,
     applySlicePatch,
     upsertSliceTask,
+    replaceSliceTaskId,
     removeSliceTask,
     clearSliceTombstones,
     refetchSlices,
@@ -194,15 +300,29 @@ export default function Planner() {
     endDate: dateRange.endDate,
     searchQuery: debouncedSearchQuery,
     weekStart,
-    focusMode,
+    focusMode: focusMode || showTodayOnly,
     statsOpen,
     realtimeTick,
+    externalSliceRef: extraSliceTasksRef,
   })
   sliceCallbacksRef.current = {
     onSliceTaskPatch: applySlicePatch,
     onSliceTaskUpsert: upsertSliceTask,
+    onSliceTaskIdReplace: replaceSliceTaskId,
     onSliceTaskRemove: removeSliceTask,
+    onSliceTombstoneClear: clearSliceTombstones,
     onSliceRefetch: refetchSlices,
+  }
+  remapIdRef.current = (remap) => {
+    for (const [oldId, newId] of Object.entries(remap)) {
+      const existing =
+        tasksRef.current.find((t) => t.id === oldId) ??
+        extraSliceTasksRef.current.find((t) => t.id === oldId)
+      if (existing) {
+        remapTaskId(oldId, { ...existing, id: newId })
+      }
+      setFocusTaskId((prev) => (prev === oldId ? newId : prev))
+    }
   }
   const [confirmingBulkMove, setConfirmingBulkMove] = useState(false)
   const [isBulkMovingOverdue, setIsBulkMovingOverdue] = useState(false)
@@ -254,6 +374,7 @@ export default function Planner() {
   const editRequestIdRef = useRef(0)
   const handleTaskEdit = useCallback(async (task: Task) => {
     const requestId = ++editRequestIdRef.current
+    const opUserId = user?.id
     // If searching, jump to the week containing this task
     if (debouncedSearchQuery) {
       const taskDate = parseISO(task.date)
@@ -261,7 +382,7 @@ export default function Planner() {
       setSearchQuery('') // Clear search after jumping
     }
     
-    if (isDemoUser(user) && isDemoModeAllowed()) {
+    if ((isDemoUser(user) && isDemoModeAllowed()) || (typeof navigator !== 'undefined' && !navigator.onLine)) {
       setTaskSubtasks(task.subtasks || [])
       setEditingTask(task)
       setIsModalOpen(true)
@@ -275,7 +396,7 @@ export default function Planner() {
       .eq('task_id', task.id)
       .order('order_index')
 
-    if (requestId !== editRequestIdRef.current) return
+    if (requestId !== editRequestIdRef.current || prevUserIdRef.current !== opUserId) return
 
     if (error) {
       toast.showError('Could not refresh checklist items; showing cached items')
@@ -304,9 +425,27 @@ export default function Planner() {
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((isModalOpen || showSignOutConfirm || showShortcuts) && e.key !== 'Escape') {
+      const hasBlockingModal =
+        isModalOpen ||
+        showSignOutConfirm ||
+        showShortcuts ||
+        showOnboarding ||
+        Boolean(typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]'))
+
+      if (hasBlockingModal) {
+        if (e.key === 'Escape' && showShortcuts) {
+          setShowShortcuts(false)
+        }
         return
       }
+
+      if (focusMode) {
+        if (e.key === 'Escape') {
+          setFocusMode(false)
+        }
+        return
+      }
+
       // Don't trigger shortcuts when typing in input fields, selects, or contentEditable
       if (
         e.target instanceof HTMLInputElement ||
@@ -327,7 +466,7 @@ export default function Planner() {
       // Ctrl/Cmd + N: New task
       if (cmdOrCtrl && key === 'n') {
         e.preventDefault()
-        handleAddTask(format(new Date(), 'yyyy-MM-dd'))
+        handleAddTask(getLocalDateStr())
       }
       // Ctrl/Cmd + K or /: Focus search
       else if ((cmdOrCtrl && e.key === 'k') || e.key === '/') {
@@ -367,13 +506,9 @@ export default function Planner() {
           viewMode === 'day' ? addDays(prev, 1) : viewMode === 'month' ? addMonths(prev, 1) : addWeeks(prev, 1)
         )
       }
-      // Escape: Close non-TaskModal overlays (TaskModal handles its own Escape)
-      else if (e.key === 'Escape') {
-        if (showShortcuts) {
-          setShowShortcuts(false)
-        } else if (focusMode) {
-          setFocusMode(false)
-        }
+      // Escape: Close FocusMode if open
+      else if (e.key === 'Escape' && focusMode) {
+        setFocusMode(false)
       }
       // ?: Show shortcuts
       else if (e.key === '?' && e.shiftKey) {
@@ -384,9 +519,9 @@ export default function Planner() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [focusMode, isModalOpen, showShortcuts, showSignOutConfirm, statsOpen, viewMode, toggleTheme, handleAddTask, goToToday])
+  }, [focusMode, isModalOpen, showOnboarding, showShortcuts, showSignOutConfirm, statsOpen, viewMode, toggleTheme, handleAddTask, goToToday])
 
-  const handleSaveTask = async (taskData: Partial<Task>, subtasks: Partial<Subtask>[] = [], tags: Tag[] = []) => {
+  const handleSaveTask = async (taskData: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[]) => {
     try {
       if (editingTask) {
         const updates: Partial<Task> = { ...taskData }
@@ -400,21 +535,40 @@ export default function Planner() {
           }
         }
 
-        const subtasksPayload = toSubtasksPayload(subtasks)
-        const tagIds = tags.map(tag => tag.id)
+        const subtasksPayload = subtasks !== undefined ? toSubtasksPayload(subtasks) : undefined
+        const tagIds = tags !== undefined ? tags.map(tag => tag.id) : undefined
         const completionChanged =
           taskData.completed !== undefined && taskData.completed !== editingTask.completed
 
         if (completionChanged) {
           const { completed: nextCompleted, ...fieldUpdates } = updates
-          const result = await updateTask(editingTask.id, fieldUpdates, subtasksPayload, tagIds, tags)
+          let nextExpectedVersion = editingTask.version
+          const needsFieldOrCollectionUpdate =
+            subtasksPayload !== undefined ||
+            tagIds !== undefined ||
+            hasNonCompletionFieldChanges(editingTask, fieldUpdates)
 
-          if (result.error) {
-            toast.showError('Failed to update task')
-            throw result.error
+          if (needsFieldOrCollectionUpdate) {
+            const result = await updateTask(editingTask.id, fieldUpdates, subtasksPayload, tagIds, tags)
+
+            if (result.error) {
+              const norm = normalizeMutationError(result.error)
+              toast.showError(
+                norm.kind === 'conflict' ? 'Task was modified elsewhere. Please refresh.' : 'Failed to update task'
+              )
+              throw result.error
+            }
+            const updatedResult = result.data as Task | null | undefined
+            if (updatedResult && typeof updatedResult.version === 'number') {
+              nextExpectedVersion = updatedResult.version
+            } else if (typeof nextExpectedVersion === 'number' && (typeof navigator === 'undefined' || navigator.onLine)) {
+              nextExpectedVersion += 1
+            }
           }
 
-          const toggleResult = await toggleTaskComplete(editingTask.id, Boolean(nextCompleted))
+          const toggleResult = await toggleTaskComplete(editingTask.id, Boolean(nextCompleted), {
+            expectedVersion: nextExpectedVersion,
+          })
           if (toggleResult && 'error' in toggleResult && toggleResult.error) {
             throw toggleResult.error
           }
@@ -422,13 +576,18 @@ export default function Planner() {
           const result = await updateTask(editingTask.id, updates, subtasksPayload, tagIds, tags)
 
           if (result.error) {
-            toast.showError('Failed to update task')
+            const norm = normalizeMutationError(result.error)
+            toast.showError(
+              norm.kind === 'conflict' ? 'Task was modified elsewhere. Please refresh.' : 'Failed to update task'
+            )
             throw result.error
           }
         }
 
         toast.showSuccess('Task updated successfully')
-        refetch({ background: true })
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          refetch({ background: true })
+        }
       } else {
         // Only include defined fields to handle missing database columns gracefully
         const taskToCreate: Record<string, unknown> = {
@@ -446,10 +605,11 @@ export default function Planner() {
         if (taskData.reminder_time) taskToCreate.reminder_time = taskData.reminder_time
         if ('reminder_enabled' in taskData) taskToCreate.reminder_enabled = taskData.reminder_enabled
         
-        const subtasksPayload = toSubtasksPayload(subtasks)
-        const tagIds = tags.map(tag => tag.id)
+        const subtasksPayload = toSubtasksPayload(subtasks ?? [])
+        const createdTags = tags ?? []
+        const tagIds = createdTags.map(tag => tag.id)
 
-        const result = await createTask(taskToCreate as Omit<Task, 'id' | 'user_id' | 'created_at'>, subtasksPayload, tagIds, tags)
+        const result = await createTask(taskToCreate as Omit<Task, 'id' | 'user_id' | 'created_at'>, subtasksPayload, tagIds, createdTags)
 
         if (result.error) {
           toast.showError('Failed to create task')
@@ -457,7 +617,9 @@ export default function Planner() {
         }
 
         toast.showSuccess('Task created successfully')
-        refetch({ background: true })
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          refetch({ background: true })
+        }
       }
       setEditingTask(null)
       setDefaultDate('')
@@ -481,7 +643,7 @@ export default function Planner() {
   }, [signOut, toast])
 
   const handleRescheduleTask = useCallback(async (task: Task, targetDate: string) => {
-    if (!targetDate || targetDate === task.date || reschedulingTaskIds.has(task.id)) return
+    if (!targetDate || !isValidDateString(targetDate) || targetDate === task.date || reschedulingTaskIds.has(task.id)) return
     setReschedulingTaskIds(prev => {
       const next = new Set(prev)
       next.add(task.id)
@@ -495,9 +657,11 @@ export default function Planner() {
       }
       const { error } = await updateTask(task.id, updates)
       if (error) {
-        toast.showError('Failed to reschedule task')
+        const norm = normalizeMutationError(error)
+        toast.showError(
+          norm.kind === 'conflict' ? 'Task was modified elsewhere. Please refresh.' : 'Failed to reschedule task'
+        )
       } else {
-        const todayStr = format(new Date(), 'yyyy-MM-dd')
         toast.showSuccess(targetDate === todayStr ? 'Moved to today' : `Rescheduled to ${targetDate}`)
       }
     } finally {
@@ -507,16 +671,14 @@ export default function Planner() {
         return next
       })
     }
-  }, [reschedulingTaskIds, updateTask, toast])
+  }, [reschedulingTaskIds, updateTask, toast, todayStr])
 
   const handleMoveToToday = useCallback(async (task: Task) => {
-    const todayStr = format(new Date(), 'yyyy-MM-dd')
     await handleRescheduleTask(task, todayStr)
-  }, [handleRescheduleTask])
+  }, [handleRescheduleTask, todayStr])
 
   const handleMoveAllToToday = useCallback(async (tasksToMove: Task[]) => {
     if (isBulkMovingOverdue) return
-    const todayStr = format(new Date(), 'yyyy-MM-dd')
     const eligible = selectEligibleOverdueTasks(tasksToMove, todayStr).filter(
       (t) => !reschedulingTaskIds.has(t.id)
     )
@@ -567,7 +729,7 @@ export default function Planner() {
       })
       setIsBulkMovingOverdue(false)
     }
-  }, [isBulkMovingOverdue, reschedulingTaskIds, updateTask, toast])
+  }, [isBulkMovingOverdue, reschedulingTaskIds, updateTask, toast, todayStr])
 
   // Memoize filter function to avoid recreating on every render
   const applyFilters = useCallback((taskList: Task[]) => {
@@ -595,29 +757,33 @@ export default function Planner() {
 
     // Filter by today
     if (showTodayOnly) {
-      filtered = filtered.filter(t => isToday(parseISO(t.date)))
+      filtered = filtered.filter(t => t.date === todayStr)
     }
 
     // Filter by overdue (incomplete tasks scheduled before today)
     if (showOverdueOnly) {
-      const todayStr = format(new Date(), 'yyyy-MM-dd')
       filtered = filtered.filter(t => !t.completed && t.date < todayStr)
     }
 
     return filtered
-  }, [showCompleted, filterStatus, filterPriority, filterTag, showTodayOnly, showOverdueOnly])
+  }, [showCompleted, filterStatus, filterPriority, filterTag, showTodayOnly, showOverdueOnly, todayStr])
 
   // Keep active tag filter valid if the selected tag is deleted
   useEffect(() => {
-    setFilterTag((prev) => reconcileFilterTag(prev, allTags, tagsLoading))
-  }, [allTags, tagsLoading])
+    setFilterTag((prev) =>
+      reconcileFilterTag(prev, allTags, tagsLoading, {
+        error: tagsError,
+        hasLoaded: tagsHasLoaded,
+      })
+    )
+  }, [allTags, tagsLoading, tagsError, tagsHasLoaded])
 
-  // Sync task.tags display with shared tag store (reflects renames, recolors, and deletions immediately)
+  // Sync task.tags display with shared tag store only after tags have loaded cleanly without error
   const tagMap = useMemo(() => new Map(allTags.map((t) => [t.id, t])), [allTags])
 
   const syncTasksTags = useCallback(
     (list: Task[]) => {
-      if (tagsLoading) return list
+      if (tagsLoading || Boolean(tagsError) || !tagsHasLoaded) return list
       return list.map((task) => {
         if (!task.tags || task.tags.length === 0) return task
         const syncedTags = task.tags
@@ -626,7 +792,7 @@ export default function Planner() {
         return { ...task, tags: syncedTags }
       })
     },
-    [tagMap, tagsLoading]
+    [tagMap, tagsLoading, tagsError, tagsHasLoaded]
   )
 
   const tasksWithSyncedTags = useMemo(() => syncTasksTags(tasks), [syncTasksTags, tasks])
@@ -644,7 +810,11 @@ export default function Planner() {
 
   // Memoize filtered tasks to avoid recomputing on every render
   const filteredTasks = useMemo(() => {
-    const sourceTasks = showOverdueOnly ? overdueTasksWithSyncedTags : tasksWithSyncedTags
+    const sourceTasks = showOverdueOnly
+      ? overdueTasksWithSyncedTags
+      : showTodayOnly && !primaryCoversToday && !searchQuery.trim()
+        ? todayTasksWithSyncedTags
+        : tasksWithSyncedTags
     const trimmed = searchQuery.trim()
     const searchFiltered = trimmed
       ? sourceTasks.filter(task => matchesSearchQuery(task, trimmed))
@@ -652,7 +822,7 @@ export default function Planner() {
 
     const result = applyFilters(searchFiltered)
     return sortByPriority ? sortTasksByPriority(result) : result
-  }, [showOverdueOnly, overdueTasksWithSyncedTags, tasksWithSyncedTags, searchQuery, applyFilters, sortByPriority])
+  }, [showOverdueOnly, showTodayOnly, primaryCoversToday, overdueTasksWithSyncedTags, todayTasksWithSyncedTags, tasksWithSyncedTags, searchQuery, applyFilters, sortByPriority])
 
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
@@ -662,7 +832,7 @@ export default function Planner() {
     highPriority: filteredTasks.filter(t => t.priority === 'high').length,
   }), [filteredTasks])
 
-  if (loading && tasks.length === 0 && !debouncedSearchQuery && !searchQuery.trim()) {
+  if (!hasInitialized && loading && tasks.length === 0 && !debouncedSearchQuery && !searchQuery.trim()) {
     return <LoadingSpinner fullScreen />
   }
 
@@ -1154,6 +1324,15 @@ export default function Planner() {
 
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden focus:outline-none flex flex-col" role="main" aria-label="Task planner">
+        {hasInitialized && (loading || isSearchPending) && !fetchError && !searchQuery.trim() && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-4 md:mx-6 mt-2 text-xs text-gray-500 dark:text-gray-400 flex-shrink-0"
+          >
+            Loading tasks...
+          </div>
+        )}
         {!loading &&
           !fetchError &&
           !searchQuery.trim() &&
@@ -1315,17 +1494,37 @@ export default function Planner() {
                 )}
               </div>
               {filteredTasks.length === 0 ? (
-                <div className="text-center py-12 text-gray-400">
-                  <div className="mb-2 text-xl font-light">All caught up</div>
-                  <p className="text-sm mb-4">No overdue tasks remaining.</p>
-                  <button
-                    type="button"
-                    onClick={() => setShowOverdueOnly(false)}
-                    className="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
-                  >
-                    Back to Planner
-                  </button>
-                </div>
+                overdueTasksWithSyncedTags.length > 0 &&
+                (filterPriority !== 'all' || filterStatus !== 'all' || filterTag !== null || !showCompleted) ? (
+                  <div className="text-center py-12 text-gray-400">
+                    <div className="mb-2 text-xl font-light">No matching overdue tasks</div>
+                    <p className="text-sm mb-4">No overdue tasks match the active filters.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterPriority('all')
+                        setFilterStatus('all')
+                        setFilterTag(null)
+                        setShowCompleted(true)
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-center py-12 text-gray-400">
+                    <div className="mb-2 text-xl font-light">All caught up</div>
+                    <p className="text-sm mb-4">No overdue tasks remaining.</p>
+                    <button
+                      type="button"
+                      onClick={() => setShowOverdueOnly(false)}
+                      className="px-3 py-1.5 text-xs font-medium rounded border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+                    >
+                      Back to Planner
+                    </button>
+                  </div>
+                )
               ) : (
                 <div className="space-y-2.5">
                   {filteredTasks.map((task) => (
@@ -1377,6 +1576,7 @@ export default function Planner() {
             onTaskEdit={handleTaskEdit}
             onTaskToggle={toggleTaskComplete}
             onTaskDelete={deleteTask}
+            onToggleSubtask={handleToggleSubtask}
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}
             sortByPriority={sortByPriority}
@@ -1426,9 +1626,10 @@ export default function Planner() {
           onSave={handleSaveTask}
           onDelete={async (id) => {
             const { error } = await deleteTask(id)
-            if (!error) {
-              toast.showSuccess('Task deleted successfully')
+            if (error) {
+              throw error
             }
+            toast.showSuccess('Task deleted successfully')
           }}
           onFocusTask={(taskId) => {
             setIsModalOpen(false)
@@ -1449,6 +1650,7 @@ export default function Planner() {
         <Suspense fallback={null}>
           <FocusMode
             tasks={todayTasksWithSyncedTags}
+            tasksLoading={todayLoading}
             pinnedTask={
               focusTaskId
                 ? (tasksWithSyncedTags.find((t) => t.id === focusTaskId) ??
@@ -1639,10 +1841,14 @@ export default function Planner() {
                       : item.action === 'delete'
                         ? 'Delete'
                         : 'Update'
+                  const isConverged = isToggle
+                    ? Boolean(serverTask && Boolean(dataObj.p_completed) === Boolean(serverTask.completed))
+                    : Boolean(updateAnalysis?.allConverged)
                   const canReapply =
                     item.failureReason === 'conflict' &&
                     serverTask &&
                     typeof serverTask.version === 'number' &&
+                    !isConverged &&
                     (isToggle || Boolean(updateAnalysis?.canSafeReapply))
 
                   return (
@@ -1657,13 +1863,13 @@ export default function Planner() {
                           </div>
                           <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
                             {item.failureReason === 'conflict'
-                              ? canReapply
-                                ? updateAnalysis?.allConverged
-                                  ? 'Server already matches your changes.'
-                                  : 'Safe to reapply on latest server version.'
-                                : updateAnalysis?.hasCollections
-                                  ? 'Subtasks or tags changed; review and discard.'
-                                  : 'Newer server version conflicts with your edit. Refresh and discard.'
+                              ? isConverged
+                                ? 'Server already matches your changes.'
+                                : canReapply
+                                  ? 'Safe to reapply on latest server version.'
+                                  : updateAnalysis?.hasCollections
+                                    ? 'Subtasks or tags changed; review and discard.'
+                                    : 'Newer server version conflicts with your edit. Refresh and discard.'
                               : item.lastError || 'Sync failed'}
                           </div>
                         </div>
@@ -1672,15 +1878,40 @@ export default function Planner() {
                             <button
                               type="button"
                               disabled={isSyncing}
-                              onClick={() =>
-                                rebaseQueueItem(
-                                  item.id,
-                                  serverTask.version!,
-                                  updateAnalysis?.mergedTagIds
+                              onClick={() => {
+                                if (isToggle) {
+                                  let togglePatch: Record<string, unknown> | undefined
+                                  if (dataObj.p_completed) {
+                                    if (serverTask.recurrence && serverTask.recurrence !== 'none') {
+                                      const nextDate = calculateNextDate(serverTask.date, serverTask.recurrence)
+                                      const nextReminderTime = calculateNextReminderTime(nextDate, serverTask.reminder_time)
+                                      togglePatch = {
+                                        p_next_task: {
+                                          title: serverTask.title,
+                                          description: serverTask.description,
+                                          date: nextDate,
+                                          order_index: serverTask.order_index,
+                                          recurrence: serverTask.recurrence,
+                                          recurrence_parent_id: serverTask.recurrence_parent_id || serverTask.id,
+                                          priority: serverTask.priority,
+                                          reminder_time: nextReminderTime,
+                                          reminder_enabled: serverTask.reminder_enabled ?? Boolean(nextReminderTime),
+                                        },
+                                      }
+                                    } else {
+                                      togglePatch = { p_next_task: null }
+                                    }
+                                  }
+                                  rebaseQueueItem(item.id, serverTask.version!, togglePatch)
+                                  return
+                                }
+                                rebaseQueueItem(item.id, serverTask.version!, {
+                                  p_patch: updateAnalysis!.minimalPatch,
+                                  ...(updateAnalysis?.mergedTagIds
                                     ? { p_tag_ids: updateAnalysis.mergedTagIds }
-                                    : undefined
-                                )
-                              }
+                                    : {}),
+                                })
+                              }}
                               className="px-2 py-1 rounded bg-black text-white dark:bg-white dark:text-black font-medium hover:opacity-90 disabled:opacity-50"
                             >
                               Reapply
@@ -1688,7 +1919,15 @@ export default function Planner() {
                           )}
                           <button
                             type="button"
-                            onClick={() => discardQueueItem(item.id)}
+                            onClick={() => {
+                              const idToClear = item.action === 'delete' && entityId ? [entityId] : undefined
+                              discardQueueItem(item.id)
+                              if (idToClear) {
+                                clearSliceTombstones(idToClear)
+                                refetchSlices()
+                                void refetch({ background: true })
+                              }
+                            }}
                             className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-200 dark:hover:bg-gray-800"
                           >
                             Discard

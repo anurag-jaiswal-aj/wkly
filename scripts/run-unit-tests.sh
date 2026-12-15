@@ -14,8 +14,8 @@ fi
 pattern="${1:-}"
 
 if [ -n "$pattern" ]; then
-  # Match specific test suite
-  TEST_FILES=( $(find src/utils src/lib src/hooks -type f -name "*${pattern}*.test.ts" | sort) )
+  # Match specific test suite across utils, lib, hooks, and components
+  TEST_FILES=( $(find src/utils src/lib src/hooks src/components -type f \( -name "*${pattern}*.test.ts" -o -name "*${pattern}*.test.mjs" \) | sort) )
   if [ ${#TEST_FILES[@]} -eq 0 ]; then
     echo "Error: No unit test files found matching pattern '$pattern'" >&2
     exit 1
@@ -67,14 +67,25 @@ for f in "${TEST_FILES[@]}"; do
   fi
   echo ""
   echo ">>> [SUITE $((PASSED_SUITES + 1))/$TOTAL_SUITES] Running $f"
-  "$TSX_BIN" "$f" || {
-    echo "" >&2
-    echo "==================================================" >&2
-    echo " [FAIL-FAST ABORT] Suite failed: $f" >&2
-    echo " Aborting test run with exit code 1" >&2
-    echo "==================================================" >&2
-    exit 1
-  }
+  if [[ "$f" == *.mjs ]]; then
+    node --test "$f" || {
+      echo "" >&2
+      echo "==================================================" >&2
+      echo " [FAIL-FAST ABORT] Suite failed: $f" >&2
+      echo " Aborting test run with exit code 1" >&2
+      echo "==================================================" >&2
+      exit 1
+    }
+  else
+    "$TSX_BIN" "$f" || {
+      echo "" >&2
+      echo "==================================================" >&2
+      echo " [FAIL-FAST ABORT] Suite failed: $f" >&2
+      echo " Aborting test run with exit code 1" >&2
+      echo "==================================================" >&2
+      exit 1
+    }
+  fi
   PASSED_SUITES=$((PASSED_SUITES + 1))
 done
 

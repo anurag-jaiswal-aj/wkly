@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Tag } from '@/types'
 import { useAuth } from '@/hooks/useAuth'
@@ -14,11 +14,30 @@ import {
 import { createTagStore, TagStoreAdapter, TagStoreState } from '@/lib/tagStore'
 import { TagsContext, TagsContextValue } from './tagsContextObject'
 
-function createSupabaseTagAdapter(): TagStoreAdapter {
+const TAGS_PAGE_SIZE = 500
+const MAX_TAG_PAGES = 10
+
+function createSupabaseTagAdapter(userId?: string | null): TagStoreAdapter {
   return {
     fetchTags: async () => {
-      const { data, error } = await supabase.from('tags').select('*').order('name')
-      return { data: (data as Tag[] | null) ?? null, error }
+      if (!userId) return { data: [], error: null }
+      const allTags: Tag[] = []
+      for (let page = 0; page < MAX_TAG_PAGES; page++) {
+        const from = page * TAGS_PAGE_SIZE
+        const to = from + TAGS_PAGE_SIZE - 1
+        const { data, error } = await supabase
+          .from('tags')
+          .select('*')
+          .eq('user_id', userId)
+          .order('name', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+        if (error) return { data: null, error }
+        const batch = (data as Tag[] | null) ?? []
+        allTags.push(...batch)
+        if (batch.length < TAGS_PAGE_SIZE) break
+      }
+      return { data: allTags, error: null }
     },
     createTag: async (name: string, color: string) => {
       const { data, error } = await supabase.rpc('create_tag', {
@@ -85,6 +104,14 @@ function createDemoTagAdapter(): TagStoreAdapter {
       const next = loadDemoTags().map((t) => (t.id === id ? { ...t, ...updates } : t))
       saveDemoTags(next)
       const updated = next.find((t) => t.id === id) || null
+      if (updated) {
+        saveDemoTasks(
+          loadDemoTasks().map((task) => ({
+            ...task,
+            tags: task.tags?.map((t) => (t.id === id ? updated : t)),
+          }))
+        )
+      }
       return { data: updated, error: null }
     },
     async deleteTag(id: string) {
@@ -135,8 +162,11 @@ export function TagsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const isDemo = isDemoModeAllowed() && isDemoUser(user)
   const store = useMemo(
-    () => createTagStore(isDemo ? createDemoTagAdapter() : createSupabaseTagAdapter()),
-    [isDemo]
+    () =>
+      createTagStore(
+        isDemo ? createDemoTagAdapter() : createSupabaseTagAdapter(user?.id)
+      ),
+    [isDemo, user?.id]
   )
   const [state, setState] = useState<TagStoreState>(() => store.getState())
 
@@ -173,69 +203,42 @@ export function TagsProvider({ children }: { children: ReactNode }) {
     window.addEventListener('online', refreshTags)
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
-    const channel =
-      typeof supabase.channel === 'function'
-        ? supabase
-            .channel(`tags-realtime-${user.id}`)
-            .on(
-              'postgres_changes',
-              {
-                event: '*',
-                schema: 'public',
-                table: 'tags',
-                filter: `user_id=eq.${user.id}`,
-              },
-              (payload) => {
-                if (
-                  payload.eventType === 'INSERT' ||
-                  payload.eventType === 'UPDATE' ||
-                  payload.eventType === 'DELETE'
-                ) {
-                  store.applyRealtimeTag(
-                    payload.eventType,
-                    (payload.eventType === 'DELETE' ? payload.old : payload.new) as Partial<Tag>
-                  )
-                }
-              }
-            )
-            .subscribe()
-        : null
-
     return () => {
       window.removeEventListener('online', refreshTags)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
-      if (channel && typeof supabase.removeChannel === 'function') {
-        void supabase.removeChannel(channel)
-      }
     }
   }, [user?.id, isDemo, store])
 
   useEffect(() => {
-    if (typeof BroadcastChannel === 'undefined' || !user?.id) return
+    if (typeof BroadcastChannel === 'undefined' || !user?.id || isDemo) return
+    const currentUserId = user.id
     const channel = new BroadcastChannel('wkly-tags-sync')
-    channel.onmessage = () => {
+    channel.onmessage = (event: MessageEvent<{ type?: string; userId?: string | null }>) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return
+      if (event.data?.userId !== currentUserId) return
       void store.fetchTags()
     }
     return () => {
       channel.close()
     }
-  }, [user?.id, store])
+  }, [user?.id, isDemo, store])
 
-  const broadcastSync = () => {
-    if (typeof BroadcastChannel === 'undefined') return
+  const broadcastSync = useCallback(() => {
+    if (typeof BroadcastChannel === 'undefined' || !user?.id || isDemo) return
     try {
       const channel = new BroadcastChannel('wkly-tags-sync')
-      channel.postMessage({ type: 'tags-updated' })
+      channel.postMessage({ type: 'tags-updated', userId: user.id })
       channel.close()
     } catch {
       // Ignore BroadcastChannel errors in restricted environments
     }
-  }
+  }, [user?.id, isDemo])
 
   const value = useMemo<TagsContextValue>(
     () => ({
       tags: state.tags,
       loading: state.loading,
+      hasLoaded: state.hasLoaded,
       error: state.error,
       createTag: async (name: string, color: string) => {
         const res = await store.createTag(name, color)
@@ -257,7 +260,7 @@ export function TagsProvider({ children }: { children: ReactNode }) {
       getTaskTags: store.getTaskTags,
       refetch: store.fetchTags,
     }),
-    [state, store]
+    [state, store, broadcastSync]
   )
 
   return <TagsContext.Provider value={value}>{children}</TagsContext.Provider>

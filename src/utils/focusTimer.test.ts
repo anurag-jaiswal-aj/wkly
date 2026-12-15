@@ -17,6 +17,7 @@ import {
   saveFocusState,
   loadFocusState,
   FocusDurations,
+  type FocusTimerState,
 } from './focusTimer'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -240,4 +241,20 @@ assertEqual(formatFocusClock(0), '00:00', '0ms formats as 00:00')
 assertEqual(getDisplaySeconds(-500), 0, 'Negative ms clamps to 0s')
 console.log('[PASS] 17. Sub-second ceiling display formatting')
 
-console.log('\nAll 17 focus timer & session accounting tests passed!')
+// 18. Running timer crossing midnight rolls over sessionDate and resets pomodoroCount
+const preMidnightSession: FocusTimerState = {
+  ...startFocusTimer(createInitialFocusState(lateNightMs, durations), lateNightMs),
+  pomodoroCount: 4,
+}
+const afterMidnightRunningTick = tickFocusTimer(preMidnightSession, justAfterMidnightMs, durations)
+assertEqual(afterMidnightRunningTick.completedMode, null, 'Running session not completed at 00:05')
+assertEqual(afterMidnightRunningTick.state.sessionDate, '2026-12-08', 'tickFocusTimer rolls sessionDate across midnight')
+assertEqual(afterMidnightRunningTick.state.pomodoroCount, 0, 'tickFocusTimer resets previous day pomodoroCount after midnight')
+
+const afterMidnightCompleteTick = tickFocusTimer(preMidnightSession, nextDayMs, durations)
+assertEqual(afterMidnightCompleteTick.completedMode, 'work', 'Completing after midnight triggers work completion')
+assertEqual(afterMidnightCompleteTick.state.pomodoroCount, 1, 'New day work completion starts count at 1')
+assertEqual(afterMidnightCompleteTick.state.sessionDate, '2026-12-08', 'sessionDate updated to new day')
+console.log('[PASS] 18. Midnight rollover inside tickFocusTimer resets count safely')
+
+console.log('\nAll 18 focus timer & session accounting tests passed!')

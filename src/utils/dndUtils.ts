@@ -337,7 +337,16 @@ export function resolveDayDropTarget(
     if (!isValidDateString(targetDate)) return null
 
     const overHour = parseReminderHour(overTask.reminder_time)
-    const targetTime = overHour !== null ? `${overHour.toString().padStart(2, '0')}:00` : null
+    const activeTask = tasks.find((t) => t.id === activeTaskId)
+    const activeSameHour =
+      activeTask &&
+      activeTask.date === targetDate &&
+      parseReminderHour(activeTask.reminder_time) === overHour
+    const targetTime = activeSameHour
+      ? undefined
+      : overHour !== null
+        ? `${overHour.toString().padStart(2, '0')}:00`
+        : null
 
     const relevantTasks = tasks.filter(
       (t) => t.date === targetDate && t.id !== activeTaskId && parseReminderHour(t.reminder_time) === overHour

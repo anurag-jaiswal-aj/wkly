@@ -4,6 +4,7 @@ import { Tag } from '@/types'
 export interface TagsContextValue {
   tags: Tag[]
   loading: boolean
+  hasLoaded: boolean
   error: string | null
   createTag: (name: string, color: string) => Promise<{ data: Tag | null; error: unknown }>
   updateTag: (id: string, updates: Partial<Tag>) => Promise<{ data: Tag | null; error: unknown }>

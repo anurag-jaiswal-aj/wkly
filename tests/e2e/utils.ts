@@ -71,6 +71,7 @@ export interface HermeticState {
   tags: InMemTag[]
   taskTags: InMemTaskTag[]
   subtasks: InMemSubtask[]
+  outboxSeq?: number
 }
 
 const pageStateMap = new WeakMap<Page, HermeticState>()
@@ -500,16 +501,31 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
         })
       }
 
+      if (url.includes('/get_outbox_sync_state')) {
+        const lastSeq = state.outboxSeq ?? 0
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            events: [],
+            current_last_seq: lastSeq,
+            oldest_available_seq: lastSeq > 0 ? 1 : 0,
+            needs_snapshot_resync: false,
+          }),
+        })
+      }
+
       if (url.includes('/update_task')) {
         const body = req.postDataJSON() || {}
         const taskId = body.p_id
-        const patch = body.p_patch || {}
+        const patch = { ...(body.p_patch || {}) }
+        if (patch.priority === '') patch.priority = null
         const task = state.tasks.find(t => t.id === taskId)
         if (!task) {
           return route.fulfill({
             status: 404,
             contentType: 'application/json',
-            body: JSON.stringify({ message: 'Task not found', code: 'PGRST116' }),
+            body: JSON.stringify({ message: 'Task not found', code: 'PT404' }),
           })
         }
         const expectedVersion = body.p_expected_version
@@ -526,6 +542,7 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
         }
         Object.assign(task, patch)
         task.version = currentVersion + 1
+        state.outboxSeq = (state.outboxSeq ?? 0) + 1
         if (Array.isArray(body.p_subtasks)) {
           state.subtasks = state.subtasks.filter(st => st.task_id !== taskId)
           const nowIso = new Date().toISOString()
@@ -558,8 +575,14 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
         const body = req.postDataJSON() || {}
         const taskId = body.p_id
         const task = state.tasks.find(t => t.id === taskId)
+        if (!task) {
+          return route.fulfill({
+            status: 404,
+            contentType: 'application/json',
+            body: JSON.stringify({ message: 'Task not found', code: 'PT404' }),
+          })
+        }
         if (
-          task &&
           typeof body.p_expected_version === 'number' &&
           body.p_expected_version !== (task.version ?? 1)
         ) {
@@ -575,6 +598,7 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
         state.tasks = state.tasks.filter(t => t.id !== taskId)
         state.subtasks = state.subtasks.filter(st => st.task_id !== taskId)
         state.taskTags = state.taskTags.filter(tt => tt.task_id !== taskId)
+        state.outboxSeq = (state.outboxSeq ?? 0) + 1
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -751,6 +775,17 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
       }
 
       if (url.includes('/reorder_tasks')) {
+        // Legacy non-OCC reorder_tasks RPC was revoked in migrations
+        if (!url.includes('/reorder_tasks_occ')) {
+          return route.fulfill({
+            status: 403,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              message: 'permission denied for function reorder_tasks',
+              code: '42501',
+            }),
+          })
+        }
         try {
           const body = req.postDataJSON() || {}
           if (body.p_updates !== undefined && body.p_updates !== null) {
@@ -759,6 +794,13 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
                 status: 400,
                 contentType: 'application/json',
                 body: JSON.stringify({ message: 'Payload must be a JSON array', code: '22023' }),
+              })
+            }
+            if (body.p_updates.length > 100) {
+              return route.fulfill({
+                status: 400,
+                contentType: 'application/json',
+                body: JSON.stringify({ message: 'Reorder batch cannot exceed 100 tasks', code: '22023' }),
               })
             }
 
@@ -789,17 +831,15 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
               }
             }
 
-            // Check OCC version if reorder_tasks_occ
-            if (url.includes('/reorder_tasks_occ')) {
-              for (const update of body.p_updates) {
-                const task = state.tasks.find(t => t.id === update.id && t.user_id === state.user.id)
-                if (task && typeof update.expected_version === 'number' && (task.version ?? 1) !== update.expected_version) {
-                  return route.fulfill({
-                    status: 409,
-                    contentType: 'application/json',
-                    body: JSON.stringify({ message: 'Conflict: task was modified elsewhere', code: 'PT409' }),
-                  })
-                }
+            // Check OCC version for reorder_tasks_occ
+            for (const update of body.p_updates) {
+              const task = state.tasks.find(t => t.id === update.id && t.user_id === state.user.id)
+              if (task && typeof update.expected_version === 'number' && (task.version ?? 1) !== update.expected_version) {
+                return route.fulfill({
+                  status: 409,
+                  contentType: 'application/json',
+                  body: JSON.stringify({ message: 'Conflict: task was modified elsewhere', code: 'PT409' }),
+                })
               }
             }
 
@@ -810,11 +850,10 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
                 if (update.date !== undefined) task.date = update.date
                 if (update.order_index !== undefined) task.order_index = update.order_index
                 if ('reminder_time' in update) task.reminder_time = update.reminder_time ?? null
-                if (url.includes('/reorder_tasks_occ')) {
-                  task.version = (task.version ?? 1) + 1
-                }
+                task.version = (task.version ?? 1) + 1
               }
             }
+            state.outboxSeq = (state.outboxSeq ?? 0) + 1
             state.tasks.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.order_index ?? 0) - (b.order_index ?? 0))
           }
         } catch { /* ignore */ }
@@ -948,12 +987,38 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
           }
         } catch { /* ignore */ }
 
-        filtered.sort(
-          (a, b) =>
-            (a.order_index ?? 0) - (b.order_index ?? 0) ||
-            (a.created_at || '').localeCompare(b.created_at || '') ||
-            a.id.localeCompare(b.id)
-        )
+        const urlObjForOrder = new URL(url)
+        const orderSpec = urlObjForOrder.searchParams.get('order')
+        const orderTerms = orderSpec
+          ? orderSpec
+              .split(',')
+              .map(part => {
+                const [col, dir] = part.split('.')
+                return { col, desc: dir === 'desc' }
+              })
+              .filter(t => t.col)
+          : [
+              { col: 'order_index', desc: false },
+              { col: 'created_at', desc: false },
+              { col: 'id', desc: false },
+            ]
+
+        filtered.sort((a, b) => {
+          const recA = a as unknown as Record<string, unknown>
+          const recB = b as unknown as Record<string, unknown>
+          for (const { col, desc } of orderTerms) {
+            const va = recA[col]
+            const vb = recB[col]
+            let cmp = 0
+            if (typeof va === 'number' || typeof vb === 'number') {
+              cmp = (Number(va) || 0) - (Number(vb) || 0)
+            } else {
+              cmp = String(va ?? '').localeCompare(String(vb ?? ''))
+            }
+            if (cmp !== 0) return desc ? -cmp : cmp
+          }
+          return 0
+        })
 
         const mapped = filtered.map(t => ({
           ...t,
@@ -970,6 +1035,21 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
         }))
 
         const { sliced, contentRange } = applyRangeSlice(mapped)
+        if (isSingle) {
+          if (sliced.length !== 1) {
+            return route.fulfill({
+              status: 406,
+              contentType: 'application/json',
+              body: JSON.stringify({ message: 'JSON object requested, multiple (or no) rows returned', code: 'PGRST116' }),
+            })
+          }
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: { 'content-range': contentRange },
+            body: JSON.stringify(sliced[0]),
+          })
+        }
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -1386,10 +1466,23 @@ export async function createAndSignInTestUser(
   }
   pageStateMap.set(page, state)
 
+  const envRef = (() => {
+    const rawUrl = process.env.VITE_SUPABASE_URL
+    if (!rawUrl) return null
+    try {
+      return new URL(rawUrl).hostname.split('.')[0] || null
+    } catch {
+      return null
+    }
+  })()
+
   // Populate localStorage via page.addInitScript with modern Supabase v2 tokens
-  await page.addInitScript((session) => {
+  await page.addInitScript(({ session, dynamicRef }) => {
     try {
       const sessionStr = JSON.stringify(session)
+      if (dynamicRef) {
+        localStorage.setItem(`sb-${dynamicRef}-auth-token`, sessionStr)
+      }
       localStorage.setItem('sb-qfntrwggpeptnsxvaoie-auth-token', sessionStr)
       localStorage.setItem('sb-placeholder-auth-token', sessionStr)
       localStorage.setItem('supabase.auth.token', sessionStr)
@@ -1397,7 +1490,7 @@ export async function createAndSignInTestUser(
       localStorage.setItem('hasSeenOnboarding', 'true')
       localStorage.setItem('wkly_has_seen_onboarding', 'true')
     } catch { /* ignore */ }
-  }, mockSession)
+  }, { session: mockSession, dynamicRef: envRef })
 
   // Prevent service workers from registering and bypassing Playwright route interception
   await page.addInitScript(() => {

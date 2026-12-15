@@ -14,6 +14,9 @@ import {
   enqueueOfflineItem,
   classifyReplayError,
   replayOfflineQueue,
+  getOfflineQueueDispatchState,
+  applyRebaseToQueue,
+  applyReplayTranslationsToItem,
   type OfflineQueueItem,
 } from '../hooks/useOfflineQueue'
 import { analyzeUpdateConflict } from './conflictDiff'
@@ -357,7 +360,110 @@ async function runReplayTests() {
   assertEqual(collections.collections[0]?.serverCount, 0, 'subtask serverCount=0')
   console.log('[PASS] 20-24. Tag set reconciliation & subtask manual-only summary')
 
-  console.log('\nAll 24 offline queue unit tests passed!')
+  // 25. P0 Head-of-line entity blocking in getOfflineQueueDispatchState prevents infinite sync loops
+  const blockedBehindConflict: OfflineQueueItem[] = [
+    { id: 'c1', action: 'update', table: 'tasks', status: 'failed', failureReason: 'conflict', data: { p_id: 't1', p_expected_version: 2 }, timestamp: 1 },
+    { id: 'c2', action: 'update', table: 'tasks', status: 'pending', data: { p_id: 't1', p_expected_version: 2 }, timestamp: 2 },
+  ]
+  const dispatchConflict = getOfflineQueueDispatchState(blockedBehindConflict, Date.now())
+  assertEqual(dispatchConflict.hasRunnable, false, 'pending item behind conflicted item must NOT trigger sync')
+  assertEqual(dispatchConflict.earliestRetryAt, null, 'blocked item must not schedule backoff retry')
+
+  const futureMs = Date.now() + 5000
+  const blockedBehindBackoff: OfflineQueueItem[] = [
+    { id: 'b1', action: 'update', table: 'tasks', status: 'pending', nextRetryAt: futureMs, data: { p_id: 't2', p_expected_version: 1 }, timestamp: 1 },
+    { id: 'b2', action: 'delete', table: 'tasks', status: 'pending', data: { p_id: 't2', p_expected_version: 1 }, timestamp: 2 },
+  ]
+  const dispatchBackoff = getOfflineQueueDispatchState(blockedBehindBackoff, Date.now())
+  assertEqual(dispatchBackoff.hasRunnable, false, 'pending item behind backoff item must NOT be marked runnable')
+  assertEqual(dispatchBackoff.earliestRetryAt, futureMs, 'backoff timer should schedule for item 1 only')
+
+  // 26. Alternating edits A -> B -> A must NOT be dropped as duplicates
+  let revertQueue: OfflineQueueItem[] = []
+  revertQueue = enqueueOfflineItem(revertQueue, {
+    action: 'update',
+    table: 'tasks',
+    data: { p_id: 't-rev', p_expected_version: 1, p_patch: { title: 'B' } },
+  })
+  revertQueue = enqueueOfflineItem(revertQueue, {
+    action: 'update',
+    table: 'tasks',
+    data: { p_id: 't-rev', p_expected_version: 1, p_patch: { title: 'A' } },
+  })
+  revertQueue = enqueueOfflineItem(revertQueue, {
+    action: 'update',
+    table: 'tasks',
+    data: { p_id: 't-rev', p_expected_version: 1, p_patch: { title: 'B' } },
+  })
+  assertEqual(revertQueue.length, 3, 'A -> B -> A edit sequence must preserve final B edit')
+
+  // 27. conflictDiff minimalPatch excludes unchanged TaskModal fields and compares ISO timestamps equally
+  const modalFullPatchAnalysis = analyzeUpdateConflict(
+    {
+      title: 'Base Title',
+      description: 'Base Notes',
+      reminder_time: '2026-12-15T14:30:00+00:00',
+    },
+    {
+      p_patch: {
+        title: 'Local Title',
+        description: 'Base Notes',
+        reminder_time: '2026-12-15T14:30:00.000Z',
+      },
+      p_subtasks: null,
+      p_tag_ids: null,
+    },
+    makeServerTask({
+      title: 'Base Title',
+      description: 'Concurrent Server Notes',
+      reminder_time: '2026-12-15T14:30:00+00:00',
+    })
+  )
+  assertEqual(modalFullPatchAnalysis.canSafeReapply, true, 'equivalent ISO reminder timestamp and unchanged description do not conflict')
+  assertEqual(modalFullPatchAnalysis.minimalPatch, { title: 'Local Title' }, 'minimalPatch strips unchanged fields so Reapply preserves server description')
+
+  // 28. applyRebaseToQueue shifts dependent queued versions monotonically
+  const chainedQueue: OfflineQueueItem[] = [
+    { id: 'q1', action: 'update', table: 'tasks', status: 'failed', failureReason: 'conflict', data: { p_id: 't-chain', p_expected_version: 5 }, timestamp: 1 },
+    { id: 'q2', action: 'update', table: 'tasks', status: 'pending', data: { p_id: 't-chain', p_expected_version: 5 }, timestamp: 2 },
+  ]
+  const rebasedChain = applyRebaseToQueue(chainedQueue, 'q1', 6, { p_patch: { title: 'Only Changed' } })
+  assertEqual((rebasedChain[0].data as Record<string, unknown>).p_expected_version, 6, 'head rebased to 6')
+  assertEqual((rebasedChain[1].data as Record<string, unknown>).p_expected_version, 6, 'dependent shifted to 6 so +delta=1 sends 7 cleanly')
+
+  // 29. Mid-replay progress callback & abort preserves versionDelta and idRemap for remaining items
+  const progressSnapshots: OfflineQueueItem[][] = []
+  let shouldAbortMid = false
+  const abortChain: OfflineQueueItem[] = [
+    { id: 'c1', action: 'create', table: 'tasks', data: { p_task: { id: 'tmp-1', title: 'New' } }, timestamp: 1 },
+    { id: 'u1', action: 'update', table: 'tasks', data: { p_id: 'tmp-1', p_expected_version: 1, p_patch: { title: 'Updated' } }, timestamp: 2 },
+    { id: 'u2', action: 'update', table: 'tasks', data: { p_id: 'tmp-1', p_expected_version: 1, p_patch: { description: 'Later' } }, timestamp: 3 },
+  ]
+  const abortRes = await replayOfflineQueue(
+    abortChain,
+    async (it) => {
+      if (it.id === 'c1') return { createdId: 'srv-1' }
+      if (it.id === 'u1') shouldAbortMid = true
+    },
+    () => shouldAbortMid,
+    (snap) => progressSnapshots.push(snap)
+  )
+  assertEqual(progressSnapshots.length, 2, 'onProgress fired for each completed item')
+  assertEqual((abortRes.remaining[0].data as Record<string, unknown>).p_id, 'srv-1', 'aborted tail keeps idRemap')
+  assertEqual((abortRes.remaining[0].data as Record<string, unknown>).p_expected_version, 2, 'aborted tail keeps versionDelta=1 from u1')
+
+  // Direct check for applyReplayTranslationsToItem
+  const translatedConcurrent = applyReplayTranslationsToItem(
+    { id: 'later', action: 'update', table: 'tasks', data: { p_id: 'tmp-1', p_expected_version: 1 }, timestamp: 4 },
+    new Map([['tmp-1', 'srv-1']]),
+    new Map([['tasks:srv-1', 1]])
+  )
+  assertEqual((translatedConcurrent.data as Record<string, unknown>).p_id, 'srv-1', 'concurrent item receives idRemap')
+  assertEqual((translatedConcurrent.data as Record<string, unknown>).p_expected_version, 2, 'concurrent item receives versionDelta')
+
+  console.log('[PASS] 25-29. Blocked queue loop guard, A->B->A dedup, minimalPatch rebase, and abort progress persistence passed')
+
+  console.log('\nAll 29 offline queue unit tests passed!')
 }
 
 runReplayTests().catch((err) => {

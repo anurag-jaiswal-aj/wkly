@@ -1704,4 +1704,41 @@ assert.equal(selfDropEndMsg, 'Task "First Task" was dropped in its original posi
   )
 }
 
+// --- M76: Sub-hour reminder preservation on same-hour DayView reorder ---
+{
+  const subHourTasks: Task[] = [
+    {
+      id: 'sub-a',
+      user_id: 'u1',
+      title: '9:30 Call',
+      description: null,
+      date: '2026-12-08',
+      completed: false,
+      order_index: 0,
+      reminder_time: '2026-12-08T09:30:00',
+      recurrence: null,
+      created_at: '2026-12-01T00:00:00Z',
+    },
+    {
+      id: 'sub-b',
+      user_id: 'u1',
+      title: '9:00 Standup',
+      description: null,
+      date: '2026-12-08',
+      completed: false,
+      order_index: 1,
+      reminder_time: '2026-12-08T09:00:00',
+      recurrence: null,
+      created_at: '2026-12-01T00:01:00Z',
+    },
+  ]
+  const sameHourDrop = resolveDayDropTarget('sub-a', 'sub-b', subHourTasks, '2026-12-08')
+  assert(sameHourDrop, 'Expected valid same-hour drop target')
+  assert.equal(
+    sameHourDrop.targetTime,
+    undefined,
+    'Reordering within the same hour on the same date must preserve sub-hour reminder minutes'
+  )
+}
+
 console.log('All DnD and Date Reliability tests passed successfully!')

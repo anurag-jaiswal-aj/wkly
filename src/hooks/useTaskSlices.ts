@@ -1,17 +1,43 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { format } from 'date-fns'
+import { useState, useEffect, useRef, useMemo, useCallback, type MutableRefObject } from 'react'
 import { Tag, Task } from '@/types'
 import { supabase } from '@/lib/supabase'
 import { DEMO_USER_ID, isDemoModeAllowed, loadDemoTasks } from '@/lib/demoMode'
 import {
   applyTaskPatchToList,
+  attachAbortSignal,
   doesRangeCoverDate,
   doesRangeCoverWeek,
+  getLocalDateStr,
   getWeekBounds,
   mergeOverdueTasks,
   sortSubtasks,
   upsertTaskInList,
 } from '@/utils/taskSlices'
+
+function combineSliceTaskRefs(todayList: Task[], overdueList: Task[]): Task[] {
+  const byId = new Map<string, Task>()
+  for (const t of overdueList) byId.set(t.id, t)
+  for (const t of todayList) {
+    const existing = byId.get(t.id)
+    if (!existing) {
+      byId.set(t.id, t)
+    } else if (
+      typeof t.version === 'number' &&
+      typeof existing.version === 'number' &&
+      t.version < existing.version
+    ) {
+      continue
+    } else {
+      byId.set(t.id, {
+        ...existing,
+        ...t,
+        tags: t.tags !== undefined ? t.tags : existing.tags,
+        subtasks: t.subtasks !== undefined ? t.subtasks : existing.subtasks,
+      })
+    }
+  }
+  return Array.from(byId.values())
+}
 
 const SLICE_PAGE_SIZE = 500
 const MAX_SLICE_PAGES = 10
@@ -42,6 +68,7 @@ interface UseTaskSlicesOptions {
   focusMode: boolean
   statsOpen: boolean
   realtimeTick?: number
+  externalSliceRef?: MutableRefObject<Task[]>
 }
 
 export function useTaskSlices({
@@ -54,9 +81,51 @@ export function useTaskSlices({
   focusMode,
   statsOpen,
   realtimeTick = 0,
+  externalSliceRef,
 }: UseTaskSlicesOptions) {
-  const todayStr = format(new Date(), 'yyyy-MM-dd')
+  const [todayStr, setTodayStr] = useState(() => getLocalDateStr())
   const { weekStartStr, weekEndStr } = useMemo(() => getWeekBounds(weekStart), [weekStart])
+
+  // Track midnight rollovers, tab visibility, and online recovery reactively
+  useEffect(() => {
+    const syncToday = () => {
+      const current = getLocalDateStr()
+      setTodayStr((prev) => (prev === current ? prev : current))
+    }
+    syncToday()
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null
+    const scheduleNextMidnight = () => {
+      const now = new Date()
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1)
+      const delay = Math.max(1000, nextMidnight.getTime() - now.getTime())
+      timeoutId = setTimeout(() => {
+        syncToday()
+        scheduleNextMidnight()
+      }, delay)
+    }
+    scheduleNextMidnight()
+
+    const handleVisibility = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        syncToday()
+      }
+    }
+    const handleOnline = () => {
+      syncToday()
+      setManualRefreshTick((tick) => tick + 1)
+    }
+
+    window.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('focus', syncToday)
+    window.addEventListener('online', handleOnline)
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId)
+      window.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', syncToday)
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [])
 
   const primaryCoversToday = useMemo(
     () => doesRangeCoverDate(startDate, endDate, todayStr, searchQuery),
@@ -71,12 +140,34 @@ export function useTaskSlices({
   const [fetchedTodayTasks, setFetchedTodayTasks] = useState<Task[]>([])
   const [fetchedWeekStatsTasks, setFetchedWeekStatsTasks] = useState<Task[]>([])
   const [fetchedOverdueTasks, setFetchedOverdueTasks] = useState<Task[]>([])
+  const fetchedTodayRef = useRef<Task[]>([])
+  const fetchedOverdueRef = useRef<Task[]>([])
+  const sliceTasksRef = useRef<Task[]>([])
   const [deletedTombstones, setDeletedTombstones] = useState<ReadonlySet<string>>(() => new Set())
   const deletedTombstonesRef = useRef<Set<string>>(new Set())
   const [manualRefreshTick, setManualRefreshTick] = useState(0)
+  const [resolvedTodayKey, setResolvedTodayKey] = useState<string | null>(null)
+  const [fetchingToday, setFetchingToday] = useState(false)
+  const resolvedTodayKeyRef = useRef<string | null>(null)
   const todayFetchSeqRef = useRef(0)
   const weekFetchSeqRef = useRef(0)
   const overdueFetchSeqRef = useRef(0)
+
+  const applyTodaySnapshot = useCallback((next: Task[]) => {
+    fetchedTodayRef.current = next
+    const combined = combineSliceTaskRefs(next, fetchedOverdueRef.current)
+    sliceTasksRef.current = combined
+    if (externalSliceRef) externalSliceRef.current = combined
+    setFetchedTodayTasks(next)
+  }, [externalSliceRef])
+
+  const applyOverdueSnapshot = useCallback((next: Task[]) => {
+    fetchedOverdueRef.current = next
+    const combined = combineSliceTaskRefs(fetchedTodayRef.current, next)
+    sliceTasksRef.current = combined
+    if (externalSliceRef) externalSliceRef.current = combined
+    setFetchedOverdueTasks(next)
+  }, [externalSliceRef])
 
   // Clear slice caches and tombstones on user change
   useEffect(() => {
@@ -85,63 +176,108 @@ export function useTaskSlices({
     overdueFetchSeqRef.current += 1
     deletedTombstonesRef.current = new Set()
     setDeletedTombstones(new Set())
+    resolvedTodayKeyRef.current = null
+    setResolvedTodayKey(null)
+    setFetchingToday(false)
+    fetchedTodayRef.current = []
+    fetchedOverdueRef.current = []
+    sliceTasksRef.current = []
+    if (externalSliceRef) externalSliceRef.current = []
     setFetchedTodayTasks([])
     setFetchedWeekStatsTasks([])
     setFetchedOverdueTasks([])
-  }, [userId])
+  }, [userId, externalSliceRef])
 
   const applySlicePatch = useCallback((id: string, patch: Partial<Task>) => {
-    setFetchedTodayTasks((prev) => applyTaskPatchToList(prev, id, patch))
+    setFetchedTodayTasks((prev) => {
+      const next = applyTaskPatchToList(prev, id, patch)
+      fetchedTodayRef.current = next
+      const combined = combineSliceTaskRefs(next, fetchedOverdueRef.current)
+      sliceTasksRef.current = combined
+      if (externalSliceRef) externalSliceRef.current = combined
+      return next
+    })
     setFetchedWeekStatsTasks((prev) => applyTaskPatchToList(prev, id, patch))
-    setFetchedOverdueTasks((prev) => applyTaskPatchToList(prev, id, patch))
-  }, [])
+    setFetchedOverdueTasks((prev) => {
+      const next = applyTaskPatchToList(prev, id, patch)
+      fetchedOverdueRef.current = next
+      const combined = combineSliceTaskRefs(fetchedTodayRef.current, next)
+      sliceTasksRef.current = combined
+      if (externalSliceRef) externalSliceRef.current = combined
+      return next
+    })
+  }, [externalSliceRef])
 
   const upsertSliceTask = useCallback(
     (task: Task, options?: { allowLowerVersion?: boolean }) => {
+      // Never resurrect a task while a deletion tombstone is active
       if (deletedTombstonesRef.current.has(task.id)) {
-        const nextSet = new Set(deletedTombstonesRef.current)
-        nextSet.delete(task.id)
-        deletedTombstonesRef.current = nextSet
-        setDeletedTombstones(nextSet)
+        return
       }
 
-      setFetchedTodayTasks((prev) =>
-        task.date === todayStr
-          ? upsertTaskInList(prev, task, options)
-          : prev.filter((t) => t.id !== task.id)
-      )
+      setFetchedTodayTasks((prev) => {
+        const next =
+          task.date === todayStr
+            ? upsertTaskInList(prev, task, options)
+            : prev.filter((t) => t.id !== task.id)
+        fetchedTodayRef.current = next
+        const combined = combineSliceTaskRefs(next, fetchedOverdueRef.current)
+        sliceTasksRef.current = combined
+        if (externalSliceRef) externalSliceRef.current = combined
+        return next
+      })
       setFetchedWeekStatsTasks((prev) =>
         task.date >= weekStartStr && task.date <= weekEndStr
           ? upsertTaskInList(prev, task, options)
           : prev.filter((t) => t.id !== task.id)
       )
-      setFetchedOverdueTasks((prev) =>
-        !task.completed && task.date < todayStr
-          ? upsertTaskInList(prev, task, options)
-          : prev.filter((t) => t.id !== task.id)
-      )
+      setFetchedOverdueTasks((prev) => {
+        const next =
+          !task.completed && task.date < todayStr
+            ? upsertTaskInList(prev, task, options)
+            : prev.filter((t) => t.id !== task.id)
+        fetchedOverdueRef.current = next
+        const combined = combineSliceTaskRefs(fetchedTodayRef.current, next)
+        sliceTasksRef.current = combined
+        if (externalSliceRef) externalSliceRef.current = combined
+        return next
+      })
     },
-    [todayStr, weekStartStr, weekEndStr]
+    [todayStr, weekStartStr, weekEndStr, externalSliceRef]
   )
 
   const replaceSliceTaskId = useCallback((oldId: string, newTask: Task) => {
+    const isDeleted =
+      deletedTombstonesRef.current.has(oldId) || deletedTombstonesRef.current.has(newTask.id)
+
     setFetchedTodayTasks((prev) => {
-      const filtered = prev.filter((t) => t.id !== oldId)
-      return newTask.date === todayStr ? upsertTaskInList(filtered, newTask) : filtered
+      const filtered = prev.filter((t) => t.id !== oldId && t.id !== newTask.id)
+      const next = !isDeleted && newTask.date === todayStr ? upsertTaskInList(filtered, newTask) : filtered
+      fetchedTodayRef.current = next
+      const combined = combineSliceTaskRefs(next, fetchedOverdueRef.current)
+      sliceTasksRef.current = combined
+      if (externalSliceRef) externalSliceRef.current = combined
+      return next
     })
     setFetchedWeekStatsTasks((prev) => {
-      const filtered = prev.filter((t) => t.id !== oldId)
-      return newTask.date >= weekStartStr && newTask.date <= weekEndStr
+      const filtered = prev.filter((t) => t.id !== oldId && t.id !== newTask.id)
+      return !isDeleted && newTask.date >= weekStartStr && newTask.date <= weekEndStr
         ? upsertTaskInList(filtered, newTask)
         : filtered
     })
     setFetchedOverdueTasks((prev) => {
-      const filtered = prev.filter((t) => t.id !== oldId)
-      return !newTask.completed && newTask.date < todayStr
-        ? upsertTaskInList(filtered, newTask)
-        : filtered
+      const filtered = prev.filter((t) => t.id !== oldId && t.id !== newTask.id)
+      const next =
+        !isDeleted && !newTask.completed && newTask.date < todayStr
+          ? upsertTaskInList(filtered, newTask)
+          : filtered
+      fetchedOverdueRef.current = next
+      const combined = combineSliceTaskRefs(fetchedTodayRef.current, next)
+      sliceTasksRef.current = combined
+      if (externalSliceRef) externalSliceRef.current = combined
+      return next
     })
-  }, [todayStr, weekStartStr, weekEndStr])
+  }, [todayStr, weekStartStr, weekEndStr, externalSliceRef])
 
   const removeSliceTask = useCallback((id: string) => {
     if (!deletedTombstonesRef.current.has(id)) {
@@ -150,10 +286,24 @@ export function useTaskSlices({
       deletedTombstonesRef.current = nextSet
       setDeletedTombstones(nextSet)
     }
-    setFetchedTodayTasks((prev) => prev.filter((t) => t.id !== id))
+    setFetchedTodayTasks((prev) => {
+      const next = prev.filter((t) => t.id !== id)
+      fetchedTodayRef.current = next
+      const combined = combineSliceTaskRefs(next, fetchedOverdueRef.current)
+      sliceTasksRef.current = combined
+      if (externalSliceRef) externalSliceRef.current = combined
+      return next
+    })
     setFetchedWeekStatsTasks((prev) => prev.filter((t) => t.id !== id))
-    setFetchedOverdueTasks((prev) => prev.filter((t) => t.id !== id))
-  }, [])
+    setFetchedOverdueTasks((prev) => {
+      const next = prev.filter((t) => t.id !== id)
+      fetchedOverdueRef.current = next
+      const combined = combineSliceTaskRefs(fetchedTodayRef.current, next)
+      sliceTasksRef.current = combined
+      if (externalSliceRef) externalSliceRef.current = combined
+      return next
+    })
+  }, [externalSliceRef])
 
   const clearSliceTombstones = useCallback((ids?: string[]) => {
     if (!ids) {
@@ -178,52 +328,82 @@ export function useTaskSlices({
 
   // Fetch todayTasks only when FocusMode is open and primary range does not cover today
   useEffect(() => {
-    if (!userId || !focusMode || primaryCoversToday) return
+    if (!userId || !focusMode || primaryCoversToday) {
+      setFetchingToday(false)
+      return
+    }
     const seq = ++todayFetchSeqRef.current
+    const loadKey = `${userId}:${todayStr}`
 
     if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
-      setFetchedTodayTasks(
+      applyTodaySnapshot(
         loadDemoTasks().filter((t) => t.date === todayStr && !deletedTombstonesRef.current.has(t.id))
       )
+      resolvedTodayKeyRef.current = loadKey
+      setResolvedTodayKey(loadKey)
+      setFetchingToday(false)
       return
     }
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setFetchingToday(false)
+      return
+    }
+
+    const abortController = new AbortController()
+    const isInitialLoad = resolvedTodayKeyRef.current !== loadKey
+    if (isInitialLoad) {
+      setFetchingToday(true)
+    }
 
     const loadToday = async () => {
       try {
         const allRows: RawTaskRow[] = []
         for (let page = 0; page < MAX_SLICE_PAGES; page++) {
+          if (abortController.signal.aborted || todayFetchSeqRef.current !== seq) return
           const from = page * SLICE_PAGE_SIZE
           const to = from + SLICE_PAGE_SIZE - 1
-          const { data, error } = await supabase
-            .from('tasks')
-            .select('*, task_tags(tag_id, tags(*)), subtasks(*)')
-            .eq('user_id', userId)
-            .eq('date', todayStr)
-            .order('order_index', { ascending: true })
-            .order('created_at', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to)
+          const query = attachAbortSignal(
+            supabase
+              .from('tasks')
+              .select('*, task_tags(tag_id, tags(*)), subtasks(*)')
+              .eq('user_id', userId)
+              .eq('date', todayStr)
+              .order('order_index', { ascending: true })
+              .order('created_at', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to),
+            abortController.signal
+          )
+          const { data, error } = await query
 
-          if (error || todayFetchSeqRef.current !== seq) return
+          if (abortController.signal.aborted || error || todayFetchSeqRef.current !== seq) return
           const batch = (data as RawTaskRow[]) || []
           allRows.push(...batch)
           if (batch.length < SLICE_PAGE_SIZE) break
         }
-        if (todayFetchSeqRef.current !== seq) return
-        setFetchedTodayTasks(
+        if (abortController.signal.aborted || todayFetchSeqRef.current !== seq) return
+        applyTodaySnapshot(
           allRows
             .filter((row) => !deletedTombstonesRef.current.has(row.id))
             .map(hydrateJoinedTask)
         )
       } catch {
         // Degrade gracefully; FocusMode falls back to existing list
+      } finally {
+        if (!abortController.signal.aborted && todayFetchSeqRef.current === seq) {
+          resolvedTodayKeyRef.current = loadKey
+          setResolvedTodayKey(loadKey)
+          setFetchingToday(false)
+        }
       }
     }
 
     void loadToday()
-  }, [userId, focusMode, primaryCoversToday, todayStr, primaryTasks, realtimeTick, manualRefreshTick])
+    return () => {
+      abortController.abort()
+    }
+  }, [userId, focusMode, primaryCoversToday, todayStr, realtimeTick, manualRefreshTick, applyTodaySnapshot])
 
   // Fetch weekStatsTasks only when StatsPanel is open and primary range does not cover the week
   useEffect(() => {
@@ -244,28 +424,34 @@ export function useTaskSlices({
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
 
+    const abortController = new AbortController()
     const loadWeekStats = async () => {
       try {
         const allRows: Task[] = []
         for (let page = 0; page < MAX_SLICE_PAGES; page++) {
+          if (abortController.signal.aborted || weekFetchSeqRef.current !== seq) return
           const from = page * SLICE_PAGE_SIZE
           const to = from + SLICE_PAGE_SIZE - 1
-          const { data, error } = await supabase
-            .from('tasks')
-            .select('id, date, completed, recurrence')
-            .eq('user_id', userId)
-            .gte('date', weekStartStr)
-            .lte('date', weekEndStr)
-            .order('date', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to)
+          const query = attachAbortSignal(
+            supabase
+              .from('tasks')
+              .select('id, title, date, completed, recurrence')
+              .eq('user_id', userId)
+              .gte('date', weekStartStr)
+              .lte('date', weekEndStr)
+              .order('date', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to),
+            abortController.signal
+          )
+          const { data, error } = await query
 
-          if (error || weekFetchSeqRef.current !== seq) return
+          if (abortController.signal.aborted || error || weekFetchSeqRef.current !== seq) return
           const batch = (data as Task[]) || []
           allRows.push(...batch)
           if (batch.length < SLICE_PAGE_SIZE) break
         }
-        if (weekFetchSeqRef.current !== seq) return
+        if (abortController.signal.aborted || weekFetchSeqRef.current !== seq) return
         setFetchedWeekStatsTasks(
           allRows.filter((row) => !deletedTombstonesRef.current.has(row.id))
         )
@@ -275,7 +461,10 @@ export function useTaskSlices({
     }
 
     void loadWeekStats()
-  }, [userId, statsOpen, primaryCoversWeek, weekStartStr, weekEndStr, primaryTasks, realtimeTick, manualRefreshTick])
+    return () => {
+      abortController.abort()
+    }
+  }, [userId, statsOpen, primaryCoversWeek, weekStartStr, weekEndStr, realtimeTick, manualRefreshTick])
 
   // Fetch overdueTasks independently of the active calendar dateRange
   useEffect(() => {
@@ -283,7 +472,7 @@ export function useTaskSlices({
     const seq = ++overdueFetchSeqRef.current
 
     if (userId === DEMO_USER_ID && isDemoModeAllowed()) {
-      setFetchedOverdueTasks(
+      applyOverdueSnapshot(
         loadDemoTasks().filter(
           (t) => !t.completed && t.date < todayStr && !deletedTombstonesRef.current.has(t.id)
         )
@@ -293,31 +482,37 @@ export function useTaskSlices({
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
 
+    const abortController = new AbortController()
     const loadOverdue = async () => {
       try {
         const allRows: RawTaskRow[] = []
         for (let page = 0; page < MAX_SLICE_PAGES; page++) {
+          if (abortController.signal.aborted || overdueFetchSeqRef.current !== seq) return
           const from = page * SLICE_PAGE_SIZE
           const to = from + SLICE_PAGE_SIZE - 1
-          const { data, error } = await supabase
-            .from('tasks')
-            .select('*, task_tags(tag_id, tags(*)), subtasks(*)')
-            .eq('user_id', userId)
-            .eq('completed', false)
-            .lt('date', todayStr)
-            .order('date', { ascending: true })
-            .order('order_index', { ascending: true })
-            .order('created_at', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, to)
+          const query = attachAbortSignal(
+            supabase
+              .from('tasks')
+              .select('*, task_tags(tag_id, tags(*)), subtasks(*)')
+              .eq('user_id', userId)
+              .eq('completed', false)
+              .lt('date', todayStr)
+              .order('date', { ascending: true })
+              .order('order_index', { ascending: true })
+              .order('created_at', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to),
+            abortController.signal
+          )
+          const { data, error } = await query
 
-          if (error || overdueFetchSeqRef.current !== seq) return
+          if (abortController.signal.aborted || error || overdueFetchSeqRef.current !== seq) return
           const batch = (data as RawTaskRow[]) || []
           allRows.push(...batch)
           if (batch.length < SLICE_PAGE_SIZE) break
         }
-        if (overdueFetchSeqRef.current !== seq) return
-        setFetchedOverdueTasks(
+        if (abortController.signal.aborted || overdueFetchSeqRef.current !== seq) return
+        applyOverdueSnapshot(
           allRows
             .filter((row) => !deletedTombstonesRef.current.has(row.id))
             .map(hydrateJoinedTask)
@@ -328,7 +523,21 @@ export function useTaskSlices({
     }
 
     void loadOverdue()
-  }, [userId, todayStr, primaryTasks, realtimeTick, manualRefreshTick])
+    return () => {
+      abortController.abort()
+    }
+  }, [userId, todayStr, realtimeTick, manualRefreshTick, applyOverdueSnapshot])
+
+  const currentTodayKey = userId ? `${userId}:${todayStr}` : null
+  const isDemo = userId === DEMO_USER_ID && isDemoModeAllowed()
+  const isOnlineNow = typeof navigator === 'undefined' || navigator.onLine
+  const todayLoading = Boolean(
+    userId &&
+      focusMode &&
+      !primaryCoversToday &&
+      !isDemo &&
+      (fetchingToday || (isOnlineNow && resolvedTodayKey !== currentTodayKey))
+  )
 
   const todayTasks = primaryCoversToday
     ? primaryTasks
@@ -342,11 +551,14 @@ export function useTaskSlices({
   )
 
   return {
+    todayStr,
     todayTasks,
+    todayLoading,
     weekStatsTasks,
     overdueTasks,
     primaryCoversToday,
     primaryCoversWeek,
+    sliceTasksRef,
     applySlicePatch,
     upsertSliceTask,
     replaceSliceTaskId,

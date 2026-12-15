@@ -26,8 +26,9 @@ import {
 interface FocusModeProps {
   tasks: Task[]
   pinnedTask?: Task | null
+  tasksLoading?: boolean
   onClose: () => void
-  onToggle: (id: string) => void
+  onToggle: (id: string) => Promise<{ error?: unknown } | void> | void
   onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   userId?: string | null
   initialTaskId?: string | null
@@ -38,6 +39,7 @@ interface FocusModeProps {
 export default function FocusMode({
   tasks,
   pinnedTask = null,
+  tasksLoading = false,
   onClose,
   onToggle,
   onToggleSubtask,
@@ -46,17 +48,37 @@ export default function FocusMode({
   durations = DEFAULT_FOCUS_DURATIONS,
   onFocusSessionRecorded,
 }: FocusModeProps) {
+  const [retainedPinnedTask, setRetainedPinnedTask] = useState<Task | null>(pinnedTask)
+  useEffect(() => {
+    if (pinnedTask) {
+      setRetainedPinnedTask(pinnedTask)
+    } else if (!initialTaskId) {
+      setRetainedPinnedTask(null)
+    }
+  }, [pinnedTask, initialTaskId])
+
+  const effectivePinnedTask = useMemo(() => {
+    const candidate = pinnedTask ?? retainedPinnedTask
+    if (!candidate) return null
+    return tasks.find((t) => t.id === candidate.id) ?? candidate
+  }, [pinnedTask, retainedPinnedTask, tasks])
+
   const availableTasks = useMemo(
-    () => (pinnedTask && !tasks.some((t) => t.id === pinnedTask.id) ? [pinnedTask, ...tasks] : tasks),
-    [pinnedTask, tasks]
+    () =>
+      effectivePinnedTask && !tasks.some((t) => t.id === effectivePinnedTask.id)
+        ? [effectivePinnedTask, ...tasks]
+        : tasks,
+    [effectivePinnedTask, tasks]
   )
   const [togglingSubtaskId, setTogglingSubtaskId] = useState<string | null>(null)
   const storageKey = getFocusStorageKey(userId)
+  const storageKeyRef = useRef(storageKey)
+  storageKeyRef.current = storageKey
   const hydratedCompletedRef = useRef<{ completedMode: 'work' | 'break' | null; state: FocusTimerState } | null>(null)
-  const [timerState, setTimerState] = useState<FocusTimerState>(() => {
+  const [timerBundle, setTimerBundle] = useState<{ ownerKey: string; state: FocusTimerState }>(() => {
     const storage = typeof window !== 'undefined' ? window.localStorage : null
     const { state, completedMode } = loadFocusState(storage, storageKey, Date.now(), durations)
-    const reconciled = reconcileFocusTask(state, availableTasks)
+    const reconciled = tasksLoading ? state : reconcileFocusTask(state, availableTasks)
     const initialState =
       initialTaskId && availableTasks.some((t) => t.id === initialTaskId)
         ? selectFocusTask(reconciled, initialTaskId)
@@ -64,8 +86,18 @@ export default function FocusMode({
     if (completedMode === 'work') {
       hydratedCompletedRef.current = { completedMode, state: initialState }
     }
-    return initialState
+    return { ownerKey: storageKey, state: initialState }
   })
+  const timerState = timerBundle.state
+  const setTimerState = useCallback(
+    (action: FocusTimerState | ((prev: FocusTimerState) => FocusTimerState)) => {
+      setTimerBundle((prev) => ({
+        ownerKey: storageKeyRef.current,
+        state: typeof action === 'function' ? action(prev.state) : action,
+      }))
+    },
+    []
+  )
   const [statusAnnouncement, setStatusAnnouncement] = useState<string>('')
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const onCloseRef = useRef(onClose)
@@ -143,8 +175,8 @@ export default function FocusMode({
       prevStorageKeyRef.current = storageKey
       const storage = typeof window !== 'undefined' ? window.localStorage : null
       const { state, completedMode } = loadFocusState(storage, storageKey, Date.now(), durations)
-      const reconciled = reconcileFocusTask(state, tasks)
-      setTimerState(reconciled)
+      const reconciled = tasksLoading ? state : reconcileFocusTask(state, availableTasks)
+      setTimerBundle({ ownerKey: storageKey, state: reconciled })
       if (completedMode === 'work') {
         recordCompletedFocusSession(storage, getFocusHistoryStorageKey(userId), {
           id: `focus-hydrated-${reconciled.sessionDate}-${reconciled.pomodoroCount}`,
@@ -156,21 +188,24 @@ export default function FocusMode({
         onFocusSessionRecorded?.()
       }
     }
-  }, [storageKey, durations, tasks, userId, onFocusSessionRecorded])
+  }, [storageKey, durations, availableTasks, tasksLoading, userId, onFocusSessionRecorded])
 
-  // Persist timer state changes
+  // Persist timer state changes only for the owning user/storageKey
   useEffect(() => {
+    if (timerBundle.ownerKey !== storageKey) return
     const storage = typeof window !== 'undefined' ? window.localStorage : null
-    saveFocusState(storage, storageKey, timerState)
-  }, [storageKey, timerState])
+    saveFocusState(storage, storageKey, timerBundle.state)
+  }, [storageKey, timerBundle])
 
-  // Clear focusedTaskId if the associated task is deleted
+  // Clear focusedTaskId if the associated task is deleted (wait until todayTasks finishes loading)
   useEffect(() => {
-    setTimerState((prev) => {
-      const next = reconcileFocusTask(prev, availableTasks)
-      return next === prev ? prev : next
+    if (tasksLoading) return
+    setTimerBundle((prev) => {
+      if (prev.ownerKey !== storageKeyRef.current) return prev
+      const next = reconcileFocusTask(prev.state, availableTasks)
+      return next === prev.state ? prev : { ownerKey: prev.ownerKey, state: next }
     })
-  }, [availableTasks])
+  }, [availableTasks, tasksLoading])
 
   const [pendingCompletion, setPendingCompletion] = useState<{
     completedMode: 'work' | 'break'
@@ -196,7 +231,7 @@ export default function FocusMode({
         focusedTaskId: prev.focusedTaskId,
       })
     }
-  }, [durations])
+  }, [durations, setTimerState])
 
   useEffect(() => {
     if (!pendingCompletion) return
@@ -251,7 +286,9 @@ export default function FocusMode({
 
   const todayTasks = availableTasks.filter((task) => isToday(parseISO(task.date)))
   const pinnedNonTodayTask =
-    pinnedTask && !isToday(parseISO(pinnedTask.date)) ? pinnedTask : null
+    effectivePinnedTask && !isToday(parseISO(effectivePinnedTask.date))
+      ? effectivePinnedTask
+      : null
   const visibleTasks = pinnedNonTodayTask ? [pinnedNonTodayTask, ...todayTasks] : todayTasks
   const pendingTasks = visibleTasks.filter((t) => !t.completed)
   const completedTasks = visibleTasks.filter((t) => t.completed)
@@ -477,17 +514,23 @@ export default function FocusMode({
           <h2 className="text-lg font-medium mb-4">Today's Tasks</h2>
 
           {visibleTasks.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <p className="text-sm">No tasks scheduled for today</p>
-              <p className="text-xs mt-1">Enjoy your free time or add tasks in the planner</p>
-              <button
-                type="button"
-                onClick={onClose}
-                className="btn-secondary mt-4 text-xs px-3 py-1.5"
-              >
-                Back to Planner
-              </button>
-            </div>
+            tasksLoading ? (
+              <div role="status" className="text-center py-12 text-gray-500">
+                <p className="text-sm">Loading today's tasks...</p>
+              </div>
+            ) : (
+              <div className="text-center py-12 text-gray-500">
+                <p className="text-sm">No tasks scheduled for today</p>
+                <p className="text-xs mt-1">Enjoy your free time or add tasks in the planner</p>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="btn-secondary mt-4 text-xs px-3 py-1.5"
+                >
+                  Back to Planner
+                </button>
+              </div>
+            )
           ) : (
             <div className="space-y-6">
               {/* Pending Tasks */}
@@ -510,12 +553,19 @@ export default function FocusMode({
                         >
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
+                              const result = await onToggle(task.id)
+                              const failed = Boolean(
+                                result && typeof result === 'object' && 'error' in result && result.error
+                              )
+                              if (failed) return
+                              setRetainedPinnedTask((prev) =>
+                                prev && prev.id === task.id ? { ...prev, completed: true } : prev
+                              )
                               if (isFocused) {
                                 setTimerState((prev) => ({ ...prev, focusedTaskId: null }))
                                 setStatusAnnouncement(`Completed "${task.title}". Focus cleared.`)
                               }
-                              onToggle(task.id)
                             }}
                             aria-label={`Mark "${task.title}" as complete`}
                             aria-checked={false}
@@ -593,7 +643,16 @@ export default function FocusMode({
                       >
                         <button
                           type="button"
-                          onClick={() => onToggle(task.id)}
+                          onClick={async () => {
+                            const result = await onToggle(task.id)
+                            const failed = Boolean(
+                              result && typeof result === 'object' && 'error' in result && result.error
+                            )
+                            if (failed) return
+                            setRetainedPinnedTask((prev) =>
+                              prev && prev.id === task.id ? { ...prev, completed: false } : prev
+                            )
+                          }}
                           aria-label={`Mark "${task.title}" as incomplete`}
                           aria-checked={true}
                           role="checkbox"

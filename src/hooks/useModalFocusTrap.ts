@@ -3,6 +3,9 @@ import { useEffect, useRef, RefObject } from 'react'
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+// Stack of mounted active modal traps so nested dialogs handle Escape/Tab only at the top layer
+const activeTrapStack: symbol[] = []
+
 /**
  * Traps keyboard focus inside a modal dialog, moves initial focus in on open,
  * handles Escape to close, and restores focus to the invoking element on close.
@@ -18,6 +21,9 @@ export function useModalFocusTrap(
 
   useEffect(() => {
     if (!isOpen) return
+    const trapId = Symbol('modal-trap')
+    activeTrapStack.push(trapId)
+
     const previousFocus = document.activeElement as HTMLElement | null
     const container = containerRef.current
 
@@ -33,7 +39,11 @@ export function useModalFocusTrap(
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Only the topmost active modal handles Escape / Tab
+      if (activeTrapStack[activeTrapStack.length - 1] !== trapId) return
+
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return
         e.preventDefault()
         onCloseRef.current()
         return
@@ -58,7 +68,11 @@ export function useModalFocusTrap(
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
-      previousFocus?.focus?.()
+      const idx = activeTrapStack.lastIndexOf(trapId)
+      if (idx !== -1) activeTrapStack.splice(idx, 1)
+      if (previousFocus && typeof previousFocus.focus === 'function' && document.contains(previousFocus)) {
+        previousFocus.focus()
+      }
     }
   }, [isOpen, containerRef, initialFocusRef])
 }

@@ -215,7 +215,32 @@ async function runTests() {
   unsubB()
   console.log('[PASS] 10. Unmounted/unsubscribed consumers do not receive updates')
 
-  console.log('\nAll 10 tag store architecture & concurrency tests passed!')
+  // 11. storeEpoch resets prevent late account mutations/rollbacks from leaking after user switch
+  const lateCreate = createDeferred<{ data: Tag | null; error: unknown }>()
+  const lateDelete = createDeferred<{ error: unknown }>()
+  const isolatedStore = createTagStore({
+    ...baseAdapter,
+    createTag: () => lateCreate.promise,
+    deleteTag: () => lateDelete.promise,
+  })
+  await isolatedStore.fetchTags()
+  assertEqual(isolatedStore.getState().hasLoaded, true, 'fetchTags sets hasLoaded=true')
+  const pCreate = isolatedStore.createTag('UserA Tag', '#111111')
+  const pDelete = isolatedStore.deleteTag('t1')
+  isolatedStore.reset()
+  assertEqual(isolatedStore.getState().hasLoaded, false, 'reset sets hasLoaded=false')
+  lateCreate.resolve({ data: makeTag('t-leak', 'UserA Tag'), error: null })
+  lateDelete.resolve({ error: new Error('network failed') })
+  await Promise.all([pCreate, pDelete])
+  assertEqual(isolatedStore.getState().tags.length, 0, 'Late UserA create & delete rollback must not leak after reset')
+
+  // 12. reconcileFilterTag preserves active filter when offline (hasLoaded=false) or error set
+  assertEqual(reconcileFilterTag('t1', [], false, { hasLoaded: false }), 't1', 'Unloaded offline store preserves active tag filter')
+  assertEqual(reconcileFilterTag('t1', [], false, { error: 'Offline', hasLoaded: true }), 't1', 'Errored store preserves active tag filter')
+  assertEqual(reconcileFilterTag('t1', [], false, { hasLoaded: true, error: null }), null, 'Loaded store clears deleted tag filter')
+  console.log('[PASS] 11-12. storeEpoch fencing & offline/error filter preservation pass')
+
+  console.log('\nAll 12 tag store architecture & concurrency tests passed!')
 }
 
 runTests().catch((err) => {

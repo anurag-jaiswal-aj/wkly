@@ -72,13 +72,70 @@ const EXPECTED_POLICIES = [
 ];
 
 /**
- * Strip single-line (--) and block (/* ... *\/) SQL comments before static keyword scanning.
- * Note: This is a lightweight static guard, not a full PostgreSQL parser.
+ * Strip SQL comments (--, /* *\/), single-quoted strings (with '' escapes),
+ * and dollar-quoted literals ($tag$...$tag$) in a single lexical pass.
+ * Lightweight static guard, not a full PostgreSQL parser.
  */
-function stripSqlComments(sql) {
-  return sql
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/--.*$/gm, ' ');
+function stripSqlCommentsAndStrings(sql) {
+  let out = '';
+  let i = 0;
+  const len = sql.length;
+
+  while (i < len) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    // Single-line comment
+    if (ch === '-' && next === '-') {
+      i += 2;
+      while (i < len && sql[i] !== '\n') i++;
+      out += ' ';
+      continue;
+    }
+
+    // Block comment
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i + 1 < len && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      i += 2;
+      out += ' ';
+      continue;
+    }
+
+    // Single-quoted string literal (handle '' escape)
+    if (ch === "'") {
+      i++;
+      while (i < len) {
+        if (sql[i] === "'" && sql[i + 1] === "'") {
+          i += 2;
+        } else if (sql[i] === "'") {
+          i++;
+          break;
+        } else {
+          i++;
+        }
+      }
+      out += "''";
+      continue;
+    }
+
+    // Dollar-quoted string literal ($tag$...$tag$)
+    if (ch === '$') {
+      const match = sql.slice(i).match(/^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/);
+      if (match) {
+        const tag = match[0];
+        const end = sql.indexOf(tag, i + tag.length);
+        i = end === -1 ? len : end + tag.length;
+        out += "''";
+        continue;
+      }
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return out;
 }
 
 export function validateHostedVerification(rootDir) {
@@ -125,16 +182,19 @@ export function validateHostedVerification(rootDir) {
   }
 
   // 2. Read-only SQL static check (outside comments & string literals)
-  const mutatingRe = /^\s*(INSERT|UPDATE|DELETE|TRUNCATE|GRANT|REVOKE|ALTER|CREATE|DROP)\b/im;
+  const mutatingRe =
+    /\b(INSERT|UPDATE|DELETE|TRUNCATE|GRANT|REVOKE|ALTER|CREATE|DROP|DO|CALL|COPY|MERGE)\b|\bSELECT\b[\s\S]*\bINTO\b|\bSET\s+(?:LOCAL\s+)?(?:ROLE|SESSION\s+AUTHORIZATION)\b/i;
   for (const [name, sql] of [
     ['check-d-permissions-auth.sql', checkDSql],
     ['01-database-verification.sql', dbVerSql],
   ]) {
-    const stripped = stripSqlComments(sql);
+    const stripped = stripSqlCommentsAndStrings(sql);
     const statements = stripped.split(';');
     for (const stmt of statements) {
-      if (mutatingRe.test(stmt)) {
-        errors.push(`${name} contains potential mutating SQL statement: ${stmt.trim().slice(0, 60)}`);
+      const trimmed = stmt.trim();
+      if (!trimmed) continue;
+      if (mutatingRe.test(trimmed)) {
+        errors.push(`${name} contains potential mutating SQL statement: ${trimmed.slice(0, 60)}`);
       }
     }
   }
@@ -191,5 +251,5 @@ if (isMain) {
     }
     process.exit(1);
   }
-  console.log('Hosted verification artifact validation PASSED (all 7 artifacts verified).');
+  console.log(`Hosted verification artifact validation PASSED (all ${REQUIRED_FILES.length} artifacts verified).`);
 }

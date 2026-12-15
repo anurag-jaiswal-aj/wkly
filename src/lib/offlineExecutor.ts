@@ -3,6 +3,9 @@ import type { OfflineQueueItem, OfflineQueueExecutor } from '@/hooks/useOfflineQ
 interface RpcClient {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   rpc: (fn: any, params?: any) => PromiseLike<{ data?: unknown; error: unknown }>
+  auth?: {
+    refreshSession?: () => Promise<unknown>
+  }
 }
 
 /**
@@ -55,7 +58,20 @@ export function createSupabaseOfflineExecutor(client: RpcClient): OfflineQueueEx
       throw Object.assign(new Error(`Unsupported offline action: ${item.action}`), { status: 400 })
     }
 
-    const { data, error } = await client.rpc(rpcName, rpcParams)
+    let { data, error } = await client.rpc(rpcName, rpcParams)
+    if (error && client.auth?.refreshSession) {
+      const errObj = error as { code?: unknown; status?: unknown }
+      if (errObj.code === '28000' || errObj.status === 401) {
+        try {
+          await client.auth.refreshSession()
+          const retryRes = await client.rpc(rpcName, rpcParams)
+          data = retryRes.data
+          error = retryRes.error
+        } catch {
+          // Keep original error if session refresh fails
+        }
+      }
+    }
     if (error) {
       throw error
     }

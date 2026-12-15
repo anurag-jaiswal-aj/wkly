@@ -92,4 +92,32 @@ describe('validateHostedVerification', () => {
     assert.equal(result.ok, false);
     assert.equal(result.errors.some((e) => e.includes('012_revoke_user_event_counters_select.sql')), true);
   });
+
+  it('blocks CTE, DO, CALL, COPY, SELECT INTO, and SET ROLE mutating SQL bypasses', () => {
+    const bypasses = [
+      'WITH d AS (DELETE FROM public.tasks RETURNING *) SELECT * FROM d;',
+      'DO $$ BEGIN PERFORM 1; END $$;',
+      'CALL public.some_proc();',
+      'SELECT * INTO public.tmp_tasks FROM public.tasks;',
+      "COPY public.tasks TO '/tmp/out.csv';",
+      'SET ROLE postgres;',
+      "SELECT 'safe;--notcomment'; DROP TABLE public.tasks;",
+    ];
+    for (const snippet of bypasses) {
+      const dir = createFixtureRepo();
+      const sqlPath = path.join(dir, 'docs/hosted-verification/check-d-permissions-auth.sql');
+      fs.appendFileSync(sqlPath, `\n${snippet}\n`);
+      const result = validateHostedVerification(dir);
+      assert.equal(result.ok, false, `Expected validator to reject: ${snippet}`);
+      assert.equal(result.errors.some((e) => e.includes('mutating SQL')), true);
+    }
+  });
+
+  it('ignores mutating keywords inside SQL string literals and comments', () => {
+    const dir = createFixtureRepo();
+    const sqlPath = path.join(dir, 'docs/hosted-verification/check-d-permissions-auth.sql');
+    fs.appendFileSync(sqlPath, "\n-- DELETE FROM tasks;\nSELECT 'DROP TABLE tasks; UPDATE foo SET x=1';\n");
+    const result = validateHostedVerification(dir);
+    assert.equal(result.ok, true, `Expected safe literal/comment to pass, got: ${result.errors.join(', ')}`);
+  });
 });

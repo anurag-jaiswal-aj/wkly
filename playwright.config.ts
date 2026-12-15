@@ -1,7 +1,20 @@
 import { defineConfig } from '@playwright/test'
 
-const PORT = Number(process.env.PLAYWRIGHT_PORT || 5175)
-const baseURL = process.env.PLAYWRIGHT_BASE_URL || `http://localhost:${PORT}`
+const explicitBaseURL = process.env.PLAYWRIGHT_BASE_URL
+const derivedPort = (() => {
+  if (process.env.PLAYWRIGHT_PORT) return Number(process.env.PLAYWRIGHT_PORT)
+  if (explicitBaseURL) {
+    try {
+      const parsedPort = new URL(explicitBaseURL).port
+      if (parsedPort) return Number(parsedPort)
+    } catch {
+      // Fall back to default port
+    }
+  }
+  return 5175
+})()
+const PORT = Number.isFinite(derivedPort) && derivedPort > 0 ? derivedPort : 5175
+const baseURL = explicitBaseURL || `http://localhost:${PORT}`
 
 export default defineConfig({
   testDir: './tests/e2e',

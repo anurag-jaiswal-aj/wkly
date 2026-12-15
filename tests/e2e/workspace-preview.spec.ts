@@ -1246,6 +1246,8 @@ test.describe('Isolated Local Workspace Preview', () => {
   })
 
   test('Local Demo Mode: autofill login, populated Planner, views, Focus Mode, Stats, reload persistence, and logout', async ({ page }) => {
+    test.skip(Boolean(process.env.CI), 'Demo Mode is DEV-only and disabled in production preview builds')
+    await setupHermeticNetwork(page)
     await page.addInitScript(() => window.localStorage.setItem('hasSeenOnboarding', 'true'))
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/login', { waitUntil: 'domcontentloaded' })

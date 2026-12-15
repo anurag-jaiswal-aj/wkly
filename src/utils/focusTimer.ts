@@ -132,17 +132,34 @@ export function tickFocusTimer(
   nowMs: number,
   durations: FocusDurations = DEFAULT_FOCUS_DURATIONS
 ): TickResult {
+  const currentDate = format(new Date(nowMs), 'yyyy-MM-dd')
+  const rolledOver = state.sessionDate !== currentDate
+  const basePomodoroCount = rolledOver ? 0 : state.pomodoroCount
+
   if (state.status !== 'running' || state.deadlineMs === null) {
-    return { state, completedMode: null }
+    if (!rolledOver) return { state, completedMode: null }
+    return {
+      state: {
+        ...state,
+        sessionDate: currentDate,
+        pomodoroCount: 0,
+      },
+      completedMode: null,
+    }
   }
 
   const remainingMs = Math.max(0, state.deadlineMs - nowMs)
   if (remainingMs > 0) {
-    if (remainingMs === state.remainingMs) {
+    if (remainingMs === state.remainingMs && !rolledOver) {
       return { state, completedMode: null }
     }
     return {
-      state: { ...state, remainingMs },
+      state: {
+        ...state,
+        remainingMs,
+        sessionDate: currentDate,
+        pomodoroCount: basePomodoroCount,
+      },
       completedMode: null,
     }
   }
@@ -151,7 +168,7 @@ export function tickFocusTimer(
   const completedMode = state.mode
   const nextMode: TimerMode = completedMode === 'work' ? 'break' : 'work'
   const nextPomodoroCount =
-    completedMode === 'work' ? state.pomodoroCount + 1 : state.pomodoroCount
+    completedMode === 'work' ? basePomodoroCount + 1 : basePomodoroCount
 
   return {
     state: {
@@ -161,6 +178,7 @@ export function tickFocusTimer(
       remainingMs: getModeDurationMs(nextMode, durations),
       deadlineMs: null,
       pomodoroCount: nextPomodoroCount,
+      sessionDate: currentDate,
     },
     completedMode,
   }

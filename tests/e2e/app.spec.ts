@@ -1,5 +1,14 @@
 import { test, expect } from '@playwright/test'
 
+function localIso(offsetDays = 0): string {
+  const d = new Date()
+  d.setDate(d.getDate() + offsetDays)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 test.describe('App smoke tests', () => {
   test('loads planner and opens TagPicker', async ({ page }) => {
     const utils = await import('./utils')
@@ -163,7 +172,7 @@ test.describe('App smoke tests', () => {
     expect(created).toBe(true)
 
     // Reschedule the task to tomorrow in TaskModal and launch Focus Mode
-    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const tomorrowIso = localIso(1)
     await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
     const editDialog = page.getByRole('dialog')
     await expect(editDialog).toBeVisible()
@@ -171,11 +180,11 @@ test.describe('App smoke tests', () => {
     await editDialog.getByRole('button', { name: 'Save' }).click()
     await expect(editDialog).toHaveCount(0)
 
-    const pastEditBtn = page.locator(`button[aria-label="Edit task: ${title}"]`)
-    if ((await pastEditBtn.count()) === 0) {
-      await page.getByRole('button', { name: 'Previous period' }).click()
+    const futureEditBtn = page.locator(`button[aria-label="Edit task: ${title}"]`)
+    if ((await futureEditBtn.count()) === 0) {
+      await page.getByRole('button', { name: 'Next period' }).click()
     }
-    await pastEditBtn.click()
+    await futureEditBtn.click()
     await expect(editDialog).toBeVisible()
     await editDialog.getByRole('button', { name: 'Focus on this task' }).click()
 
@@ -204,7 +213,7 @@ test.describe('App smoke tests', () => {
     expect(created).toBe(true)
 
     // Reschedule the task to yesterday in TaskModal and launch Focus Mode
-    const yesterdayIso = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+    const yesterdayIso = localIso(-1)
     await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
     const editDialog = page.getByRole('dialog')
     await expect(editDialog).toBeVisible()
@@ -292,7 +301,7 @@ test.describe('App smoke tests', () => {
     await expect(quickInput).toHaveValue(/Team meeting/)
 
     // Explicit "tomorrow" date takes precedence over defaultDate
-    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const tomorrowIso = localIso(1)
     await quickInput.fill('Buy milk tomorrow')
     await quickInput.press('Enter')
 
@@ -316,7 +325,7 @@ test.describe('App smoke tests', () => {
     expect(await utils.createTaskQuickAdd(page, overdueTitle)).toBe(true)
 
     // Reschedule overdueTitle to yesterday
-    const yesterdayIso = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+    const yesterdayIso = localIso(-1)
     await page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
@@ -350,8 +359,8 @@ test.describe('App smoke tests', () => {
     const overdueTitle = `CustomDate Overdue ${Date.now()}`
     expect(await utils.createTaskQuickAdd(page, overdueTitle)).toBe(true)
 
-    const yesterdayIso = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
-    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const yesterdayIso = localIso(-1)
+    const tomorrowIso = localIso(1)
 
     await page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`).click()
     const dialog = page.getByRole('dialog')
@@ -373,7 +382,11 @@ test.describe('App smoke tests', () => {
     await expect(overdueBtn).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Clear all filters' }).click()
-    await page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`).click()
+    const rescheduledBtn = page.locator(`button[aria-label="Edit task: ${overdueTitle}"]`)
+    if ((await rescheduledBtn.count()) === 0) {
+      await page.getByRole('button', { name: 'Next period' }).click()
+    }
+    await rescheduledBtn.click()
     await expect(dialog).toBeVisible()
     await expect(dialog.locator('input[type="date"]')).toHaveValue(tomorrowIso)
   })
@@ -384,7 +397,7 @@ test.describe('App smoke tests', () => {
     await page.goto('/planner')
     await utils.dismissOverlays(page)
 
-    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const tomorrowIso = localIso(1)
     await page.locator('button[aria-label="Month view"]').click()
     await page.locator(`button[aria-label="Open Day view for ${tomorrowIso}"]`).first().click()
 
@@ -445,7 +458,7 @@ test.describe('App smoke tests', () => {
     await page.goto('/planner')
     await utils.dismissOverlays(page)
 
-    const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+    const tomorrowIso = localIso(1)
     const taskTitle = `Pinned Future Task ${Date.now()}`
     expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
 
@@ -1167,10 +1180,12 @@ test.describe('App smoke tests', () => {
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(page.getByText('All caught up')).toBeVisible()
 
-    // Return to today and verify spawned daily occurrence exists and deleted task stays gone
+    // Return to today and verify spawned daily occurrence (0/1) exists and deleted task stays gone
     await page.getByRole('button', { name: 'Back to Planner' }).click()
     await page.getByRole('button', { name: 'Go to today' }).click()
-    await expect(page.locator(`button[aria-label="Edit task: ${recurringTitle}"]`)).toBeVisible()
+    await expect(
+      page.locator(`button[aria-label="Edit task: ${recurringTitle}"]`).filter({ hasText: '0/1' })
+    ).toBeVisible()
     await expect(page.locator(`button[aria-label="Edit task: ${deleteTitle}"]`)).toHaveCount(0)
   })
 
@@ -1253,6 +1268,170 @@ test.describe('App smoke tests', () => {
     failSearch = false
     await page.getByRole('button', { name: 'Retry' }).click()
     await expect(page.getByText('No Results')).toBeVisible()
+  })
+
+  test('Split-save in TaskModal on overdue recurring task updates title and completes without PT409', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const originalTitle = `Overdue Recur ${Date.now()}`
+    const updatedTitle = `${originalTitle} Updated`
+    const yesterdayIso = localIso(-1)
+
+    expect(await utils.createTaskQuickAdd(page, originalTitle)).toBe(true)
+    await page.locator(`button[aria-label="Edit task: ${originalTitle}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('input[type="date"]').fill(yesterdayIso)
+    await dialog.locator('#task-recurrence').selectOption('daily')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.getByRole('button', { name: /Show 1 overdue task/i }).click()
+    await page.locator(`button[aria-label="Edit task: ${originalTitle}"]`).click()
+    await expect(dialog).toBeVisible()
+    await dialog.locator('#title').fill(updatedTitle)
+    await dialog.getByRole('button', { name: 'Mark task as complete' }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('Task updated successfully').first()).toBeVisible()
+    await expect(page.getByText('All caught up')).toBeVisible()
+    await page.getByRole('button', { name: 'Back to Planner' }).click()
+    await page.getByRole('button', { name: 'Go to today' }).click()
+    await expect(
+      page.locator(`button[aria-label="Edit task: ${updatedTitle}"]`).first()
+    ).toBeVisible()
+  })
+
+  test('Failed delete in TaskModal keeps modal open with error message', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const title = `Delete Fail ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, title)).toBe(true)
+
+    await page.route('**/rest/v1/rpc/delete_task', async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Server error', code: '500' }),
+      })
+    })
+
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Delete task' }).click()
+    await dialog.getByRole('button', { name: 'Confirm Delete' }).click()
+
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText('Failed to delete task.')).toBeVisible()
+  })
+
+  test('Overdue active-filter empty state distinguishes filtered-out tasks from All caught up', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const title = `Filterable Past ${Date.now()}`
+    const yesterdayIso = localIso(-1)
+    expect(await utils.createTaskQuickAdd(page, title)).toBe(true)
+
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('input[type="date"]').fill(yesterdayIso)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.getByRole('button', { name: /Show 1 overdue task/i }).click()
+    await page.getByLabel('Filter by priority').selectOption('high')
+
+    await expect(page.getByText('No overdue tasks match the active filters.')).toBeVisible()
+    await expect(page.getByText('All caught up')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${title}"]`)).toBeVisible()
+  })
+
+  test('DayView untimed subtask toggle works and route roundtrip planner -> settings -> planner stays healthy', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const title = `Day Subtask ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, title)).toBe(true)
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByPlaceholder('Add a checklist item...').fill('Step One')
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.locator('button[aria-label="Day view"]').click()
+    const toggleListBtn = page.getByRole('button', { name: `Expand subtasks for ${title}` })
+    await expect(toggleListBtn).toBeVisible()
+    await toggleListBtn.click()
+    const stepCheckbox = page.getByRole('checkbox', { name: 'Complete subtask: Step One' })
+    await expect(stepCheckbox).toBeVisible()
+    await stepCheckbox.click()
+    await expect(page.getByText('1/1')).toBeVisible()
+
+    // Route roundtrip /planner -> /settings -> /planner
+    await page.locator('a[aria-label="Account Settings"]').click()
+    await page.waitForURL('**/settings')
+    await page.goBack()
+    await page.waitForURL('**/planner')
+    await expect(page.getByText('Realtime connection error')).toHaveCount(0)
+    await expect(page.locator(`button[aria-label="Edit task: ${title}"]`)).toBeVisible()
+  })
+
+  test('FocusMode preserves pinned task while delayed today slice loads from another week', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const todayTitle = `Pinned Focus Item ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, todayTitle)).toBe(true)
+
+    // Focus the task so FocusMode persists its focusedTaskId naturally, then reload to clear slice cache
+    await page.locator(`button[aria-label="Edit task: ${todayTitle}"]`).click()
+    const editDialog = page.getByRole('dialog')
+    await editDialog.getByRole('button', { name: 'Focus on this task' }).click()
+    let focusDialog = page.getByRole('dialog')
+    await expect(focusDialog.getByText(`Focusing on: ${todayTitle}`)).toBeVisible()
+    await focusDialog.getByRole('button', { name: 'Exit Focus Mode' }).click()
+    await expect(focusDialog).toHaveCount(0)
+
+    await page.reload()
+    await utils.dismissOverlays(page)
+
+    let releaseTodayFetch!: () => void
+    const todayFetchGate = new Promise<void>((resolve) => {
+      releaseTodayFetch = resolve
+    })
+    const todayIso = localIso(0)
+    await page.route('**/rest/v1/tasks*', async (route) => {
+      if (route.request().url().includes(`date=eq.${todayIso}`)) {
+        await todayFetchGate
+      }
+      await route.fallback()
+    })
+
+    // Navigate to next week so primaryCoversToday is false and fetchedTodayTasks is empty
+    await page.getByRole('button', { name: 'Next period' }).click()
+    await page.locator('button[aria-label="Enter focus mode"]').click()
+    focusDialog = page.getByRole('dialog')
+    await expect(focusDialog).toBeVisible()
+    await expect(focusDialog.getByText("Loading today's tasks...")).toBeVisible()
+
+    releaseTodayFetch()
+    await expect(focusDialog.getByText(`Focusing on: ${todayTitle}`)).toBeVisible()
   })
 })
 

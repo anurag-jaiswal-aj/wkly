@@ -22,6 +22,13 @@ export interface ReplayResult {
   transientFailedIds: string[]
   permanentFailedIds: string[]
   idRemap: Record<string, string>
+  versionDelta: Record<string, number>
+}
+
+export interface OfflineQueueDispatchState {
+  hasRunnable: boolean
+  earliestRetryAt: number | null
+  blockedEntityKeys: Set<string>
 }
 
 export type OfflineQueueExecutor = (item: OfflineQueueItem) => Promise<void | { createdId?: string }>
@@ -89,17 +96,37 @@ export function enqueueOfflineItem(
           p_next_task: itemData.p_next_task ?? null,
         },
       }
-      return queue.map((entry, idx) => (idx === existingIdx ? coalesced : entry))
+      const nextQueue = queue.map((entry, idx) => (idx === existingIdx ? coalesced : entry))
+      // Remove orphan pending mutations targeting provisional offline occurrences when reopened
+      if (!itemData.p_completed) {
+        const provisionalPrefix = `offline-next-${itemData.p_id}-`
+        return nextQueue.filter((entry) => {
+          if (entry.status === 'failed') return true
+          const d = entry.data && typeof entry.data === 'object' ? (entry.data as Record<string, unknown>) : null
+          const targetId = typeof d?.p_id === 'string' ? d.p_id : typeof d?.id === 'string' ? d.id : null
+          return !targetId || !targetId.startsWith(provisionalPrefix)
+        })
+      }
+      return nextQueue
     }
   }
 
   const serializedData = JSON.stringify(item.data ?? null)
-  const isDuplicate = queue.some(
-    (existing) =>
-      existing.status !== 'failed' &&
-      existing.action === item.action &&
-      existing.table === item.table &&
-      JSON.stringify(existing.data ?? null) === serializedData
+  const incomingEntityKey = getOfflineItemEntityKey(item as OfflineQueueItem)
+  let lastComparable: OfflineQueueItem | undefined
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const existing = queue[i]
+    if (existing.status === 'failed') continue
+    if (incomingEntityKey === null || getOfflineItemEntityKey(existing) === incomingEntityKey) {
+      lastComparable = existing
+      break
+    }
+  }
+  const isDuplicate = Boolean(
+    lastComparable &&
+    lastComparable.action === item.action &&
+    lastComparable.table === item.table &&
+    JSON.stringify(lastComparable.data ?? null) === serializedData
   )
   if (isDuplicate) return queue
 
@@ -156,10 +183,154 @@ export function getOfflineItemEntityKey(item: OfflineQueueItem): string | null {
   return null
 }
 
+/**
+ * Evaluates runnable queue items while enforcing head-of-line entity blocking
+ * for failed and backoff-delayed items so blocked dependents cannot trigger busy loops.
+ */
+export function getOfflineQueueDispatchState(
+  items: OfflineQueueItem[],
+  now = Date.now()
+): OfflineQueueDispatchState {
+  const blockedEntityKeys = new Set<string>()
+  let hasRunnable = false
+  let earliestRetryAt: number | null = null
+
+  for (const item of items) {
+    const entityKey = getOfflineItemEntityKey(item)
+    if (item.status === 'failed') {
+      if (entityKey) blockedEntityKeys.add(entityKey)
+      continue
+    }
+    if (entityKey && blockedEntityKeys.has(entityKey)) {
+      continue
+    }
+    if (typeof item.nextRetryAt === 'number' && item.nextRetryAt > now) {
+      if (entityKey) blockedEntityKeys.add(entityKey)
+      earliestRetryAt =
+        earliestRetryAt === null ? item.nextRetryAt : Math.min(earliestRetryAt, item.nextRetryAt)
+      continue
+    }
+    hasRunnable = true
+  }
+
+  return { hasRunnable, earliestRetryAt, blockedEntityKeys }
+}
+
+/**
+ * Applies accumulated ID remapping and expected-version deltas to a queued item.
+ */
+export function applyReplayTranslationsToItem(
+  rawItem: OfflineQueueItem,
+  idRemap: ReadonlyMap<string, string>,
+  versionDelta: ReadonlyMap<string, number>
+): OfflineQueueItem {
+  let item = rawItem
+  if (idRemap.size > 0 && item.data && typeof item.data === 'object') {
+    const d = item.data as Record<string, unknown>
+    const oldId =
+      typeof d.p_id === 'string'
+        ? d.p_id
+        : typeof d.id === 'string'
+          ? d.id
+          : typeof d.taskId === 'string'
+            ? d.taskId
+            : null
+    if (oldId && idRemap.has(oldId)) {
+      const newId = idRemap.get(oldId)!
+      item = {
+        ...item,
+        data: {
+          ...d,
+          ...(typeof d.p_id === 'string' ? { p_id: newId } : {}),
+          ...(typeof d.id === 'string' ? { id: newId } : {}),
+          ...(typeof d.taskId === 'string' ? { taskId: newId } : {}),
+        },
+      }
+    }
+  }
+
+  const entityKey = getOfflineItemEntityKey(item)
+  const delta = entityKey ? (versionDelta.get(entityKey) ?? 0) : 0
+  if (
+    delta > 0 &&
+    item.data &&
+    typeof item.data === 'object' &&
+    typeof (item.data as Record<string, unknown>).p_expected_version === 'number'
+  ) {
+    item = {
+      ...item,
+      data: {
+        ...(item.data as Record<string, unknown>),
+        p_expected_version: ((item.data as Record<string, unknown>).p_expected_version as number) + delta,
+      },
+    }
+  }
+
+  return item
+}
+
+export function applyRebaseToQueue(
+  queue: OfflineQueueItem[],
+  id: string,
+  newExpectedVersion: number,
+  patchedData?: Record<string, unknown>
+): OfflineQueueItem[] {
+  const targetIndex = queue.findIndex((item) => item.id === id)
+  if (targetIndex === -1) return queue
+  const targetItem = queue[targetIndex]
+  const targetEntityKey = getOfflineItemEntityKey(targetItem)
+  const targetData =
+    targetItem.data && typeof targetItem.data === 'object'
+      ? (targetItem.data as Record<string, unknown>)
+      : {}
+  const oldExpectedVersion =
+    typeof targetData.p_expected_version === 'number' ? targetData.p_expected_version : newExpectedVersion
+  const versionShift = newExpectedVersion - oldExpectedVersion
+
+  return queue.map((item, idx) => {
+    if (idx === targetIndex) {
+      return {
+        ...item,
+        status: 'pending',
+        failureReason: undefined,
+        retryCount: 0,
+        lastError: undefined,
+        nextRetryAt: undefined,
+        data: {
+          ...targetData,
+          ...(patchedData ?? {}),
+          p_expected_version: newExpectedVersion,
+        },
+      }
+    }
+    if (
+      idx > targetIndex &&
+      versionShift !== 0 &&
+      targetEntityKey &&
+      getOfflineItemEntityKey(item) === targetEntityKey &&
+      item.action !== 'create' &&
+      item.data &&
+      typeof item.data === 'object' &&
+      typeof (item.data as Record<string, unknown>).p_expected_version === 'number'
+    ) {
+      const d = item.data as Record<string, unknown>
+      return {
+        ...item,
+        data: {
+          ...d,
+          p_expected_version: (d.p_expected_version as number) + versionShift,
+        },
+      }
+    }
+    return item
+  })
+}
+
 export async function replayOfflineQueue(
   items: OfflineQueueItem[],
   executor: OfflineQueueExecutor,
-  shouldAbort?: () => boolean
+  shouldAbort?: () => boolean,
+  onProgress?: (snapshot: OfflineQueueItem[], idRemap: Record<string, string>) => void
 ): Promise<ReplayResult> {
   const remaining: OfflineQueueItem[] = []
   const succeededIds: string[] = []
@@ -169,24 +340,8 @@ export async function replayOfflineQueue(
   const idRemap = new Map<string, string>()
   const versionDelta = new Map<string, number>()
 
-  for (const rawItem of items) {
-    let item = rawItem
-    if (idRemap.size > 0 && item.data && typeof item.data === 'object') {
-      const d = item.data as Record<string, unknown>
-      const oldId = typeof d.p_id === 'string' ? d.p_id : typeof d.id === 'string' ? d.id : typeof d.taskId === 'string' ? d.taskId : null
-      if (oldId && idRemap.has(oldId)) {
-        const newId = idRemap.get(oldId)!
-        item = {
-          ...item,
-          data: {
-            ...d,
-            ...(typeof d.p_id === 'string' ? { p_id: newId } : {}),
-            ...(typeof d.id === 'string' ? { id: newId } : {}),
-            ...(typeof d.taskId === 'string' ? { taskId: newId } : {}),
-          },
-        }
-      }
-    }
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = applyReplayTranslationsToItem(items[idx], idRemap, versionDelta)
     if (shouldAbort?.()) {
       remaining.push(item)
       continue
@@ -209,21 +364,6 @@ export async function replayOfflineQueue(
     }
 
     const entityKey = getOfflineItemEntityKey(item)
-    const delta = entityKey ? (versionDelta.get(entityKey) ?? 0) : 0
-    if (
-      delta > 0 &&
-      item.data &&
-      typeof item.data === 'object' &&
-      typeof (item.data as Record<string, unknown>).p_expected_version === 'number'
-    ) {
-      item = {
-        ...item,
-        data: {
-          ...(item.data as Record<string, unknown>),
-          p_expected_version: ((item.data as Record<string, unknown>).p_expected_version as number) + delta,
-        },
-      }
-    }
     if (entityKey && blockedEntities.has(entityKey)) {
       remaining.push(item)
       continue
@@ -233,7 +373,7 @@ export async function replayOfflineQueue(
       const execResult = await executor(item)
       succeededIds.push(item.id)
       if (entityKey && item.action !== 'create') {
-        versionDelta.set(entityKey, delta + 1)
+        versionDelta.set(entityKey, (versionDelta.get(entityKey) ?? 0) + 1)
       }
       if (item.action === 'create' && execResult && typeof execResult.createdId === 'string' && item.data && typeof item.data === 'object') {
         const d = item.data as { p_task?: { id?: unknown }; id?: unknown }
@@ -284,6 +424,13 @@ export async function replayOfflineQueue(
         }
       }
     }
+
+    if (onProgress) {
+      const translatedTail = items
+        .slice(idx + 1)
+        .map((tailItem) => applyReplayTranslationsToItem(tailItem, idRemap, versionDelta))
+      onProgress([...remaining, ...translatedTail], Object.fromEntries(idRemap))
+    }
   }
 
   return {
@@ -292,6 +439,7 @@ export async function replayOfflineQueue(
     transientFailedIds,
     permanentFailedIds,
     idRemap: Object.fromEntries(idRemap),
+    versionDelta: Object.fromEntries(versionDelta),
   }
 }
 
@@ -301,7 +449,8 @@ const defaultExecutor: OfflineQueueExecutor = async () => {
 
 export function useOfflineQueue(
   userId?: string | null,
-  executor: OfflineQueueExecutor = defaultExecutor
+  executor: OfflineQueueExecutor = defaultExecutor,
+  onIdRemap?: (remap: Record<string, string>) => void
 ) {
   const storageKey = getOfflineQueueStorageKey(userId)
   const [isOnline, setIsOnline] = useState(
@@ -315,18 +464,19 @@ export function useOfflineQueue(
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncingRef = useRef(false)
   const isMountedRef = useRef(true)
-  const epochRef = useRef(0)
+  const storageEpochRef = useRef(0)
   const storageKeyRef = useRef(storageKey)
   const queueRef = useRef(queue)
+  const onIdRemapRef = useRef(onIdRemap)
 
   storageKeyRef.current = storageKey
   queueRef.current = queue
+  onIdRemapRef.current = onIdRemap
 
   useEffect(() => {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
-      epochRef.current += 1
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current)
         retryTimerRef.current = null
@@ -336,7 +486,7 @@ export function useOfflineQueue(
 
   // Load queue from localStorage when user/storageKey changes (fail closed if no userId)
   useEffect(() => {
-    epochRef.current += 1
+    storageEpochRef.current += 1
     hasHydratedRef.current = false
     hydratedKeyRef.current = null
     if (retryTimerRef.current) {
@@ -386,14 +536,12 @@ export function useOfflineQueue(
   const syncQueue = useCallback(async () => {
     const activeKey = storageKeyRef.current
     if (!activeKey || hydratedKeyRef.current !== activeKey || syncingRef.current) return
-    const now = Date.now()
-    const readyItems = queueRef.current.filter(
-      (item) => item.status !== 'failed' && (typeof item.nextRetryAt !== 'number' || item.nextRetryAt <= now)
-    )
-    if (readyItems.length === 0) return
+    const dispatchState = getOfflineQueueDispatchState(queueRef.current, Date.now())
+    if (!dispatchState.hasRunnable) return
 
-    const opEpoch = epochRef.current
+    const opStorageEpoch = storageEpochRef.current
     const snapshotIds = new Set(queueRef.current.map((i) => i.id))
+    let lastPersistedSnapshot = queueRef.current
     syncingRef.current = true
     setIsSyncing(true)
 
@@ -401,17 +549,54 @@ export function useOfflineQueue(
       const result = await replayOfflineQueue(
         queueRef.current,
         executor,
-        () => !isMountedRef.current || epochRef.current !== opEpoch || storageKeyRef.current !== activeKey
+        () => !isMountedRef.current || storageEpochRef.current !== opStorageEpoch || storageKeyRef.current !== activeKey,
+        (snapshot) => {
+          lastPersistedSnapshot = snapshot
+          if (storageEpochRef.current === opStorageEpoch && storageKeyRef.current === activeKey) {
+            try {
+              localStorage.setItem(activeKey, JSON.stringify(snapshot))
+            } catch {
+              // Ignore storage quota errors
+            }
+          }
+        }
       )
 
-      if (!isMountedRef.current || epochRef.current !== opEpoch || storageKeyRef.current !== activeKey) {
+      // Persist replay progress for the same account even if component unmounted mid-replay
+      if (storageEpochRef.current !== opStorageEpoch || storageKeyRef.current !== activeKey) {
         return
       }
 
-      // Preserve any items concurrently enqueued while replay was in flight
+      const idRemapMap = new Map(Object.entries(result.idRemap))
+      const deltaMap = new Map(Object.entries(result.versionDelta))
+
+      if (!isMountedRef.current) {
+        try {
+          localStorage.setItem(activeKey, JSON.stringify(lastPersistedSnapshot))
+        } catch {
+          // Ignore storage quota errors
+        }
+        return
+      }
+
+      if (idRemapMap.size > 0) {
+        onIdRemapRef.current?.(result.idRemap)
+      }
+
+      // Preserve and translate any items concurrently enqueued while replay was in flight
       setQueue((prev) => {
-        const concurrentlyAdded = prev.filter((item) => !snapshotIds.has(item.id))
-        return [...result.remaining, ...concurrentlyAdded]
+        const concurrentlyAdded = prev
+          .filter((item) => !snapshotIds.has(item.id))
+          .map((item) => applyReplayTranslationsToItem(item, idRemapMap, deltaMap))
+
+        const didMutate =
+          result.succeededIds.length > 0 ||
+          result.transientFailedIds.length > 0 ||
+          result.permanentFailedIds.length > 0 ||
+          concurrentlyAdded.length > 0 ||
+          idRemapMap.size > 0
+
+        return didMutate ? [...result.remaining, ...concurrentlyAdded] : prev
       })
     } catch (error) {
       console.error('Error syncing offline queue:', error)
@@ -431,31 +616,22 @@ export function useOfflineQueue(
     if (!isOnline || !storageKey || hydratedKeyRef.current !== storageKey || syncingRef.current) {
       return
     }
-    const pendingItems = queue.filter((item) => item.status !== 'failed')
-    if (pendingItems.length === 0) return
 
     const now = Date.now()
-    const hasReady = pendingItems.some(
-      (item) => typeof item.nextRetryAt !== 'number' || item.nextRetryAt <= now
-    )
-    if (hasReady) {
+    const dispatchState = getOfflineQueueDispatchState(queue, now)
+    if (dispatchState.hasRunnable) {
       syncQueue()
       return
     }
 
-    const earliestRetryAt = Math.min(
-      ...pendingItems
-        .map((item) => item.nextRetryAt)
-        .filter((t): t is number => typeof t === 'number')
-    )
-    if (Number.isFinite(earliestRetryAt)) {
-      const delay = Math.max(50, earliestRetryAt - now)
+    if (dispatchState.earliestRetryAt !== null) {
+      const delay = Math.max(50, dispatchState.earliestRetryAt - now)
       retryTimerRef.current = setTimeout(() => {
         retryTimerRef.current = null
         syncQueue()
       }, delay)
     }
-  }, [isOnline, storageKey, queue, syncQueue])
+  }, [isOnline, isSyncing, storageKey, queue, syncQueue])
 
   const addToQueue = useCallback((item: Omit<OfflineQueueItem, 'id' | 'timestamp'>) => {
     if (!storageKeyRef.current) return
@@ -504,25 +680,7 @@ export function useOfflineQueue(
   const rebaseQueueItem = useCallback(
     (id: string, newExpectedVersion: number, patchedData?: Record<string, unknown>) => {
       if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current || syncingRef.current) return
-      setQueue((prev) =>
-        prev.map((item) => {
-          if (item.id !== id) return item
-          const dataObj = item.data && typeof item.data === 'object' ? (item.data as Record<string, unknown>) : {}
-          return {
-            ...item,
-            status: 'pending',
-            failureReason: undefined,
-            retryCount: 0,
-            lastError: undefined,
-            nextRetryAt: undefined,
-            data: {
-              ...dataObj,
-              ...(patchedData ?? {}),
-              p_expected_version: newExpectedVersion,
-            },
-          }
-        })
-      )
+      setQueue((prev) => applyRebaseToQueue(prev, id, newExpectedVersion, patchedData))
     },
     []
   )

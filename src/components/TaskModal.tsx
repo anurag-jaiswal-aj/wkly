@@ -7,7 +7,7 @@ import { parseNaturalLanguage } from '@/utils/naturalLanguageParser'
 import { useTags } from '@/hooks/useTags'
 import TagPicker from './TagPicker'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
-import { formatReminderInstant, parseTaskReminderDateTime } from '@/utils/reminderUtils'
+import { formatReminderInstant, isValidDateString, parseTaskReminderDateTime } from '@/utils/reminderUtils'
 import {
   SubtaskDraft,
   toSubtaskDrafts,
@@ -53,9 +53,16 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
   const [deleting, setDeleting] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [titleError, setTitleError] = useState<string | null>(null)
+  const [dateError, setDateError] = useState<string | null>(null)
   const [selectedTags, setSelectedTags] = useState<Tag[]>([])
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
   const initialSnapshotRef = useRef<string>('')
+  const initialSubtasksJsonRef = useRef<string>('[]')
+  const initialTagIdsJsonRef = useRef<string>('[]')
+  const tagsModifiedRef = useRef<boolean>(false)
+  const openTaskIdRef = useRef<string | null>(null)
+  const openTaskVersionRef = useRef<number | undefined>(undefined)
+  const wasOpenRef = useRef<boolean>(false)
   
   const { tags, createTag, updateTag, deleteTag, getTaskTags } = useTags()
 
@@ -83,53 +90,90 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
 
   useEffect(() => {
     let active = true
+    if (!isOpen) {
+      wasOpenRef.current = false
+      openTaskIdRef.current = null
+      openTaskVersionRef.current = undefined
+      return
+    }
+
+    // Do not clobber active unsaved edits when external realtime/polling updates task.version
+    if (
+      wasOpenRef.current &&
+      task?.id &&
+      openTaskIdRef.current === task.id &&
+      openTaskVersionRef.current !== task.version
+    ) {
+      openTaskVersionRef.current = task.version
+      if (isDirty()) {
+        return
+      }
+    }
+
+    wasOpenRef.current = true
+    openTaskIdRef.current = task?.id ?? null
+    openTaskVersionRef.current = task?.version
+    tagsModifiedRef.current = false
+
     const loadData = async () => {
       if (task) {
+        const parsedReminder = task.reminder_time
+          ? parseTaskReminderDateTime(task.date, task.reminder_time)
+          : null
+        const resolvedReminder = parsedReminder ? format(parsedReminder, 'HH:mm') : ''
+        const initialSubtasks = toSubtaskDrafts(existingSubtasks)
+        const initialTags = task.tags || []
+
         setTitle(task.title)
         setDescription(task.description || '')
         setDate(task.date)
-        if (task.reminder_time) {
-          const parsedReminder = parseTaskReminderDateTime(task.date, task.reminder_time)
-          setReminderTime(parsedReminder ? format(parsedReminder, 'HH:mm') : '')
-        } else {
-          setReminderTime('')
-        }
+        setReminderTime(resolvedReminder)
         setIsDateUserEdited(true)
         setPriority(task.priority)
         setCompleted(Boolean(task.completed))
         setRecurrence(task.recurrence || 'none')
-        setSubtasks(toSubtaskDrafts(existingSubtasks))
-        setSelectedTags(task.tags || [])
+        setSubtasks(initialSubtasks)
+        setSelectedTags(initialTags)
 
-        // Load task tags (fall back to cached task.tags on error so existing tags are never wiped)
-        let resolvedTags = task.tags || []
-        try {
-          const { data: taskTags, error: tagError } = await getTaskTags(task.id)
-          if (active) {
-            resolvedTags = !tagError && taskTags ? taskTags : (task.tags || [])
-            setSelectedTags(resolvedTags)
+        initialSubtasksJsonRef.current = JSON.stringify(
+          initialSubtasks.map((s) => ({ id: s.id ?? null, title: s.title, completed: Boolean(s.completed) }))
+        )
+        initialTagIdsJsonRef.current = JSON.stringify(initialTags.map((t) => t.id).sort())
+        // Initialize snapshot synchronously before async getTaskTags so early cancel/typing checks work accurately
+        initialSnapshotRef.current = buildSnapshot({
+          title: task.title,
+          description: task.description || '',
+          date: task.date,
+          reminderTime: resolvedReminder,
+          priority: task.priority,
+          completed: Boolean(task.completed),
+          recurrence: task.recurrence || 'none',
+          subtasks: initialSubtasks,
+          selectedTags: initialTags,
+        })
+
+        // Skip redundant network tag fetch when offline; rely on hydrated task.tags
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          try {
+            const { data: taskTags, error: tagError } = await getTaskTags(task.id)
+            if (active && !tagError && taskTags && !tagsModifiedRef.current) {
+              setSelectedTags(taskTags)
+              initialTagIdsJsonRef.current = JSON.stringify(taskTags.map((t) => t.id).sort())
+              initialSnapshotRef.current = buildSnapshot({
+                title: task.title,
+                description: task.description || '',
+                date: task.date,
+                reminderTime: resolvedReminder,
+                priority: task.priority,
+                completed: Boolean(task.completed),
+                recurrence: task.recurrence || 'none',
+                subtasks: initialSubtasks,
+                selectedTags: taskTags,
+              })
+            }
+          } catch {
+            // Keep initialTags fallback
           }
-        } catch {
-          if (active) {
-            resolvedTags = task.tags || []
-            setSelectedTags(resolvedTags)
-          }
-        }
-        if (active) {
-          const parsedReminder = task.reminder_time
-            ? parseTaskReminderDateTime(task.date, task.reminder_time)
-            : null
-          initialSnapshotRef.current = buildSnapshot({
-            title: task.title,
-            description: task.description || '',
-            date: task.date,
-            reminderTime: parsedReminder ? format(parsedReminder, 'HH:mm') : '',
-            priority: task.priority,
-            completed: Boolean(task.completed),
-            recurrence: task.recurrence || 'none',
-            subtasks: toSubtaskDrafts(existingSubtasks),
-            selectedTags: resolvedTags,
-          })
         }
       } else if (defaultDate) {
         setTitle('')
@@ -142,6 +186,8 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setRecurrence('none')
         setSubtasks([])
         setSelectedTags([])
+        initialSubtasksJsonRef.current = '[]'
+        initialTagIdsJsonRef.current = '[]'
         initialSnapshotRef.current = buildSnapshot({
           title: '',
           description: '',
@@ -165,6 +211,8 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setRecurrence('none')
         setSubtasks([])
         setSelectedTags([])
+        initialSubtasksJsonRef.current = '[]'
+        initialTagIdsJsonRef.current = '[]'
         initialSnapshotRef.current = buildSnapshot({
           title: '',
           description: '',
@@ -182,6 +230,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         setEditingSubtaskKey(null)
         setEditingSubtaskTitle('')
         setTitleError(null)
+        setDateError(null)
         setSaveError(null)
         setConfirmingDelete(false)
         setConfirmingDiscard(false)
@@ -189,14 +238,12 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
       }
     }
 
-    if (isOpen) {
-      loadData()
-    }
+    void loadData()
     return () => {
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task?.id, defaultDate, defaultTime, isOpen])
+  }, [task?.id, task?.version, defaultDate, defaultTime, isOpen])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -206,10 +253,28 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
       return
     }
     setTitleError(null)
+    if (!isValidDateString(date)) {
+      setDateError('Please enter a valid date')
+      return
+    }
+    setDateError(null)
 
     setSaving(true)
     setSaveError(null)
     try {
+      const currentSubtasksJson = JSON.stringify(
+        subtasks.map((s) => ({ id: s.id ?? null, title: s.title, completed: Boolean(s.completed) }))
+      )
+      const currentTagIdsJson = JSON.stringify(selectedTags.map((t) => t.id).sort())
+      const subtasksArg =
+        !task || currentSubtasksJson !== initialSubtasksJsonRef.current
+          ? toSubtasksPayload(subtasks)
+          : undefined
+      const tagsArg =
+        !task || currentTagIdsJson !== initialTagIdsJsonRef.current
+          ? selectedTags
+          : undefined
+
       await onSave({
         ...(task && { id: task.id, version: task.version }),
         title: title.trim(),
@@ -222,7 +287,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
         priority: priority ?? null,
         recurrence: recurrence === 'none' ? null : recurrence,
         recurrence_parent_id: task?.recurrence_parent_id || null,
-      }, toSubtasksPayload(subtasks), selectedTags)
+      }, subtasksArg, tagsArg)
 
       forceClose()
     } catch (err: unknown) {
@@ -239,6 +304,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     if (saving) return // Prevent closing while saving
     setSaveError(null)
     setTitleError(null)
+    setDateError(null)
     setConfirmingDiscard(false)
     setTitle('')
     setDescription('')
@@ -358,10 +424,18 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
     setEditingSubtaskTitle('')
   }
 
-  const cancelSubtaskEdit = () => {
+  const cancelSubtaskEdit = useCallback(() => {
+    const cancelledKey = editingSubtaskKey
     setEditingSubtaskKey(null)
     setEditingSubtaskTitle('')
-  }
+    if (cancelledKey) {
+      requestAnimationFrame(() => {
+        modalRef.current
+          ?.querySelector<HTMLElement>(`[data-subtask-edit="${cancelledKey}"]`)
+          ?.focus()
+      })
+    }
+  }, [editingSubtaskKey])
 
   const handleEscapeOrClose = useCallback(() => {
     if (saving || deleting) return
@@ -374,7 +448,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
       return
     }
     handleClose()
-  }, [saving, deleting, confirmingDiscard, editingSubtaskKey, handleClose])
+  }, [saving, deleting, confirmingDiscard, editingSubtaskKey, cancelSubtaskEdit, handleClose])
 
   useModalFocusTrap(isOpen, modalRef, handleEscapeOrClose, titleInputRef)
 
@@ -555,10 +629,19 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
                   onChange={(e) => {
                     setDate(e.target.value)
                     setIsDateUserEdited(true)
+                    if (dateError && isValidDateString(e.target.value)) {
+                      setDateError(null)
+                    }
                   }}
-                  className="input-base"
+                  aria-invalid={Boolean(dateError)}
+                  className={`input-base ${dateError ? 'border-red-500 dark:border-red-500' : ''}`}
                   required
                 />
+                {dateError && (
+                  <p className="text-xs text-red-600 dark:text-red-400 mt-1" role="alert">
+                    {dateError}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -661,11 +744,18 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
             <TagPicker
               selectedTags={selectedTags}
               availableTags={tags}
-              onTagAdd={(tag) => setSelectedTags(prev => prev.some(t => t.id === tag.id) ? prev : [...prev, tag])}
-              onTagRemove={(tagId) => setSelectedTags(prev => prev.filter(t => t.id !== tagId))}
+              onTagAdd={(tag) => {
+                tagsModifiedRef.current = true
+                setSelectedTags(prev => prev.some(t => t.id === tag.id) ? prev : [...prev, tag])
+              }}
+              onTagRemove={(tagId) => {
+                tagsModifiedRef.current = true
+                setSelectedTags(prev => prev.filter(t => t.id !== tagId))
+              }}
               onTagCreate={async (name, color) => {
                 const result = await createTag(name, color)
                 if (result.data) {
+                  tagsModifiedRef.current = true
                   setSelectedTags(prev => [...prev, result.data!])
                 }
                 return result
@@ -680,6 +770,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
               onTagDelete={async (id) => {
                 const result = await deleteTag(id)
                 if (!result.error) {
+                  tagsModifiedRef.current = true
                   setSelectedTags(prev => prev.filter(t => t.id !== id))
                 }
                 return result
@@ -742,6 +833,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
                           ) : (
                             <button
                               type="button"
+                              data-subtask-edit={subtask.clientKey}
                               onClick={() => startEditingSubtask(subtask)}
                               aria-label={`Edit checklist item: ${subtaskTitle}`}
                               className={`flex-1 min-w-0 text-left text-sm truncate rounded px-1 py-0.5 hover:bg-gray-200/60 dark:hover:bg-gray-800/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${subtask.completed ? 'line-through text-gray-500' : ''}`}
@@ -906,7 +998,14 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
                 <button
                   type="button"
                   disabled={saving || deleting}
-                  onClick={() => onFocusTask(task.id)}
+                  onClick={() => {
+                    if (isDirty()) {
+                      setConfirmingDelete(false)
+                      setConfirmingDiscard(true)
+                      return
+                    }
+                    onFocusTask(task.id)
+                  }}
                   aria-label="Focus on this task"
                   className="px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded transition-colors"
                 >

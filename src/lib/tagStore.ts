@@ -3,6 +3,7 @@ import { Tag, Task } from '@/types'
 export interface TagStoreState {
   tags: Tag[]
   loading: boolean
+  hasLoaded: boolean
   error: string | null
 }
 
@@ -39,9 +40,12 @@ export function upsertTagSorted(tags: Tag[], incoming: Tag): Tag[] {
 export function reconcileFilterTag(
   activeTagId: string | null,
   tags: Tag[],
-  loading: boolean
+  loading: boolean,
+  options?: { error?: string | null; hasLoaded?: boolean }
 ): string | null {
-  if (!activeTagId || loading) return activeTagId
+  if (!activeTagId || loading || options?.error || options?.hasLoaded === false) {
+    return activeTagId
+  }
   return tags.some((t) => t.id === activeTagId) ? activeTagId : null
 }
 
@@ -79,11 +83,13 @@ export function createTagStore(adapter: TagStoreAdapter) {
   let state: TagStoreState = {
     tags: [],
     loading: true,
+    hasLoaded: false,
     error: null,
   }
 
   const listeners = new Set<TagStoreListener>()
   let fetchSeq = 0
+  let storeEpoch = 0
   const inFlightCreates = new Set<string>()
   const inFlightUpdates = new Set<string>()
   const inFlightDeletes = new Set<string>()
@@ -110,27 +116,30 @@ export function createTagStore(adapter: TagStoreAdapter) {
 
   const reset = () => {
     fetchSeq += 1
+    storeEpoch += 1
     inFlightCreates.clear()
     inFlightUpdates.clear()
     inFlightDeletes.clear()
-    state = { tags: [], loading: false, error: null }
+    state = { tags: [], loading: false, hasLoaded: false, error: null }
     notify()
   }
 
   const fetchTags = async () => {
     const reqSeq = ++fetchSeq
+    const opEpoch = storeEpoch
     setState((prev) => ({ ...prev, loading: true, error: null }))
     try {
       const { data, error } = await adapter.fetchTags()
-      if (reqSeq !== fetchSeq) return
+      if (reqSeq !== fetchSeq || opEpoch !== storeEpoch) return
       if (error) throw error
       setState(() => ({
         tags: sortTags(data || []),
         loading: false,
+        hasLoaded: true,
         error: null,
       }))
     } catch (error: unknown) {
-      if (reqSeq !== fetchSeq) return
+      if (reqSeq !== fetchSeq || opEpoch !== storeEpoch) return
       console.error('Error fetching tags:', error)
       setState((prev) => ({
         ...prev,
@@ -150,16 +159,20 @@ export function createTagStore(adapter: TagStoreAdapter) {
       return { data: null, error: new Error('Tag creation already in progress') }
     }
     inFlightCreates.add(lockKey)
+    const opEpoch = storeEpoch
 
     try {
       const { data, error } = await adapter.createTag(name, color)
       if (error) throw error
       if (!data) throw new Error('Failed to create tag')
-      setState((prev) => ({
-        ...prev,
-        tags: upsertTagSorted(prev.tags, data),
-        error: null,
-      }))
+      if (opEpoch === storeEpoch) {
+        setState((prev) => ({
+          ...prev,
+          tags: upsertTagSorted(prev.tags, data),
+          hasLoaded: true,
+          error: null,
+        }))
+      }
       return { data, error: null }
     } catch (error: unknown) {
       console.error('Error creating tag:', error)
@@ -174,6 +187,7 @@ export function createTagStore(adapter: TagStoreAdapter) {
       return { data: null, error: new Error('Tag update already in progress') }
     }
     inFlightUpdates.add(id)
+    const opEpoch = storeEpoch
 
     const previousTag = state.tags.find((t) => t.id === id)
     if (previousTag) {
@@ -195,15 +209,17 @@ export function createTagStore(adapter: TagStoreAdapter) {
       })
       if (error) throw error
       if (!data) throw new Error('Failed to update tag')
-      setState((prev) => ({
-        ...prev,
-        tags: upsertTagSorted(prev.tags, data),
-        error: null,
-      }))
+      if (opEpoch === storeEpoch) {
+        setState((prev) => ({
+          ...prev,
+          tags: upsertTagSorted(prev.tags, data),
+          error: null,
+        }))
+      }
       return { data, error: null }
     } catch (error: unknown) {
       console.error('Error updating tag:', error)
-      if (previousTag) {
+      if (previousTag && opEpoch === storeEpoch) {
         setState((prev) => ({
           ...prev,
           tags: upsertTagSorted(prev.tags, previousTag),
@@ -220,6 +236,7 @@ export function createTagStore(adapter: TagStoreAdapter) {
       return { error: new Error('Tag deletion already in progress') }
     }
     inFlightDeletes.add(id)
+    const opEpoch = storeEpoch
 
     const previousTag = state.tags.find((t) => t.id === id)
     setState((prev) => ({
@@ -233,7 +250,7 @@ export function createTagStore(adapter: TagStoreAdapter) {
       return { error: null }
     } catch (error: unknown) {
       console.error('Error deleting tag:', error)
-      if (previousTag) {
+      if (previousTag && opEpoch === storeEpoch) {
         setState((prev) => ({
           ...prev,
           tags: upsertTagSorted(prev.tags, previousTag),
