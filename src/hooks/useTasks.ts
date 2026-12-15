@@ -1186,7 +1186,7 @@ export function useTasks(
         return { data: null, error }
       }
 
-      if (data && !inFlightDeletes.current.has(id)) {
+      if (data && !inFlightDeletes.current.has(id) && updateTaskSeqRef.current.get(id) === updateSeq) {
         const updated = data as Task
         const mergedUpdated: Task = {
           ...(targetTask || {}),
