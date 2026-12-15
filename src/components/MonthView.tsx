@@ -34,6 +34,7 @@ interface CalendarDayProps {
   onTaskToggle: (id: string, completed: boolean) => void
   onAddTask: (date: string) => void
   onSelectDay?: (dateStr: string) => void
+  onTaskDelete?: (id: string) => void
   sortByPriority?: boolean
 }
 
@@ -41,9 +42,10 @@ interface MonthTaskItemProps {
   task: Task
   onEdit: (task: Task) => void
   onToggle: (id: string, completed: boolean) => void
+  onDelete?: (task: Task) => void
 }
 
-function MonthTaskItem({ task, onEdit, onToggle }: MonthTaskItemProps) {
+function MonthTaskItem({ task, onEdit, onToggle, onDelete }: MonthTaskItemProps) {
   const {
     attributes,
     listeners,
@@ -149,11 +151,25 @@ function MonthTaskItem({ task, onEdit, onToggle }: MonthTaskItemProps) {
           {task.priority === 'high' ? '!!!' : task.priority === 'medium' ? '!!' : '!'}
         </span>
       )}
+      {onDelete && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onDelete(task)
+          }}
+          className="opacity-60 sm:opacity-0 sm:group-hover/task:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 p-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+          aria-label={`Delete task: ${task.title}`}
+          title="Delete task"
+        >
+          <span className="material-symbols-outlined text-[12px]" aria-hidden="true">close</span>
+        </button>
+      )}
     </div>
   )
 }
 
-function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAddTask, onSelectDay, sortByPriority = false }: CalendarDayProps) {
+function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAddTask, onSelectDay, onTaskDelete, sortByPriority = false }: CalendarDayProps) {
   const [expanded, setExpanded] = useState(false)
   const dateStr = format(date, 'yyyy-MM-dd')
   const isCurrentMonth = isSameMonth(date, currentMonth)
@@ -222,6 +238,7 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
               task={task}
               onEdit={onTaskEdit}
               onToggle={onTaskToggle}
+              onDelete={onTaskDelete ? (t) => onTaskDelete(t.id) : undefined}
             />
           ))}
         </SortableContext>
@@ -562,6 +579,7 @@ export default function MonthView({
                   onTaskToggle={onTaskToggle}
                   onAddTask={onAddTask}
                   onSelectDay={onSelectDay}
+                  onTaskDelete={(id) => setPendingDeleteTask({ id, title: tasks.find(t => t.id === id)?.title || 'Task' })}
                   sortByPriority={sortByPriority}
                 />
               ))}

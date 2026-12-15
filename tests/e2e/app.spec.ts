@@ -1637,5 +1637,32 @@ test.describe('App smoke tests', () => {
     await sortBtn.click()
     await expect(page.getByRole('button', { name: 'Disable priority sorting' })).toHaveText('Sorted: Priority')
   })
+
+  test('MonthView supports direct task deletion and Planner preserves view across Settings roundtrip', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Month Delete ${Date.now()}`
+    expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
+
+    await page.locator('button[aria-label="Month view"]').click()
+    await expect(page.locator('button[aria-label="Month view"]')).toHaveAttribute('aria-pressed', 'true')
+
+    // Navigate to Settings and back; Month view should be preserved
+    await page.getByRole('link', { name: 'Settings' }).click()
+    await expect(page).toHaveURL(/\/settings/)
+    await page.getByRole('link', { name: 'Back to Planner' }).click()
+    await expect(page).toHaveURL(/\/planner/)
+    await expect(page.locator('button[aria-label="Month view"]')).toHaveAttribute('aria-pressed', 'true')
+
+    // Direct delete from MonthView task item
+    const deleteBtn = page.getByRole('region', { name: 'Monthly calendar' }).locator(`button[aria-label="Delete task: ${taskTitle}"]`)
+    await expect(deleteBtn).toBeVisible()
+    await deleteBtn.click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
+  })
 })
 
