@@ -4,7 +4,7 @@ import EmptyState from './EmptyState'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { format, isToday } from 'date-fns'
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 
 interface DayColumnProps {
   date: Date
@@ -34,6 +34,8 @@ const DayColumn = memo(function DayColumn({
   })
 
   const today = isToday(date)
+
+  const taskIds = useMemo(() => tasks.map(t => t.id), [tasks])
 
   return (
     <div
@@ -75,7 +77,7 @@ const DayColumn = memo(function DayColumn({
       </div>
 
       <div className="p-2 sm:p-2 md:p-3 flex-1 min-h-0 overflow-y-auto">
-        <SortableContext items={tasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
           {tasks.map((task) => (
             <TaskCard
               key={task.id}

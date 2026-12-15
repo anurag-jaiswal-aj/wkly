@@ -685,12 +685,12 @@ export function useOfflineQueue(
   }, [])
 
   const discardFailedItems = useCallback(() => {
-    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current) return
+    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current || syncingRef.current) return
     setQueue((prev) => prev.filter((item) => item.status !== 'failed'))
   }, [])
 
   const discardQueueItem = useCallback((id: string) => {
-    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current) return
+    if (!storageKeyRef.current || hydratedKeyRef.current !== storageKeyRef.current || syncingRef.current) return
     setQueue((prev) => prev.filter((item) => item.id !== id))
   }, [])
 

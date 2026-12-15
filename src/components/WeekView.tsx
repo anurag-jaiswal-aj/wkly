@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Task } from '@/types'
 import DayColumn from './DayColumn'
 import {
@@ -71,15 +71,29 @@ export default function WeekView({
     })
   )
 
-  const days = Array.from({ length: 7 }, (_, i) => {
-    return addDays(startOfWeek(weekStart, { weekStartsOn: 1 }), i)
-  })
+  const weekStartKey = format(startOfWeek(weekStart, { weekStartsOn: 1 }), 'yyyy-MM-dd')
+  const days = useMemo(() => {
+    const start = startOfWeek(weekStart, { weekStartsOn: 1 })
+    return Array.from({ length: 7 }, (_, i) => addDays(start, i))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weekStartKey])
 
-  const getTasksForDate = (date: Date) => {
-    const dateStr = format(date, 'yyyy-MM-dd')
-    const dayTasks = tasks.filter((task) => task.date === dateStr)
-    return sortByPriority ? sortTasksByPriority(dayTasks) : sortTasks(dayTasks)
-  }
+  const tasksByDate = useMemo(() => {
+    const map = new Map<string, Task[]>()
+    for (const day of days) {
+      map.set(format(day, 'yyyy-MM-dd'), [])
+    }
+    for (const task of tasks) {
+      const bucket = map.get(task.date)
+      if (bucket) bucket.push(task)
+    }
+    for (const [key, dayTasks] of map.entries()) {
+      map.set(key, sortByPriority ? sortTasksByPriority(dayTasks) : sortTasks(dayTasks))
+    }
+    return map
+  }, [days, tasks, sortByPriority])
+
+  const dndAnnouncements = useMemo(() => createDndAnnouncements(tasks), [tasks])
 
   const weekGridRef = useRef<HTMLDivElement>(null)
 
@@ -147,7 +161,7 @@ export default function WeekView({
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
-          accessibility={{ announcements: createDndAnnouncements(tasks) }}
+          accessibility={{ announcements: dndAnnouncements }}
         >
           <div
             ref={weekGridRef}
@@ -155,19 +169,22 @@ export default function WeekView({
             aria-label="Weekly schedule"
             className="h-full xl:grid xl:grid-cols-7 xl:divide-x xl:divide-gray-200 dark:xl:divide-gray-800 flex overflow-x-auto snap-x snap-mandatory scroll-smooth"
           >
-            {days.map((day) => (
-              <DayColumn
-                key={day.toISOString()}
-                date={day}
-                tasks={getTasksForDate(day)}
-                onTaskEdit={onTaskEdit}
-                onTaskToggle={onTaskToggle}
-                onTaskDelete={onTaskDelete}
-                onToggleSubtask={onToggleSubtask}
-                onAddTask={onAddTask}
-                showDatesOnTasks={isSearching}
-              />
-            ))}
+            {days.map((day) => {
+              const dateKey = format(day, 'yyyy-MM-dd')
+              return (
+                <DayColumn
+                  key={dateKey}
+                  date={day}
+                  tasks={tasksByDate.get(dateKey) ?? []}
+                  onTaskEdit={onTaskEdit}
+                  onTaskToggle={onTaskToggle}
+                  onTaskDelete={onTaskDelete}
+                  onToggleSubtask={onToggleSubtask}
+                  onAddTask={onAddTask}
+                  showDatesOnTasks={isSearching}
+                />
+              )
+            })}
           </div>
 
           <DragOverlay>

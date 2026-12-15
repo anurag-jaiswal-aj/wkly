@@ -230,7 +230,7 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
             aria-label={`Delete task: ${task.title}`}
             title="Delete task"
           >
-            <span className="material-symbols-outlined text-xl">close</span>
+            <span className="material-symbols-outlined text-xl" aria-hidden="true">close</span>
           </button>
         </div>
       </div>

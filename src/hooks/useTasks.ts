@@ -625,11 +625,13 @@ export function useTasks(
             onApplyEvents: async () => {
               const res = await fetchTasksRef.current({ background: true })
               if (!res.success) throw res.error ?? new Error('Snapshot sync failed')
+              sliceOptionsRef.current?.onSliceRefetch?.()
               syncedViaCallback = true
             },
             onSnapshotResync: async () => {
               const res = await fetchTasksRef.current({ background: true })
               if (!res.success) throw res.error ?? new Error('Snapshot resync failed')
+              sliceOptionsRef.current?.onSliceRefetch?.()
               syncedViaCallback = true
             },
           })
@@ -647,6 +649,7 @@ export function useTasks(
       } catch {
         if (isMounted && prevUserIdRef.current === activeUserId && !options?.onlyOnSyncedOutbox) {
           await fetchTasksRef.current({ background: true })
+          sliceOptionsRef.current?.onSliceRefetch?.()
           if (isMounted && prevUserIdRef.current === activeUserId) {
             setRealtimeTick((t) => t + 1)
           }
@@ -1153,7 +1156,15 @@ export function useTasks(
           ? sortTasks(upsertTaskInList(prevTasks, targetTask, { allowLowerVersion: true }))
           : prevTasks.filter(t => t.id !== id)
       })
-      sliceOptionsRef.current?.onSliceTaskUpsert?.(targetTask, { allowLowerVersion: true })
+      const existingSliceTask = sliceOptionsRef.current?.extraTasksRef?.current.find(t => t.id === id)
+      if (
+        !existingSliceTask ||
+        typeof existingSliceTask.version !== 'number' ||
+        typeof targetTask.version !== 'number' ||
+        existingSliceTask.version <= targetTask.version
+      ) {
+        sliceOptionsRef.current?.onSliceTaskUpsert?.(targetTask, { allowLowerVersion: true })
+      }
     }
 
     try {
@@ -1389,7 +1400,15 @@ export function useTasks(
             ? sortTasks(upsertTaskInList(prev, previousTask, { allowLowerVersion: true }))
             : prev.filter(t => t.id !== id)
         )
-        sliceOptionsRef.current?.onSliceTaskUpsert?.(previousTask, { allowLowerVersion: true })
+        const existingSliceTask = sliceOptionsRef.current?.extraTasksRef?.current.find(t => t.id === id)
+        if (
+          !existingSliceTask ||
+          typeof existingSliceTask.version !== 'number' ||
+          typeof previousTask.version !== 'number' ||
+          existingSliceTask.version <= previousTask.version
+        ) {
+          sliceOptionsRef.current?.onSliceTaskUpsert?.(previousTask, { allowLowerVersion: true })
+        }
       } else {
         setTasks(prev => prev.map(t => (t.id === id ? { ...t, completed: !completed } : t)))
         sliceOptionsRef.current?.onSliceTaskPatch?.(id, { completed: !completed })
