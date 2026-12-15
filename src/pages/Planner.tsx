@@ -118,7 +118,26 @@ export default function Planner() {
     return 'week'
   })
 
+  const prevStorageKeyRef = useRef<string>(viewStorageKey)
+
   useEffect(() => {
+    if (prevStorageKeyRef.current !== viewStorageKey) {
+      prevStorageKeyRef.current = viewStorageKey
+      try {
+        const savedView = sessionStorage.getItem(viewStorageKey)
+        if (savedView === 'week' || savedView === 'month' || savedView === 'day') {
+          setViewMode(savedView)
+        }
+        const savedDate = sessionStorage.getItem(dateStorageKey)
+        if (savedDate) {
+          const parsed = parseISO(savedDate)
+          if (!isNaN(parsed.getTime())) setWeekStart(parsed)
+        }
+      } catch {
+        // Ignore storage failures
+      }
+      return
+    }
     try {
       sessionStorage.setItem(viewStorageKey, viewMode)
       sessionStorage.setItem(dateStorageKey, format(weekStart, 'yyyy-MM-dd'))
@@ -596,7 +615,7 @@ export default function Planner() {
             const updatedResult = result.data as Task | null | undefined
             if (updatedResult && typeof updatedResult.version === 'number') {
               nextExpectedVersion = updatedResult.version
-            } else if (typeof nextExpectedVersion === 'number' && (typeof navigator === 'undefined' || navigator.onLine)) {
+            } else if (typeof nextExpectedVersion === 'number') {
               nextExpectedVersion += 1
             }
           }
