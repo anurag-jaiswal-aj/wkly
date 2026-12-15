@@ -102,10 +102,15 @@ export function useReminderChecker(
           inMemoryNotifiedRef.current.add(notifiedKey)
           return
         }
-        inMemoryNotifiedRef.current.add(notifiedKey)
-        onReminderRef.current(task)
-        localStorage.setItem(notifiedKey, 'true')
+      } catch {
+        // Ignore storage read failures in private browsing
+      }
 
+      inMemoryNotifiedRef.current.add(notifiedKey)
+      onReminderRef.current(task)
+
+      try {
+        localStorage.setItem(notifiedKey, 'true')
         if (scheduleCleanup) {
           const timeoutId = setTimeout(() => {
             cleanupTimeouts.delete(timeoutId)
@@ -118,9 +123,7 @@ export function useReminderChecker(
           cleanupTimeouts.add(timeoutId)
         }
       } catch {
-        // In private mode or quota exceeded, still deduplicate in memory
-        inMemoryNotifiedRef.current.add(notifiedKey)
-        onReminderRef.current(task)
+        // In private mode or quota exceeded, in-memory deduplication still prevents duplicates
       }
     }
 
@@ -154,7 +157,7 @@ export function useReminderChecker(
               const hour = now.getHours()
               const minute = now.getMinutes()
 
-              if (hour === 9 && minute === 0) {
+              if (hour === 9 && minute < 5) {
                 const notifiedKey = `wkly_daily_${userId || 'anon'}_${task.id}-${task.date}`
                 deliverOnce(notifiedKey, task, false)
               }

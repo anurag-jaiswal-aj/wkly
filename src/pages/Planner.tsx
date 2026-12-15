@@ -1202,7 +1202,10 @@ export default function Planner() {
               onClick={() => {
                 const next = !showTodayOnly
                 setShowTodayOnly(next)
-                if (next) setShowOverdueOnly(false)
+                if (next) {
+                  setShowOverdueOnly(false)
+                  setWeekStart(new Date())
+                }
               }}
               aria-label={showTodayOnly ? 'Show all days' : 'Show only today'}
               aria-pressed={showTodayOnly}

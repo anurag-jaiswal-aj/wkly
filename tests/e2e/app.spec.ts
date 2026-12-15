@@ -1495,5 +1495,84 @@ test.describe('App smoke tests', () => {
     await page.locator(`button[aria-label="Mark \\"${title}\\" as complete"]`).click()
     await expect(page.locator(`button[aria-label="Edit task: ${title}"]`)).toHaveCount(1)
   })
+
+  test('TaskModal parses natural-language dates when opened with defaultDate and saves unsubmitted subtask draft', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const tomorrowIso = localIso(1)
+    await page.getByRole('button', { name: 'New task' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+
+    const titleText = `Dentist tomorrow at 2pm high priority`
+    await dialog.locator('#title').fill(titleText)
+    await expect(dialog.locator('input[type="date"]')).toHaveValue(tomorrowIso)
+    await expect(dialog.getByRole('button', { name: 'High' })).toHaveAttribute('aria-pressed', 'true')
+
+    // Type a checklist item without pressing Enter and click Create directly
+    await dialog.getByPlaceholder('Add a checklist item...').fill('Bring insurance card')
+    await dialog.getByRole('button', { name: /^(Save|Create)$/i }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Verify task is rendered with saved subtask and tomorrow's date
+    const editBtn = page.locator(`button[aria-label="Edit task: ${titleText}"]`)
+    await expect(editBtn).toBeVisible()
+    await editBtn.click()
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('input[type="date"]')).toHaveValue(tomorrowIso)
+    await expect(dialog.getByText('Bring insurance card')).toBeVisible()
+  })
+
+  test('Today Only filter navigates back to today when activated from another period', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+    await expect(page.getByRole('button', { name: 'New task' })).toBeVisible()
+
+    const todayTitle = `Today Filter Target ${Date.now()}`
+    await page.getByRole('button', { name: 'New task' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('#title').fill(todayTitle)
+    await dialog.getByRole('button', { name: /^(Save|Create)$/i }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator(`button[aria-label="Edit task: ${todayTitle}"]`)).toBeVisible()
+
+    // Navigate to next week so today is outside the visible week
+    await page.getByRole('button', { name: 'Next period' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${todayTitle}"]`)).toHaveCount(0)
+
+    // Activate Today Only — should jump calendar back to today and display today's task
+    await page.getByRole('button', { name: 'Show only today' }).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${todayTitle}"]`)).toBeVisible()
+  })
+
+  test('FocusMode Total Tasks counter includes pinned non-today task when today has zero tasks', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const futureIso = localIso(2)
+    const title = `Pinned Future Counter ${Date.now()}`
+    await page.getByRole('button', { name: 'New task' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('#title').fill(title)
+    await dialog.locator('input[type="date"]').fill(futureIso)
+    await dialog.getByRole('button', { name: /^(Save|Create)$/i }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    await dialog.getByRole('button', { name: 'Focus on this task' }).click()
+    const focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
+    await expect(focusDialog.getByText(`Focusing on: ${title}`)).toBeVisible()
+
+    // Total Tasks (1) must match Remaining (1) rather than showing 0
+    const totalCard = focusDialog.locator('div.card', { hasText: 'Total Tasks' })
+    await expect(totalCard.locator('div').first()).toHaveText('1')
+  })
 })
 

@@ -490,7 +490,7 @@ export default function FocusMode({
         {/* Today's Progress */}
         <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-8">
           <div className="card p-3 sm:p-4 text-center">
-            <div className="text-2xl sm:text-3xl font-light mb-1">{todayTasks.length}</div>
+            <div className="text-2xl sm:text-3xl font-light mb-1">{visibleTasks.length}</div>
             <div className="text-[11px] sm:text-xs text-gray-500 uppercase tracking-wider">
               Total Tasks
             </div>

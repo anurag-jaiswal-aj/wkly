@@ -815,7 +815,7 @@ test.describe('Isolated Local Workspace Preview', () => {
   })
 
   test('Milestone 6B: calendar layout, untimed + Add date prepopulation, navigation, and responsive screenshots', async ({ page }) => {
-    const MILESTONE_6B_DIR = path.resolve('docs/frontend-audit/milestone-6b')
+    const MILESTONE_6B_DIR = path.resolve('test-results/e2e-screenshots/milestone-6b')
     fs.mkdirSync(MILESTONE_6B_DIR, { recursive: true })
 
     await setupHermeticNetwork(page)
@@ -879,7 +879,7 @@ test.describe('Isolated Local Workspace Preview', () => {
   })
 
   test('Milestone 6C: task lifecycle (create from Day/Week/Month, edit+cancel, edit+save date, complete/reopen, delete) & 3-view consistency', async ({ page }) => {
-    const MILESTONE_6C_DIR = path.resolve('docs/frontend-audit/milestone-6c')
+    const MILESTONE_6C_DIR = path.resolve('test-results/e2e-screenshots/milestone-6c')
     fs.mkdirSync(MILESTONE_6C_DIR, { recursive: true })
 
     await page.clock.install({ time: new Date('2026-12-02T10:00:00') })
@@ -978,7 +978,7 @@ test.describe('Isolated Local Workspace Preview', () => {
   })
 
   test('Milestone 6C: cross-day DnD, search/filter persistence across views, delete rollback, and responsive overflow', async ({ page }) => {
-    const MILESTONE_6C_DIR = path.resolve('docs/frontend-audit/milestone-6c')
+    const MILESTONE_6C_DIR = path.resolve('test-results/e2e-screenshots/milestone-6c')
     fs.mkdirSync(MILESTONE_6C_DIR, { recursive: true })
 
     await setupHermeticNetwork(page)
@@ -1050,7 +1050,7 @@ test.describe('Isolated Local Workspace Preview', () => {
   })
 
   test('Milestone 6D: keyboard navigation, modal focus restoration, Week/Month keyboard DnD + Escape cancel, and mobile touch interactions', async ({ page }) => {
-    const MILESTONE_6D_DIR = path.resolve('docs/frontend-audit/milestone-6d')
+    const MILESTONE_6D_DIR = path.resolve('test-results/e2e-screenshots/milestone-6d')
     fs.mkdirSync(MILESTONE_6D_DIR, { recursive: true })
 
     await setupHermeticNetwork(page)

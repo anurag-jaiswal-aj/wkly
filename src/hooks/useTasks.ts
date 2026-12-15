@@ -396,6 +396,9 @@ export function useTasks(
         setTasks(hydrated)
         setFetchError(null)
         setSearchTruncated(truncated)
+        hasLoadedSnapshotRef.current = true
+        hasFetchErrorRef.current = false
+        setHasInitialized(true)
         return { success: true }
       }
 
@@ -1240,10 +1243,17 @@ export function useTasks(
         return { error: error ?? new Error('Account switched') }
       }
 
-      // Targeted rollback on error: clear tombstone and re-insert into active scope
+      // Targeted rollback on error (unless PT404 already deleted elsewhere)
       if (error) {
-        rollbackDelete()
         const normalized = normalizeMutationError(error)
+        if (normalized.kind === 'not_found') {
+          if (previousTask) {
+            setTasks((prev) => detachSubtreeFromList(prev, id))
+            sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
+          }
+          return { error: null }
+        }
+        rollbackDelete()
         onErrorRef.current?.(
           normalized.kind === 'conflict'
             ? 'Task was modified elsewhere. Please refresh.'
