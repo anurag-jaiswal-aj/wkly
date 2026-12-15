@@ -13,7 +13,7 @@
     "ci:check": "npm run test:unit && npm run typecheck && npm run lint && npm run build && npm run staging:check",
     "test:workspace": "playwright test tests/e2e/workspace-preview.spec.ts",
     "test:workspace:headed": "playwright test tests/e2e/workspace-preview.spec.ts --headed",
-    "test:e2e:install": "npx playwright install",
+    "test:e2e:install": "npx playwright install chromium",
     "test:e2e": "playwright test",
     "preview": "vite preview",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"

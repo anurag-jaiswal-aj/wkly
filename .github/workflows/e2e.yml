@@ -32,6 +32,12 @@ jobs:
       - name: Unit Test Suites
         run: npm run test:unit
 
+      - name: Production Build Verification
+        run: npm run build
+
+      - name: Hosted Verification Safety Check
+        run: npm run staging:check
+
   e2e:
     name: Playwright Hermetic E2E
     needs: quality-gate
@@ -39,6 +45,9 @@ jobs:
     timeout-minutes: 20
     env:
       RUN_E2E: '1'
+      E2E_SERVER_MODE: 'preview'
+      VITE_SUPABASE_URL: https://hermetic-e2e.supabase.co
+      VITE_SUPABASE_ANON_KEY: hermetic-e2e-anon-key
     steps:
       - uses: actions/checkout@v4
 
@@ -52,26 +61,23 @@ jobs:
         run: npm ci
 
       - name: Build
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Run Playwright tests
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          PLAYWRIGHT_PORT: '5174'
-          PLAYWRIGHT_BASE_URL: http://localhost:5174
-        run: npx playwright test --reporter=list,github
+          PLAYWRIGHT_PORT: '5175'
+          PLAYWRIGHT_BASE_URL: http://localhost:5175
+        run: npx playwright test
 
       - name: Upload Playwright artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-artifacts
-          path: tests/e2e/artifacts/**
+          path: |
+            test-results/**
+            playwright-report/**
+            tests/e2e/artifacts/**

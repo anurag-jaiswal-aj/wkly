@@ -17,14 +17,9 @@ test.describe('App smoke tests', () => {
     await page.goto('/planner')
     await expect(page).toHaveTitle(/Wkly/)
 
-    // Ensure planner is ready and create a task if none exist, then open it
+    // Ensure planner is ready and create a task, then open it
     await utils.dismissOverlays(page)
-    let created = false
-    // Prefer seeding when service role key is available
-    if (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY) {
-      created = await utils.seedTask(page, creds.userId || null, 'e2e-smoke-task')
-    }
-    if (!created) created = await utils.createTaskQuickAdd(page, 'e2e-smoke-task')
+    const created = await utils.createTaskQuickAdd(page, 'e2e-smoke-task')
     expect(created).toBe(true)
 
     const taskCard = page.locator('button[aria-label^="Edit task: e2e-smoke-task"]').first()
@@ -46,11 +41,7 @@ test.describe('App smoke tests', () => {
 
     // Create task using helper
     await utils.dismissOverlays(page)
-    let created = false
-    if (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY) {
-      created = await utils.seedTask(page, creds.userId || null, 'E2E test task')
-    }
-    if (!created) created = await utils.createTaskQuickAdd(page, 'E2E test task')
+    const created = await utils.createTaskQuickAdd(page, 'E2E test task')
     expect(created).toBe(true)
 
     // Wait for creation notification
@@ -145,7 +136,7 @@ test.describe('App smoke tests', () => {
     await taskDialog.getByRole('button', { name: 'Focus on this task' }).click()
 
     // Focus Mode opens with the task already focused
-    const focusDialog = page.getByRole('dialog')
+    const focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
     await expect(focusDialog).toBeVisible()
     await expect(focusDialog.getByText(`Focusing on: ${title}`)).toBeVisible()
 
@@ -189,7 +180,7 @@ test.describe('App smoke tests', () => {
     await editDialog.getByRole('button', { name: 'Focus on this task' }).click()
 
     // Future task is visible and selected in Focus Mode
-    const focusDialog = page.getByRole('dialog')
+    const focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
     await expect(focusDialog).toBeVisible()
     await expect(focusDialog.getByText(`Focusing on: ${title}`)).toBeVisible()
 
@@ -229,7 +220,7 @@ test.describe('App smoke tests', () => {
     await expect(editDialog).toBeVisible()
     await editDialog.getByRole('button', { name: 'Focus on this task' }).click()
 
-    const focusDialog = page.getByRole('dialog')
+    const focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
     await expect(focusDialog).toBeVisible()
     await expect(focusDialog.getByText(`Focusing on: ${title}`)).toBeVisible()
 
@@ -1379,8 +1370,14 @@ test.describe('App smoke tests', () => {
     expect(await utils.createTaskQuickAdd(page, title)).toBe(true)
     await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByPlaceholder('Add a checklist item...').fill('Step One')
-    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(dialog.locator('#title')).toHaveValue(title)
+    const subtaskInput = dialog.getByPlaceholder('Add a checklist item...')
+    const addSubtaskBtn = dialog.getByRole('button', { name: 'Add', exact: true })
+    await expect(async () => {
+      await subtaskInput.fill('Step One')
+      await expect(addSubtaskBtn).toBeEnabled({ timeout: 500 })
+    }).toPass()
+    await addSubtaskBtn.click()
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toHaveCount(0)
 
@@ -1415,7 +1412,7 @@ test.describe('App smoke tests', () => {
     await page.locator(`button[aria-label="Edit task: ${todayTitle}"]`).click()
     const editDialog = page.getByRole('dialog')
     await editDialog.getByRole('button', { name: 'Focus on this task' }).click()
-    let focusDialog = page.getByRole('dialog')
+    let focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
     await expect(focusDialog.getByText(`Focusing on: ${todayTitle}`)).toBeVisible()
     await focusDialog.getByRole('button', { name: 'Exit Focus Mode' }).click()
     await expect(focusDialog).toHaveCount(0)
@@ -1438,7 +1435,7 @@ test.describe('App smoke tests', () => {
     // Navigate to next week so primaryCoversToday is false and fetchedTodayTasks is empty
     await page.getByRole('button', { name: 'Next period' }).click()
     await page.locator('button[aria-label="Enter focus mode"]').click()
-    focusDialog = page.getByRole('dialog')
+    focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
     try {
       await expect(focusDialog).toBeVisible()
       await expect(focusDialog.getByText("Loading today's tasks...")).toBeVisible()

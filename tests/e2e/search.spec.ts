@@ -11,11 +11,7 @@ test.describe('Search functionality', () => {
 
     // Create a unique task for searching
     const uniqueTitle = `SearchableTask-${Date.now()}`
-    let created = false
-    if (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY) {
-      created = await utils.seedTask(page, creds.userId || null, uniqueTitle)
-    }
-    if (!created) created = await utils.createTaskQuickAdd(page, uniqueTitle)
+    const created = await utils.createTaskQuickAdd(page, uniqueTitle)
     expect(created).toBe(true)
 
     // Wait for task to be visible

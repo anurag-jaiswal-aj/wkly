@@ -231,13 +231,17 @@ test.describe('Wkly Phase 4.2.4.1: DnD Focus Restoration E2E', () => {
 
   test('4. MonthView: task moved to another date using keyboard', async ({ page }) => {
     const today = new Date()
-    const todayStr = format(today, 'yyyy-MM-dd')
+    // Ensure seeded date is in the current month and not Sunday so ArrowRight moves right
+    const sourceDay = today.getDay() === 0
+      ? addDays(today, today.getDate() > 1 ? -1 : 1)
+      : today
+    const sourceDateStr = format(sourceDay, 'yyyy-MM-dd')
 
     const initialTasks: Task[] = [
       {
         id: 'month-task-1',
         title: 'Month Milestone Task',
-        date: todayStr,
+        date: sourceDateStr,
         completed: false,
         order_index: 0,
       },
@@ -252,7 +256,8 @@ test.describe('Wkly Phase 4.2.4.1: DnD Focus Restoration E2E', () => {
     await expect(monthBtn).toHaveClass(/bg-white|dark:bg-black/)
     await page.waitForTimeout(200)
 
-    const handle = page.locator('button[data-task-id="month-task-1"]')
+    const monthlyCalendar = page.getByRole('region', { name: 'Monthly calendar' })
+    const handle = monthlyCalendar.locator('button[data-task-id="month-task-1"]')
     await expect(handle).toBeVisible()
     await handle.focus()
     await expect(handle).toBeFocused()
@@ -265,9 +270,18 @@ test.describe('Wkly Phase 4.2.4.1: DnD Focus Restoration E2E', () => {
     await page.keyboard.press('ArrowRight')
     await page.waitForTimeout(100)
 
-    // Drop
+    // Drop and verify OCC RPC persists the date change
+    const reorderPromise = page.waitForResponse(
+      (res) => res.url().includes('/rest/v1/rpc/reorder_tasks_occ') && res.request().method() === 'POST',
+    )
     await page.keyboard.press('Space')
-    await page.waitForTimeout(300)
+    const reorderRes = await reorderPromise
+    expect(reorderRes.status()).toBe(200)
+
+    const payload = reorderRes.request().postDataJSON() as { p_updates?: Array<{ id: string; date: string }> } | null
+    const movedUpdate = payload?.p_updates?.find((u) => u.id === 'month-task-1')
+    expect(movedUpdate).toBeDefined()
+    expect(movedUpdate?.date).not.toBe(sourceDateStr)
 
     // Assert focus returns to moved task
     await expect(async () => {
@@ -275,7 +289,7 @@ test.describe('Wkly Phase 4.2.4.1: DnD Focus Restoration E2E', () => {
       expect(activeTaskId).toBe('month-task-1')
     }).toPass({ timeout: 5000 })
 
-    await expect(page.locator('button[data-task-id="month-task-1"]')).toBeFocused()
+    await expect(handle).toBeFocused()
   })
 
   test('5. Escape cancellation: lift task with Space, move with arrows, press Escape; assert focus returns to original task', async ({ page }) => {

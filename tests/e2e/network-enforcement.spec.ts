@@ -41,6 +41,7 @@ test.describe('Browser Network Enforcement & Hermetic Isolation (Sprint 0 - Phas
     expect(classifyRequestUrl('http://127.0.0.1.nip.io/auth/v1/user').category).toBe('blocked')
 
     // 6. Malformed, protocol-relative, and non-HTTP(S) URLs (MUST BE BLOCKED)
+    expect(classifyRequestUrl('https://placeholder.supabase.co/evil').category).toBe('blocked')
     expect(classifyRequestUrl('//attacker.org/auth/v1/user').category).toBe('blocked')
     expect(classifyRequestUrl('//supabase.co/auth/v1/user').category).toBe('blocked')
     expect(classifyRequestUrl('javascript:alert(1)').category).toBe('blocked')
@@ -142,6 +143,7 @@ test.describe('Browser Network Enforcement & Hermetic Isolation (Sprint 0 - Phas
 
   test('subdomain attack vectors (https://localhost.evil.com) are aborted by client', async ({ page }) => {
     await createAndSignInTestUser(page)
+    clearBlockedRequests(page)
 
     const failedRequests: { url: string; failure: string | null }[] = []
     page.on('requestfailed', (req: Request) => {
@@ -164,6 +166,7 @@ test.describe('Browser Network Enforcement & Hermetic Isolation (Sprint 0 - Phas
     const failure = failedRequests.find(r => r.url.includes('localhost.evil.com'))
     expect(failure).toBeDefined()
     expect(failure?.failure).toContain('net::ERR_BLOCKED_BY_CLIENT')
+    expect(getBlockedRequests(page).some(b => b.url.includes('localhost.evil.com'))).toBe(true)
   })
 
   test('legitimate Supabase Cloud endpoints are mocked hermetically', async ({ page }) => {
@@ -180,6 +183,7 @@ test.describe('Browser Network Enforcement & Hermetic Isolation (Sprint 0 - Phas
         },
       ],
     })
+    clearBlockedRequests(page)
 
     const response = await page.evaluate(async () => {
       const res = await fetch('https://placeholder.supabase.co/rest/v1/tasks?select=*', {
@@ -195,6 +199,64 @@ test.describe('Browser Network Enforcement & Hermetic Isolation (Sprint 0 - Phas
     expect(Array.isArray(response.data)).toBe(true)
     expect(response.data.length).toBeGreaterThan(0)
     expect(response.data[0].title).toBe('Cloud Mock Task')
+    expect(getBlockedRequests(page)).toHaveLength(0)
+  })
+
+  test('direct REST DML is rejected with 403 and unauthenticated RPCs are rejected with 401', async ({ page }) => {
+    await createAndSignInTestUser(page)
+
+    const dmlResults = await page.evaluate(async () => {
+      const postRes = await fetch('https://placeholder.supabase.co/rest/v1/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Bypass RPC' }),
+      })
+      const patchRes = await fetch('https://placeholder.supabase.co/rest/v1/tags?id=eq.1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'hacked' }),
+      })
+      const deleteRes = await fetch('https://placeholder.supabase.co/rest/v1/subtasks?id=eq.1', {
+        method: 'DELETE',
+      })
+      return {
+        postStatus: postRes.status,
+        postBody: await postRes.json(),
+        patchStatus: patchRes.status,
+        deleteStatus: deleteRes.status,
+      }
+    })
+
+    expect(dmlResults.postStatus).toBe(403)
+    expect(dmlResults.postBody.code).toBe('42501')
+    expect(dmlResults.patchStatus).toBe(403)
+    expect(dmlResults.deleteStatus).toBe(403)
+
+    // Unauthenticated session returns empty REST reads and 401 on RPCs
+    const unauthContext = await page.context().browser()!.newContext()
+    const unauthPage = await unauthContext.newPage()
+    try {
+      await setupHermeticNetwork(unauthPage)
+      await unauthPage.goto('/')
+      const unauthCheck = await unauthPage.evaluate(async () => {
+        const readRes = await fetch('https://placeholder.supabase.co/rest/v1/tasks?select=*')
+        const rpcRes = await fetch('https://placeholder.supabase.co/rest/v1/rpc/create_task', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_title: 'Unauth' }),
+        })
+        return {
+          readStatus: readRes.status,
+          readBody: await readRes.json(),
+          rpcStatus: rpcRes.status,
+        }
+      })
+      expect(unauthCheck.readStatus).toBe(200)
+      expect(unauthCheck.readBody).toEqual([])
+      expect(unauthCheck.rpcStatus).toBe(401)
+    } finally {
+      await unauthContext.close()
+    }
   })
 
   test('unauthenticated landing-page tests retain hermetic network isolation and stay on landing page', async ({ page }) => {
@@ -211,10 +273,9 @@ test.describe('Browser Network Enforcement & Hermetic Isolation (Sprint 0 - Phas
     // Verify hero content renders properly
     await expect(page.locator('h1')).toBeVisible()
 
-    // Confirm that font requests were handled hermetically without leaving the browser
+    // Confirm zero blocked outbound requests and font stubs handled hermetically
     const blocked = getBlockedRequests(page)
-    const fontBlocked = blocked.filter(b => b.url.includes('fonts.googleapis') || b.url.includes('fonts.gstatic'))
-    expect(fontBlocked).toHaveLength(0) // Fonts were fulfilled by 200 OK stubs, not blocked as forbidden
+    expect(blocked).toHaveLength(0)
   })
 
   test('localhost dev server assets load seamlessly without being blocked', async ({ page }) => {
@@ -223,8 +284,7 @@ test.describe('Browser Network Enforcement & Hermetic Isolation (Sprint 0 - Phas
     await expect(page).toHaveTitle(/Wkly/)
 
     const blocked = getBlockedRequests(page)
-    const localhostBlocked = blocked.filter(b => b.url.includes('localhost') || b.url.includes('127.0.0.1'))
-    expect(localhostBlocked).toHaveLength(0)
+    expect(blocked).toHaveLength(0)
   })
 
   test('Service workers cannot register and cannot bypass route interception', async ({ page }) => {

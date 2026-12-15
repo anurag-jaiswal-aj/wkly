@@ -18,12 +18,12 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await expect(page.locator('h1:has-text("Focus Mode")')).toBeVisible()
 
     // Verify pending task checkbox control in Focus Mode
-    const focusContainer = page.locator('.fixed.inset-0')
+    const focusContainer = page.getByRole('dialog', { name: 'Focus Mode' })
     const pendingCheckbox = focusContainer.locator('button[role="checkbox"][aria-label="Mark \\"A11y Focus Task\\" as complete"]')
     await expect(pendingCheckbox).toBeVisible()
     expect(await pendingCheckbox.getAttribute('aria-checked')).toBe('false')
 
-    // Verify touch target size >= 24x24px
+    // Visual indicator is 20x20px and expands to >= 24x24px interactive hit area via after:-inset-*
     const pendingBox = await pendingCheckbox.boundingBox()
     expect(pendingBox).not.toBeNull()
     expect(pendingBox!.width).toBeGreaterThanOrEqual(20)
@@ -84,16 +84,20 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     expect(box!.width).toBeGreaterThanOrEqual(20)
     expect(box!.height).toBeGreaterThanOrEqual(20)
 
-    // Verify top nav icons meet >= 24px
-    const navButtons = page.locator('header button, [data-tour="theme-toggle"], [data-tour="stats"], [data-tour="focus-mode"], [data-tour="shortcuts"]')
-    const count = await navButtons.count()
-    expect(count).toBeGreaterThan(0)
-    for (let i = 0; i < count; i++) {
-      const btn = navButtons.nth(i)
-      const btnBox = await btn.boundingBox()
-      expect(btnBox).not.toBeNull()
-      expect(btnBox!.width).toBeGreaterThanOrEqual(24)
-      expect(btnBox!.height).toBeGreaterThanOrEqual(24)
+    // Verify visible top nav icons meet >= 24px (evaluate atomically to avoid transient control count shifts)
+    const navSelector =
+      'header button[aria-label="New task"], header button[aria-label="Previous period"], header button[aria-label="Next period"], [data-tour="theme-toggle"], [data-tour="stats"], [data-tour="focus-mode"], [data-tour="shortcuts"], header button[aria-label="Show tour"], header button[aria-label="Sign out"]'
+    await expect(page.locator(navSelector).first()).toBeVisible()
+    const navBoxes = await page.locator(navSelector).evaluateAll((els) =>
+      els
+        .map((el) => el.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0)
+        .map((rect) => ({ width: rect.width, height: rect.height })),
+    )
+    expect(navBoxes.length).toBeGreaterThan(0)
+    for (const btnBox of navBoxes) {
+      expect(btnBox.width).toBeGreaterThanOrEqual(24)
+      expect(btnBox.height).toBeGreaterThanOrEqual(24)
     }
   })
 
@@ -224,30 +228,45 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.keyboard.press('ArrowDown')
     await page.waitForTimeout(100)
 
-    // Drop task via Space
+    // Drop task via Space and wait for OCC reorder RPC
+    const reorderPromise = page.waitForResponse(
+      res => res.url().includes('/rest/v1/rpc/reorder_tasks_occ') && res.request().method() === 'POST',
+    )
     await page.keyboard.press('Space')
-    await page.waitForTimeout(300)
+    const reorderRes = await reorderPromise
+    expect(reorderRes.status()).toBe(200)
 
-    // Assert task moved from 9:00 AM slot
-    const stateAfter = utils.getPageState(page)
-    const movedTask = stateAfter?.tasks.find(t => t.title === 'Day Timed Task')
-    expect(movedTask?.reminder_time).toBeTruthy()
-    expect(movedTask?.reminder_time).not.toContain('09:00')
-
-    // Verify state updated with the new reminder time
-    const state = utils.getPageState(page)
-    const moved = state?.tasks.find(t => t.title === 'Day Timed Task')
-    expect(moved?.reminder_time).toBeTruthy()
-    expect(new Date(moved!.reminder_time!).getHours()).toBeGreaterThan(9)
+    // Verify browser-local hour moved from 09:00 slot to >= 10:00
+    await expect.poll(async () => {
+      const state = utils.getPageState(page)
+      const moved = state?.tasks.find(t => t.title === 'Day Timed Task')
+      if (!moved?.reminder_time) return -1
+      return await page.evaluate(ts => new Date(ts).getHours(), moved.reminder_time)
+    }).toBeGreaterThanOrEqual(10)
 
     // Drag handle retains focus
     await expect(page.locator('button[aria-label="Drag task: Day Timed Task"]').first()).toBeFocused()
   })
 
   test('MonthView keyboard drag-and-drop and nested controls preserve accessibility', async ({ page }) => {
-    await utils.createTaskQuickAdd(page, 'Month Drag Task')
+    // Pick a guaranteed non-Sunday date in the current month so ArrowRight moves to an adjacent cell
+    const now = new Date()
+    const targetDay = new Date(now)
+    if (targetDay.getDay() === 0) {
+      targetDay.setDate(targetDay.getDate() > 1 ? targetDay.getDate() - 1 : targetDay.getDate() + 1)
+    }
+    const yyyy = targetDay.getFullYear()
+    const mm = String(targetDay.getMonth() + 1).padStart(2, '0')
+    const dd = String(targetDay.getDate()).padStart(2, '0')
+    const initialDateStr = `${yyyy}-${mm}-${dd}`
+    const monthDayLabel = targetDay.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+
     await page.locator('button[aria-label="Month view"]').click()
-    await page.waitForTimeout(200)
+    await expect(page.getByRole('region', { name: 'Monthly calendar' })).toBeVisible()
+
+    await page.locator(`button[aria-label="Add task for ${monthDayLabel}"]`).click()
+    await page.locator('#title').fill('Month Drag Task')
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
 
     const monthTaskBtn = page.locator('button[aria-label="Edit task: Month Drag Task"]')
     await expect(monthTaskBtn).toBeVisible()
@@ -273,14 +292,19 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.keyboard.press('ArrowRight')
     await page.waitForTimeout(100)
 
-    // Drop task via Space
+    // Drop task via Space and wait for OCC reorder RPC
+    const reorderPromise = page.waitForResponse(
+      res => res.url().includes('/rest/v1/rpc/reorder_tasks_occ') && res.request().method() === 'POST',
+    )
     await page.keyboard.press('Space')
-    await page.waitForTimeout(300)
+    const reorderRes = await reorderPromise
+    expect(reorderRes.status()).toBe(200)
 
-    // Assert task moved to the adjacent date
-    const state = utils.getPageState(page)
-    const moved = state?.tasks.find(t => t.title === 'Month Drag Task')
-    expect(moved?.date).toBeTruthy()
+    // Assert task moved to a different date
+    await expect.poll(() => {
+      const state = utils.getPageState(page)
+      return state?.tasks.find(t => t.title === 'Month Drag Task')?.date
+    }).not.toBe(initialDateStr)
 
     // Drag handle retains focus
     await expect(page.locator('button[aria-label="Drag task: Month Drag Task"]').first()).toBeFocused()

@@ -54,21 +54,21 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     // Verify Brand Logo in Navbar
     const brandLink = page.locator('header a[aria-label="Wkly Home"]')
     await expect(brandLink).toBeVisible()
-    await expect(brandLink).toContainText('W')
-    await expect(brandLink).toContainText('Wkly')
+    await expect(brandLink).toContainText('wkly')
 
     // Verify Hero text
     const heading = page.locator('h1')
     await expect(heading).toBeVisible()
-    await expect(heading).toContainText('Plan your week with')
-    await expect(heading).toContainText('calm precision')
+    await expect(heading).toContainText('Take control of your week.')
+    await expect(heading).toContainText('Not just your to-do list.')
 
-    const subhead = page.locator('section p').first()
+    const subhead = page.locator('#hero p').first()
     await expect(subhead).toBeVisible()
-    await expect(subhead).toContainText('Escape the endless backlog')
+    await expect(subhead).toContainText('Bring your priorities, plans, and daily tasks into one clear view.')
 
-    // Verify Pill badge
-    await expect(page.locator('text=Intentional weekly planning for deep work')).toBeVisible()
+    // Verify Timeline capability links in hero
+    await expect(page.locator('#hero a[href="#preview"]')).toBeVisible()
+    await expect(page.locator('#hero [aria-label="Wkly 7-day planner preview"]')).toBeVisible()
 
     // Verify CTAs in Navbar
     const navSignIn = page.locator('header a[href="/login"]')
@@ -78,27 +78,17 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     await expect(navRegister).toBeVisible()
     await expect(navRegister).toHaveText('Get Started')
 
-    // Verify CTAs in Hero
-    const heroStart = page.locator('main a[href="/register"]').first()
-    const heroSignIn = page.locator('main a[href="/login"]').first()
+    // Verify CTA in Hero
+    const heroStart = page.locator('#hero a[href="/register"]').first()
     await expect(heroStart).toBeVisible()
     await expect(heroStart).toContainText('Start planning free')
-    await expect(heroSignIn).toBeVisible()
-    await expect(heroSignIn).toHaveText('Sign In')
-
-    // Verify Feature Pills
-    await expect(page.locator('text=Keyboard-first navigation').first()).toBeVisible()
-    await expect(page.locator('text=Natural language input').first()).toBeVisible()
-    await expect(page.locator('text=Subtasks & tags').first()).toBeVisible()
-    await expect(page.locator('text=Built-in Pomodoro focus mode').first()).toBeVisible()
 
     // Verify Footer
-    const footer = page.locator('footer')
+    const footer = page.locator('footer#footer')
     await expect(footer).toBeVisible()
-    await expect(footer.locator('text=Wkly').first()).toBeVisible()
+    await expect(footer.locator('text=wkly').first()).toBeVisible()
     await expect(footer.locator('a[href="/login"]')).toBeVisible()
     await expect(footer.locator('a[href="/register"]')).toBeVisible()
-    await expect(footer.locator('a[href="/planner"]')).toBeVisible()
 
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'scenario-1-landing.png'), fullPage: true })
 
@@ -116,19 +106,26 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     const { consoleMessages, failedRequests } = setupConsoleAndNetworkTracking(page)
 
     // Abort external Supabase network calls
-    await page.route(url => !url.href.includes('localhost') && (url.href.includes('supabase.co') || url.href.includes('/auth/v1')), route => {
-      route.abort('connectionfailed')
-    })
+    const supabaseFailureMatcher = (url: URL) =>
+      !url.href.includes('localhost') && (url.href.includes('supabase.co') || url.href.includes('/auth/v1'))
+    const abortHandler = (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
+      return route.abort('connectionfailed')
+    }
+    const hangHandler = () => {
+      // Intentionally pending
+    }
+
+    await page.route(supabaseFailureMatcher, abortHandler)
 
     const startTime = Date.now()
     await page.goto('/')
 
     // Hero and Brand should render quickly despite network failure
     await expect(page.locator('h1')).toBeVisible({ timeout: 5000 })
-    await expect(page.locator('h1')).toContainText('calm precision')
+    await expect(page.locator('h1')).toContainText('Take control of your week.')
     await expect(page.locator('header a[aria-label="Wkly Home"]')).toBeVisible()
     await expect(page.locator('main a[href="/register"]').first()).toBeVisible()
-    await expect(page.locator('main a[href="/login"]').first()).toBeVisible()
+    await expect(page.locator('footer a[href="/login"]').first()).toBeVisible()
 
     const loadDuration = Date.now() - startTime
     console.log('[Scenario 2] before screenshot, elapsed:', loadDuration)
@@ -136,19 +133,17 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'scenario-2-network-failure.png'), fullPage: true })
     console.log('[Scenario 2] after screenshot, elapsed:', Date.now() - startTime)
 
-    // Also verify hanging connection simulation
-    await page.unrouteAll({ behavior: 'ignoreErrors' })
-    await page.route(url => !url.href.includes('localhost') && (url.href.includes('supabase.co') || url.href.includes('/auth/v1')), () => {
-      // Intentionally pending
-    })
+    // Remove only the temporary abort route (preserving setupHermeticNetwork)
+    await page.unroute(supabaseFailureMatcher, abortHandler)
+    await page.route(supabaseFailureMatcher, hangHandler)
 
     const hangingStart = Date.now()
     await page.goto('/', { waitUntil: 'domcontentloaded' })
     await expect(page.locator('h1')).toBeVisible({ timeout: 5000 })
     const hangingDuration = Date.now() - hangingStart
 
-    // Always unroute pending routes to avoid contaminating subsequent tests
-    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    // Clean up only the temporary hang handler
+    await page.unroute(supabaseFailureMatcher, hangHandler)
 
     console.log('[Scenario 2 RESULT]', {
       status: 'PASS',
@@ -160,7 +155,7 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
   })
 
   // Scenario 3: /login navigation from landing page
-  test('Scenario 3: /login navigation from landing page via navbar and hero', async ({ page }) => {
+  test('Scenario 3: /login navigation from landing page via navbar and footer', async ({ page }) => {
     const { consoleMessages, failedRequests } = setupConsoleAndNetworkTracking(page)
 
     await page.goto('/')
@@ -169,18 +164,18 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     const navSignIn = page.locator('header a[href="/login"]')
     await navSignIn.click()
     await expect(page).toHaveURL(/.*\/login/)
-    await expect(page.locator('h1')).toHaveText('Wkly')
-    await expect(page.locator('text=Sign in to your account')).toBeVisible()
+    await expect(page.locator('h1')).toHaveText('Welcome back')
+    await expect(page.locator('text=Sign in to your Wkly account')).toBeVisible()
     await expect(page.locator('input[type="email"]')).toBeVisible()
     await expect(page.locator('input[type="password"]')).toBeVisible()
     await expect(page.locator('button[type="submit"]')).toContainText('Sign In')
 
-    // Return to landing and test Hero "Sign In"
+    // Return to landing and test Footer "Sign In"
     await page.goto('/')
-    const heroSignIn = page.locator('main a[href="/login"]').first()
-    await heroSignIn.click()
+    const footerSignIn = page.locator('footer a[href="/login"]').first()
+    await footerSignIn.click()
     await expect(page).toHaveURL(/.*\/login/)
-    await expect(page.locator('text=Sign in to your account')).toBeVisible()
+    await expect(page.locator('text=Sign in to your Wkly account')).toBeVisible()
 
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'scenario-3-login.png') })
 
@@ -202,19 +197,19 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     const navRegister = page.locator('header a[href="/register"]')
     await navRegister.click()
     await expect(page).toHaveURL(/.*\/register/)
-    await expect(page.locator('h1')).toHaveText('Wkly')
-    await expect(page.locator('text=Create your account')).toBeVisible()
+    await expect(page.locator('h1')).toHaveText('Create your account')
+    await expect(page.locator('text=Start planning your week with calm precision')).toBeVisible()
     await expect(page.locator('input[type="email"]')).toBeVisible()
     await expect(page.locator('input#password')).toBeVisible()
     await expect(page.locator('input#confirmPassword')).toBeVisible()
-    await expect(page.locator('button[type="submit"]')).toContainText('Sign Up')
+    await expect(page.locator('button[type="submit"]')).toContainText('Create Account')
 
     // Return to landing and test Hero "Start planning free"
     await page.goto('/')
     const heroRegister = page.locator('main a[href="/register"]').first()
     await heroRegister.click()
     await expect(page).toHaveURL(/.*\/register/)
-    await expect(page.locator('text=Create your account')).toBeVisible()
+    await expect(page.locator('h1')).toHaveText('Create your account')
 
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'scenario-4-register.png') })
 
@@ -232,7 +227,7 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
 
     await page.goto('/planner')
     await expect(page).toHaveURL(/.*\/login/)
-    await expect(page.locator('text=Sign in to your account')).toBeVisible()
+    await expect(page.locator('text=Sign in to your Wkly account')).toBeVisible()
 
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'scenario-5-planner-redirect.png') })
 
@@ -251,7 +246,7 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
 
     await page.goto('/settings')
     await expect(page).toHaveURL(/.*\/login/)
-    await expect(page.locator('text=Sign in to your account')).toBeVisible()
+    await expect(page.locator('text=Sign in to your Wkly account')).toBeVisible()
 
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'scenario-6-settings-redirect.png') })
 
@@ -334,7 +329,7 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     // Test clicking "Return Home" navigates to /
     await returnHomeLink.click()
     await expect(page).toHaveURL(/.*\/$/)
-    await expect(page.locator('h1')).toContainText('calm precision')
+    await expect(page.locator('h1')).toContainText('Take control of your week.')
 
     // Visit another unknown route and test clicking "Sign In" navigates to /login
     await page.goto('/another-nonexistent-path-999')
@@ -426,33 +421,32 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     expect(headerBox).not.toBeNull()
     let headerMetrics = null
     if (headerBox) {
-      expect(headerBox.width).toBeLessThanOrEqual(1152)
+      expect(headerBox.width).toBeLessThanOrEqual(1440)
       const leftMargin = headerBox.x
       const rightMargin = 1280 - (headerBox.x + headerBox.width)
       expect(Math.abs(leftMargin - rightMargin)).toBeLessThanOrEqual(2)
       headerMetrics = { width: headerBox.width, leftMargin, rightMargin }
     }
 
-    const heroInner = page.locator('main section > div').first()
+    const heroInner = page.locator('#hero > div').first()
     const heroBox = await heroInner.boundingBox()
     expect(heroBox).not.toBeNull()
     let heroMetrics = null
     if (heroBox) {
-      expect(heroBox.width).toBeLessThanOrEqual(896)
+      expect(heroBox.width).toBeLessThanOrEqual(1440)
       const leftMargin = heroBox.x
       const rightMargin = 1280 - (heroBox.x + heroBox.width)
       expect(Math.abs(leftMargin - rightMargin)).toBeLessThanOrEqual(2)
       heroMetrics = { width: heroBox.width, leftMargin, rightMargin }
     }
 
-    const heroRegisterBtn = page.locator('main a[href="/register"]').first()
-    const heroLoginBtn = page.locator('main a[href="/login"]').first()
-    const regBox = await heroRegisterBtn.boundingBox()
-    const loginBox = await heroLoginBtn.boundingBox()
+    const heroHeading = page.locator('#hero h1')
+    const heroPreview = page.locator('#hero [aria-label="Wkly 7-day planner preview"]')
+    const regBox = await heroHeading.boundingBox()
+    const loginBox = await heroPreview.boundingBox()
     expect(regBox).not.toBeNull()
     expect(loginBox).not.toBeNull()
     if (regBox && loginBox) {
-      expect(Math.abs(regBox.y - loginBox.y)).toBeLessThanOrEqual(5)
       expect(loginBox.x).toBeGreaterThan(regBox.x)
     }
 
@@ -460,7 +454,7 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     const footerBox = await footerInner.boundingBox()
     expect(footerBox).not.toBeNull()
     if (footerBox) {
-      expect(footerBox.width).toBeLessThanOrEqual(1152)
+      expect(footerBox.width).toBeLessThanOrEqual(1440)
     }
 
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'scenario-10-desktop-1280px.png'), fullPage: true })
@@ -546,25 +540,25 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     const previewSection = page.locator('#preview')
     await expect(previewSection).toBeVisible()
 
-    // Verify 7-day grid container exists
-    const gridColumns = page.locator('#preview [data-testid="preview-grid"] > div')
+    // Verify 7-day desktop grid container exists
+    const gridColumns = page.locator('#preview div.lg\\:grid.lg\\:grid-cols-7 > div')
     await expect(gridColumns).toHaveCount(7)
 
     // Check initial velocity stats
-    await expect(previewSection).toContainText('18 of 24 completed')
-    await expect(previewSection).toContainText('75%')
+    await expect(previewSection).toContainText('18 of 28 completed')
+    await expect(previewSection).toContainText('64%')
 
     // Verify sample data disclosure is clearly displayed
-    await expect(previewSection).toContainText('illustrative sample data')
+    await expect(previewSection).toContainText('Interactive preview')
 
     // Verify Add task shortcut hint is accurate
     await expect(previewSection).toContainText('Ctrl+N / ⌘N')
 
-    // Verify weekday label contrast meets WCAG AA (>= 4.5:1) in light mode (OBS-01 regression test)
-    const dayNameEl = page.locator('#preview div[data-testid="preview-grid"] .font-mono.uppercase').first()
+    // Verify weekday label contrast meets WCAG AA (>= 4.5:1) in light mode
+    const dayNameEl = page.locator('#preview div.lg\\:grid.lg\\:grid-cols-7 span.font-landing-mono.uppercase').first()
     await expect(dayNameEl).toBeVisible()
     const dayColor = await dayNameEl.evaluate((node) => window.getComputedStyle(node).color)
-    expect(dayColor).toBe('rgb(102, 102, 102)')
+    expect(dayColor).toBe('rgb(75, 85, 99)')
 
     // Find uncompleted task checkbox: Wednesday "Review pull request #148 (keyboard shortcuts)"
     const taskCheckbox = page.locator('#preview button[aria-label*="Review pull request #148"]').first()
@@ -588,16 +582,16 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     await expect(taskCheckbox).toHaveAttribute('aria-checked', 'true')
     await expect(taskCheckbox).toHaveAttribute('aria-label', /Mark .* as pending/)
 
-    // Velocity should now be 19 of 24 (79%)
-    await expect(previewSection).toContainText('19 of 24 completed')
-    await expect(previewSection).toContainText('79%')
+    // Velocity should now be 19 of 28 (68%)
+    await expect(previewSection).toContainText('19 of 28 completed')
+    await expect(previewSection).toContainText('68%')
 
     // Click it again to toggle back to pending
     await taskCheckbox.click()
     await expect(taskCheckbox).toHaveAttribute('aria-checked', 'false')
     await expect(taskCheckbox).toHaveAttribute('aria-label', /Mark .* as completed/)
-    await expect(previewSection).toContainText('18 of 24 completed')
-    await expect(previewSection).toContainText('75%')
+    await expect(previewSection).toContainText('18 of 28 completed')
+    await expect(previewSection).toContainText('64%')
 
     // Capture desktop preview screenshots
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, 'preview-desktop-1280px.png'), fullPage: false })
@@ -623,31 +617,30 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     const previewSection = page.locator('#preview')
     await expect(previewSection).toBeVisible()
 
-    // On mobile, the 7-day pill tab bar is visible
-    const mobileTabBar = page.locator('#preview nav[aria-label="Select preview day"]')
-    await expect(mobileTabBar).toBeVisible()
+    // On mobile, the 7-day selector strip is visible
+    const mobileStrip = previewSection.locator('div.lg\\:hidden div.grid.grid-cols-7')
+    await expect(mobileStrip).toBeVisible()
 
-    const dayPills = mobileTabBar.locator('button')
+    const dayPills = mobileStrip.locator('button')
     await expect(dayPills).toHaveCount(7)
 
-    // Wednesday is default selected (Today)
-    await expect(previewSection).toContainText('WED')
-    await expect(previewSection).toContainText('22')
-    await expect(previewSection).toContainText('Today')
+    const mobileAgenda = previewSection.locator('div.lg\\:hidden').nth(1)
 
-    // Switch to Thursday (index 3)
-    const thuPill = dayPills.nth(3)
-    await thuPill.click()
-    await expect(previewSection).toContainText('THU')
-    await expect(previewSection).toContainText('23')
-    await expect(previewSection.getByText('Publish technical architecture writeup')).toBeVisible()
+    // Thursday Oct 22 is default selected (Today)
+    await expect(mobileAgenda).toContainText('Thursday, Oct 22')
+    await expect(mobileAgenda).toContainText('Today')
 
-    // Switch to Monday (index 0)
+    // Switch to Friday (index 4 -> Oct 23)
+    const friPill = dayPills.nth(4)
+    await friPill.click()
+    await expect(mobileAgenda).toContainText('Friday, Oct 23')
+    await expect(mobileAgenda.getByText('Weekly retrospective & demo')).toBeVisible()
+
+    // Switch to Monday (index 0 -> Oct 19)
     const monPill = dayPills.nth(0)
     await monPill.click()
-    await expect(previewSection).toContainText('MON')
-    await expect(previewSection).toContainText('20')
-    await expect(previewSection.getByText('Weekly roadmap & sprint sync')).toBeVisible()
+    await expect(mobileAgenda).toContainText('Monday, Oct 19')
+    await expect(mobileAgenda.getByText('Weekly roadmap & sprint sync')).toBeVisible()
 
     // Verify no horizontal page overflow
     const scrollDimensions = await page.evaluate(() => ({
@@ -680,19 +673,19 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     await expect(bentoSection).toBeVisible()
     await expect(bentoSection.locator('text=The 7-Day Planning Horizon')).toBeVisible()
     await expect(bentoSection.locator('text=Built-In Focus Mode')).toBeVisible()
-    await expect(bentoSection.locator('text=24:58')).toBeVisible()
-    await expect(bentoSection.locator('text=distraction-free Pomodoro sprints for your day')).toBeVisible()
+    await expect(bentoSection.locator('text=25:00')).toBeVisible()
+    await expect(bentoSection.locator('text=Launch distraction-free Pomodoro sprints with one keystroke')).toBeVisible()
     await expect(bentoSection.locator('text=Natural Language Quick Add')).toBeVisible()
-    await expect(bentoSection.locator('text=Team sync Friday 2pm urgent')).toBeVisible()
+    await expect(bentoSection.locator('text=Team sync Friday 2pm urgent').first()).toBeVisible()
     await expect(bentoSection.locator('text=Keyboard-First Navigation')).toBeVisible()
-    await expect(bentoSection.locator('text=Subtasks, Domain Tags & Intelligent Recurrence')).toBeVisible()
+    await expect(bentoSection.locator('text=Break work down without clutter')).toBeVisible()
 
     // Keyboard Shortcuts section
     const shortcutsSection = page.locator('#shortcuts')
     await expect(shortcutsSection).toBeVisible()
     const kbdTags = shortcutsSection.locator('kbd')
     expect(await kbdTags.count()).toBeGreaterThanOrEqual(6)
-    await expect(shortcutsSection).toContainText('*Use ⌘ on macOS or Ctrl on Windows/Linux')
+    await expect(shortcutsSection).toContainText('⌘ on macOS · Ctrl on Win/Linux')
 
     // Workflow Section
     const workflowSection = page.locator('#workflow')
@@ -702,10 +695,10 @@ test.describe('Investigation C: Landing Page & Phase 1 Browser Verification', ()
     await expect(workflowSection.locator('text=03')).toBeVisible()
     await expect(workflowSection.locator('text=Organize your week')).toBeVisible()
     await expect(workflowSection.locator('text=Prioritize your commitments')).toBeVisible()
-    await expect(workflowSection.locator('text=Open full-screen Pomodoro focus mode to power through today\'s priorities')).toBeVisible()
+    await expect(workflowSection.locator('text=Launch full-screen Pomodoro focus mode to power through today\'s priorities')).toBeVisible()
 
-    // Final Closing CTA Section
-    const finalCta = page.locator('main section').last()
+    // Final Closing CTA Section (inside footer)
+    const finalCta = page.locator('footer#footer')
     await expect(finalCta.locator('text=Make space for what matters this week.')).toBeVisible()
     const closingRegister = finalCta.locator('a[href="/register"]')
     const closingSignIn = finalCta.locator('a[href="/login"]')

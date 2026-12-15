@@ -33,7 +33,7 @@ test.describe('Wkly Phase 3.1: Design System Foundations Verification', () => {
     expect(lightTokens!.inset.toLowerCase()).toBe('#f1f3f5')
     expect(lightTokens!.textPrimary.toLowerCase()).toBe('#111827')
     expect(lightTokens!.textSecondary.toLowerCase()).toBe('#4b5563')
-    expect(lightTokens!.textTertiary.toLowerCase()).toBe('#6b7280')
+    expect(lightTokens!.textTertiary.toLowerCase()).toBe('#4b5563')
     expect(lightTokens!.accent.toLowerCase()).toBe('#10b981')
 
     // Toggle to Dark Mode
@@ -65,7 +65,7 @@ test.describe('Wkly Phase 3.1: Design System Foundations Verification', () => {
     expect(darkTokens!.inset.toLowerCase()).toBe('#060709')
     expect(darkTokens!.textPrimary.toLowerCase()).toBe('#f9fafb')
     expect(darkTokens!.textSecondary.toLowerCase()).toBe('#9ca3af')
-    expect(darkTokens!.textTertiary.toLowerCase()).toBe('#a1a1aa')
+    expect(darkTokens!.textTertiary.toLowerCase()).toBe('#8b929e')
     expect(darkTokens!.accent.toLowerCase()).toBe('#10b981')
   })
 
@@ -96,8 +96,8 @@ test.describe('Wkly Phase 3.1: Design System Foundations Verification', () => {
         <div id="test-display" class="landing-display">Display Text</div>
         <div id="test-h-xl" class="landing-heading-xl">Heading XL</div>
         <div id="test-h-md" class="landing-heading-md">Heading MD</div>
-        <div id="test-body" class="landing-body">Body Text</div>
-        <div id="test-mono" class="landing-mono-meta">12:00 PM</div>
+        <div id="test-body" class="landing-body-subtle">Body Text</div>
+        <div id="test-mono" class="font-landing-mono">12:00 PM</div>
       `
       document.body.appendChild(testContainer)
 
@@ -207,74 +207,58 @@ test.describe('Wkly Phase 3.1: Design System Foundations Verification', () => {
     expect(sharedClassesMetrics.inputBorder).toBe('1px')
   })
 
-  test('Theme synchronization keeps navbar and footer toggle controls in immediate bidirectional sync', async ({ page }) => {
+  test('Theme toggle updates root class, aria-label, and persists across reload', async ({ page }) => {
     await page.goto('/')
 
     const navThemeBtn = page.locator('header button[aria-label*="mode"]')
-    const footerThemeBtn = page.locator('footer button[aria-label*="mode"]')
-
     await expect(navThemeBtn).toBeVisible()
-    await expect(footerThemeBtn).toBeVisible()
 
     // Determine initial state
     const initialIsDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
 
-    // 1. Toggle via Navbar -> Footer must synchronize immediately
+    // 1. Toggle via Navbar -> root class and aria-label update immediately
     await navThemeBtn.click()
+    const afterFirstClickIsDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
+    expect(afterFirstClickIsDark).toBe(!initialIsDark)
+    await expect(navThemeBtn).toHaveAttribute(
+      'aria-label',
+      afterFirstClickIsDark ? 'Switch to light mode' : 'Switch to dark mode',
+    )
 
-    const afterNavClickIsDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
-    expect(afterNavClickIsDark).toBe(!initialIsDark)
-
-    if (afterNavClickIsDark) {
-      await expect(footerThemeBtn).toContainText('Theme: Dark')
-      await expect(footerThemeBtn).toHaveAttribute('aria-label', 'Switch to light mode')
-    } else {
-      await expect(footerThemeBtn).toContainText('Theme: Light')
-      await expect(footerThemeBtn).toHaveAttribute('aria-label', 'Switch to dark mode')
-    }
-
-    // 2. Toggle back via Footer -> Navbar must synchronize immediately
-    await footerThemeBtn.click()
-
-    const afterFooterClickIsDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
-    expect(afterFooterClickIsDark).toBe(initialIsDark)
-
-    if (afterFooterClickIsDark) {
-      await expect(navThemeBtn).toHaveAttribute('aria-label', 'Switch to light mode')
-      await expect(footerThemeBtn).toContainText('Theme: Dark')
-    } else {
-      await expect(navThemeBtn).toHaveAttribute('aria-label', 'Switch to dark mode')
-      await expect(footerThemeBtn).toContainText('Theme: Light')
-    }
-
-    // Verify localStorage persistence
+    // Verify localStorage persistence across reload
     const savedTheme = await page.evaluate(() => localStorage.getItem('theme'))
-    expect(savedTheme).toBe(afterFooterClickIsDark ? 'dark' : 'light')
+    expect(savedTheme).toBe(afterFirstClickIsDark ? 'dark' : 'light')
+
+    await page.reload()
+    await expect(navThemeBtn).toBeVisible()
+    await expect.poll(async () => {
+      return page.evaluate(() => document.documentElement.classList.contains('dark'))
+    }).toBe(afterFirstClickIsDark)
+
+    // 2. Toggle back via Navbar -> returns to initial state
+    await navThemeBtn.click()
+    const afterSecondClickIsDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
+    expect(afterSecondClickIsDark).toBe(initialIsDark)
   })
 
-  test('Illustrative Pomodoro controls in Bento Card 2 are non-interactive and excluded from keyboard navigation', async ({ page }) => {
+  test('Interactive Pomodoro controls in Bento Card 2 toggle timer and reset cleanly', async ({ page }) => {
     await page.goto('/')
 
-    const bentoCard2 = page.locator('#features > div:nth-child(2) > div').nth(1)
+    const bentoCard2 = page.locator('#features > div > div.grid > div').nth(1)
     await expect(bentoCard2).toBeVisible()
     await expect(bentoCard2).toContainText('Built-In Focus Mode')
-    await expect(bentoCard2).toContainText('24:58')
 
-    // Verify there are no functional buttons in the Pomodoro HUD micro-UI
-    const hudButtons = bentoCard2.locator('button')
-    expect(await hudButtons.count()).toBe(0)
+    // Timer auto-starts on fresh load with a Pause action
+    const pauseBtn = bentoCard2.getByRole('button', { name: 'Pause focus timer' })
+    const resetBtn = bentoCard2.getByRole('button', { name: 'Reset focus timer' })
+    await expect(pauseBtn).toBeVisible()
+    await expect(resetBtn).toBeVisible()
 
-    // Verify illustrative controls have aria-hidden and are non-focusable
-    const illustrativeIcons = bentoCard2.locator('.material-symbols-outlined:has-text("pause"), .material-symbols-outlined:has-text("skip_next")')
-    expect(await illustrativeIcons.count()).toBe(2)
+    await pauseBtn.click()
+    await expect(bentoCard2.getByRole('button', { name: 'Start focus timer' })).toBeVisible()
 
-    for (let i = 0; i < 2; i++) {
-      const parentContainer = illustrativeIcons.nth(i).locator('..')
-      await expect(parentContainer).toHaveAttribute('aria-hidden', 'true')
-      const isFocusable = await parentContainer.evaluate((node) => {
-        return (node as HTMLElement).tabIndex >= 0 || node.tagName === 'BUTTON'
-      })
-      expect(isFocusable).toBe(false)
-    }
+    await resetBtn.click()
+    await expect(bentoCard2.getByRole('button', { name: 'Start focus timer' })).toBeVisible()
+    await expect(bentoCard2).toContainText('25:00')
   })
 })
