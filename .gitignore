@@ -26,3 +26,8 @@ dist-ssr
 # Environment variables
 .env
 .env.local
+
+# Test artifacts
+test-results/
+playwright-report/
+tests/e2e/artifacts/

@@ -32,7 +32,7 @@
 Run this SQL in your Supabase SQL Editor:
 
 \`\`\`sql
--- Copy contents from: supabase-migration-reminders.sql
+-- Included in canonical migration: supabase/migrations/002_add_task_columns.sql
 
 -- Add reminder_enabled column
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reminder_enabled BOOLEAN DEFAULT true;
@@ -75,7 +75,7 @@ UPDATE tasks SET reminder_enabled = true WHERE reminder_time IS NOT NULL;
 ### Files Created
 - \`src/hooks/useNotifications.ts\` - Notification system hook
 - \`src/components/NotificationSettings.tsx\` - Settings modal UI
-- \`supabase-migration-reminders.sql\` - Database migration
+- \`supabase/migrations/002_add_task_columns.sql\` - Database migration
 
 ### Files Modified
 - \`src/types/index.ts\` - Added \`reminder_enabled\` field to Task interface

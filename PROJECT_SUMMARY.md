@@ -98,7 +98,7 @@ Grays: #111, #222, #333, #666, #999, #DDD, #EEE, #F5F5F5
 ## 📁 Project Structure
 
 ```
-wkyl/
+wkly/
 ├── src/
 │   ├── components/          # Reusable UI components
 │   │   ├── DayColumn.tsx    # Single day in week view
@@ -126,7 +126,9 @@ wkyl/
 ├── SETUP.md                 # Setup instructions
 ├── netlify.toml            # Netlify config
 ├── package.json            # Dependencies
-├── supabase-schema.sql     # Database schema
+├── supabase/
+│   ├── migrations/         # Canonical migrations (001-005)
+│   └── functions/          # Edge functions (delete-account)
 ├── tailwind.config.js      # Tailwind customization
 ├── tsconfig.json           # TypeScript config
 ├── vercel.json             # Vercel config
@@ -142,7 +144,7 @@ npm install
 
 ### 2. Setup Supabase
 1. Create project at supabase.com
-2. Run `supabase-schema.sql` in SQL Editor
+2. Run `npm run migrate` or apply `supabase/migrations/` (001-005) in order
 3. Copy project URL and anon key
 
 ### 3. Configure Environment

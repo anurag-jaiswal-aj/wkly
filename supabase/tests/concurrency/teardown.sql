@@ -1,0 +1,12 @@
+-- Fixture Teardown for Concurrency Tests
+SET statement_timeout = '5s';
+SET lock_timeout = '2s';
+
+BEGIN;
+DELETE FROM public.subtasks WHERE id = '99999999-0000-0000-0000-000000000001';
+DELETE FROM public.tasks WHERE id IN (
+  '11111111-0000-0000-0000-000000000001',
+  '22222222-0000-0000-0000-000000000002',
+  '33333333-0000-0000-0000-000000000003'
+);
+COMMIT;

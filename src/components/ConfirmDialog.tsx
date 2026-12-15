@@ -1,4 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion'
+import { useRef } from 'react'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface ConfirmDialogProps {
   isOpen: boolean
@@ -8,6 +10,7 @@ interface ConfirmDialogProps {
   message: string
   confirmText?: string
   cancelText?: string
+  isLoading?: boolean
 }
 
 export default function ConfirmDialog({
@@ -18,23 +21,31 @@ export default function ConfirmDialog({
   message,
   confirmText = 'Confirm',
   cancelText = 'Cancel',
+  isLoading = false,
 }: ConfirmDialogProps) {
-  if (!isOpen) return null
+  const cancelBtnRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const handleSafeClose = () => {
+    if (!isLoading) onClose()
+  }
+  useModalFocusTrap(isOpen, dialogRef, handleSafeClose, cancelBtnRef)
 
   return (
     <AnimatePresence>
+      {isOpen && (
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-        onClick={onClose}
+        onClick={handleSafeClose}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         aria-describedby="confirm-dialog-message"
       >
         <motion.div
+          ref={dialogRef}
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}
@@ -48,28 +59,34 @@ export default function ConfirmDialog({
 
           <div className="flex gap-3">
             <button
+              ref={cancelBtnRef}
               onClick={onClose}
-              aria-label="Cancel"
+              disabled={isLoading}
               className="flex-1 px-4 py-2 rounded border border-gray-300 dark:border-gray-700 
-                       hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors text-sm"
+                       hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {cancelText}
             </button>
             <button
               onClick={() => {
                 onConfirm()
-                onClose()
               }}
-              aria-label={confirmText}
+              disabled={isLoading}
               className="flex-1 px-4 py-2 rounded bg-gray-900 dark:bg-gray-100 
                        text-white dark:text-black hover:bg-gray-800 dark:hover:bg-gray-200 
-                       transition-colors text-sm font-medium"
+                       transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
             >
-              {confirmText}
+              {isLoading ? (
+                <>
+                  <span className="w-4 h-4 border-2 border-white dark:border-black border-t-transparent rounded-full animate-spin" aria-hidden="true"></span>
+                  <span className="sr-only">Loading</span>
+                </>
+              ) : confirmText}
             </button>
           </div>
         </motion.div>
       </motion.div>
+      )}
     </AnimatePresence>
   )
 }

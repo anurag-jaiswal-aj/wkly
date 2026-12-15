@@ -58,10 +58,11 @@ Templates include:
 
 ## 🗄️ One-Time Setup
 
-Run this migration in Supabase SQL Editor:
+Apply database migrations:
+```bash
+npm run migrate
 ```
-supabase-migration-subtasks.sql
-```
+(Or apply `supabase/migrations/005_subtasks_realtime_and_compatibility.sql`)
 
 This enables the subtasks/checklists feature.
 

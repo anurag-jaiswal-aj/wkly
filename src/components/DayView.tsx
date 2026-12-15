@@ -1,9 +1,17 @@
-import { format, addDays, subDays, isToday } from 'date-fns'
+import { format, isToday } from 'date-fns'
+import { lazy, Suspense } from 'react'
+const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
 import { Task } from '@/types'
-import { DndContext, DragEndEvent, useSensor, useSensors, PointerSensor, DragOverlay } from '@dnd-kit/core'
+import { getTagContrastColor } from '@/utils/tagUtils'
+import { DndContext, DragStartEvent, DragEndEvent, DragCancelEvent, useSensor, useSensors, PointerSensor, TouchSensor, KeyboardSensor, DragOverlay, closestCorners } from '@dnd-kit/core'
+import { sortableKeyboardCoordinates, useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
 import { useState, useEffect, useRef } from 'react'
+import { encodeSlotId, encodeUntimedId, parseReminderHour, resolveDayDropTarget, sortTasks, createDndAnnouncements, isReorderNoop } from '@/utils/dndUtils'
+import { sortTasksByPriority } from '@/utils/priorityUtils'
+import { useDndFocusRestore } from '@/hooks/useDndFocusRestore'
 
 interface DayViewProps {
   currentDate: Date
@@ -12,8 +20,172 @@ interface DayViewProps {
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   onAddTask: (date: string, time?: string) => void
-  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string) => void
+  onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
+  sortByPriority?: boolean
+}
+
+interface DayTimedTaskItemProps {
+  task: Task
+  onTaskEdit: (task: Task) => void
+  onTaskToggle: (id: string, completed: boolean) => void
+  onTaskDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
+}
+
+function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete }: DayTimedTaskItemProps) {
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id })
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  }
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`text-xs p-2 rounded bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:shadow-md transition-shadow group/task ${
+        isDragging ? 'opacity-50 shadow-lg z-20' : ''
+      }`}
+    >
+      <div className="flex items-start gap-2">
+        {/* Dedicated Accessible Drag Handle */}
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag task: ${task.title}`}
+          data-testid="day-timed-drag-handle"
+          data-task-id={task.id}
+          className="touch-none mt-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing p-0.5 -m-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+        >
+          <span className="material-symbols-outlined text-base leading-none select-none pointer-events-none" aria-hidden="true">
+            drag_indicator
+          </span>
+        </button>
+
+        <label className="w-6 h-6 inline-flex items-center justify-center cursor-pointer flex-shrink-0">
+          <input
+            type="checkbox"
+            checked={task.completed}
+            onChange={(e) => {
+              e.stopPropagation()
+              onTaskToggle(task.id, !task.completed)
+            }}
+            aria-label={`Toggle ${task.title}`}
+            className="w-3.5 h-3.5 rounded cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+          />
+        </label>
+        <button
+          onClick={() => onTaskEdit(task)}
+          className="flex-1 min-w-0 text-left outline-none rounded py-0.5 focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white cursor-pointer"
+          aria-label={`Edit task: ${task.title}`}
+        >
+          <div className="flex items-center gap-2">
+            <span className={`flex-1 min-w-0 truncate ${task.completed ? 'line-through text-gray-500' : 'font-medium'}`}>
+              {task.title}
+            </span>
+            {task.priority && (
+              <span
+                aria-label={`Priority: ${task.priority}`}
+                className={`text-[10px] font-bold px-1 py-0.5 rounded flex-shrink-0 ${
+                  task.priority === 'high'
+                    ? 'bg-black dark:bg-white text-white dark:text-black'
+                    : task.priority === 'medium'
+                    ? 'bg-gray-200 dark:bg-gray-800 text-gray-800 dark:text-gray-200'
+                    : 'bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-400'
+                }`}
+              >
+                {task.priority === 'high' ? '!!!' : task.priority === 'medium' ? '!!' : '!'}
+              </span>
+            )}
+          </div>
+          {task.description && (
+            <p className="text-xs text-gray-500 mt-1 line-clamp-1">{task.description}</p>
+          )}
+          {((task.recurrence && task.recurrence !== 'none') ||
+            (task.subtasks && task.subtasks.length > 0) ||
+            (task.tags && task.tags.length > 0)) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+              {task.recurrence && task.recurrence !== 'none' && (
+                <span
+                  title={`Repeats ${task.recurrence}`}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+                >
+                  <span className="material-symbols-outlined text-[12px]" aria-hidden="true">loop</span>
+                  <span>{task.recurrence === 'biweekly' ? 'Bi-weekly' : task.recurrence.charAt(0).toUpperCase() + task.recurrence.slice(1)}</span>
+                </span>
+              )}
+              {task.subtasks && task.subtasks.length > 0 && (
+                <span
+                  aria-label={`${task.subtasks.filter(s => s.completed).length} of ${task.subtasks.length} subtasks completed`}
+                  className="text-gray-600 dark:text-gray-400 font-medium tabular-nums"
+                >
+                  {task.subtasks.filter(s => s.completed).length}/{task.subtasks.length}
+                </span>
+              )}
+              {task.tags && task.tags.slice(0, 3).map(tag => (
+                <span
+                  key={tag.id}
+                  className="px-1.5 py-0.5 rounded font-medium truncate max-w-[100px]"
+                  style={{
+                    backgroundColor: tag.color,
+                    color: getTagContrastColor(tag.color),
+                  }}
+                >
+                  {tag.name}
+                </span>
+              ))}
+              {task.tags && task.tags.length > 3 && (
+                <span className="text-gray-500 dark:text-gray-400 font-medium">
+                  +{task.tags.length - 3}
+                </span>
+              )}
+            </div>
+          )}
+        </button>
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            setShowDeleteConfirm(true)
+          }}
+          className="opacity-60 sm:opacity-0 sm:group-hover/task:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 p-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+          aria-label={`Delete task: ${task.title}`}
+          title="Delete task"
+        >
+          <span className="material-symbols-outlined text-base" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <Suspense fallback={null}>
+        <ConfirmDialog
+          isOpen={showDeleteConfirm}
+          onClose={() => setShowDeleteConfirm(false)}
+          onConfirm={() => {
+            setShowDeleteConfirm(false)
+            onTaskDelete(task.id)
+          }}
+          title={task.recurrence && task.recurrence !== 'none' ? 'Delete Recurring Occurrence' : 'Delete Task'}
+          message={
+            task.recurrence && task.recurrence !== 'none'
+              ? 'This is a recurring task. Deleting it removes only this occurrence and stops future occurrences from being generated from it.'
+              : 'Are you sure you want to delete this task? This action cannot be undone.'
+          }
+          confirmText="Delete"
+          cancelText="Cancel"
+        />
+      </Suspense>
+    </div>
+  )
 }
 
 interface TimeSlotProps {
@@ -22,71 +194,54 @@ interface TimeSlotProps {
   tasks: Task[]
   onTaskEdit: (task: Task) => void
   onTaskToggle: (id: string, completed: boolean) => void
+  onTaskDelete: (id: string) => void
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   onAddTask: (date: string, time: string) => void
+  sortByPriority?: boolean
 }
 
-function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onAddTask }: TimeSlotProps) {
+function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, onAddTask, sortByPriority = false }: TimeSlotProps) {
   const timeStr = `${hour.toString().padStart(2, '0')}:00`
   const dateStr = format(date, 'yyyy-MM-dd')
-  const slotId = `${dateStr}-${timeStr}`
+  const slotId = encodeSlotId(dateStr, timeStr)
   
   const { setNodeRef, isOver } = useDroppable({
     id: slotId,
   })
 
   // Filter tasks for this hour
-  const hourTasks = tasks.filter(task => {
-    if (!task.reminder_time) return false
-    const taskHour = parseInt(task.reminder_time.split(':')[0])
-    return taskHour === hour
-  })
+  const rawHourTasks = tasks.filter(task => parseReminderHour(task.reminder_time) === hour)
+  const hourTasks = sortByPriority ? sortTasksByPriority(rawHourTasks) : sortTasks(rawHourTasks)
 
   return (
     <div
       ref={setNodeRef}
       className={`
-        border-b border-gray-200 dark:border-gray-800 min-h-[80px] p-2
-        ${isOver ? 'bg-blue-50 dark:bg-blue-950' : 'hover:bg-gray-50 dark:hover:bg-gray-950'}
+        border-b border-gray-100 dark:border-gray-800/60 min-h-[80px] p-2
+        ${isOver ? 'bg-gray-100 dark:bg-gray-800/70' : 'hover:bg-gray-50/60 dark:hover:bg-gray-950'}
         transition-colors group
       `}
     >
-      <div className="flex gap-2">
-        <div className="w-16 flex-shrink-0 text-xs text-gray-500 pt-1">
+      <div className="flex gap-3">
+        <div className="w-16 sm:w-20 flex-shrink-0 pr-2 text-right tabular-nums text-[11px] font-medium text-gray-400 dark:text-gray-500 pt-1 border-r border-gray-100 dark:border-gray-800/60">
           {format(new Date().setHours(hour, 0, 0, 0), 'h:mm a')}
         </div>
-        <div className="flex-1 space-y-1">
-          {hourTasks.map(task => (
-            <div
-              key={task.id}
-              onClick={() => onTaskEdit(task)}
-              className="cursor-pointer"
-            >
-              <div className="text-xs p-2 rounded bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:shadow-md transition-shadow">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={task.completed}
-                    onChange={(e) => {
-                      e.stopPropagation()
-                      onTaskToggle(task.id, !task.completed)
-                    }}
-                    className="flex-shrink-0 w-3 h-3 rounded"
-                  />
-                  <span className={`flex-1 ${task.completed ? 'line-through text-gray-500' : 'font-medium'}`}>
-                    {task.title}
-                  </span>
-                  {task.priority === 'high' && <span className="text-red-500 text-xs">●</span>}
-                  {task.priority === 'medium' && <span className="text-yellow-500 text-xs">●</span>}
-                </div>
-                {task.description && (
-                  <p className="text-xs text-gray-500 mt-1 line-clamp-1">{task.description}</p>
-                )}
-              </div>
-            </div>
-          ))}
+        <div className="flex-1 min-w-0 space-y-1">
+          <SortableContext items={hourTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+            {hourTasks.map(task => (
+              <DayTimedTaskItem
+                key={task.id}
+                task={task}
+                onTaskEdit={onTaskEdit}
+                onTaskToggle={onTaskToggle}
+                onTaskDelete={onTaskDelete}
+              />
+            ))}
+          </SortableContext>
           <button
             onClick={() => onAddTask(dateStr, timeStr)}
-            className="opacity-0 group-hover:opacity-100 w-full text-left text-xs text-gray-400 hover:text-blue-500 transition-opacity p-1"
+            aria-label={`Add task at ${timeStr}`}
+            className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 w-full text-left text-xs text-gray-600 dark:text-gray-400 hover:text-black dark:hover:text-white transition-all p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
           >
             + Add task
           </button>
@@ -99,22 +254,33 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onAddTask }: Ti
 export default function DayView({
   currentDate,
   tasks,
-  onDateChange,
   onTaskEdit,
   onTaskToggle,
   onTaskDelete,
+  onToggleSubtask,
   onAddTask,
-  onTaskReorder
+  onTaskReorder,
+  sortByPriority = false,
 }: DayViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
   const [currentTime, setCurrentTime] = useState(new Date())
   const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
         distance: 8,
       },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 250,
+        tolerance: 5,
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
     })
   )
 
@@ -140,26 +306,16 @@ export default function DayView({
 
   // Separate timed and untimed tasks
   const timedTasks = dayTasks.filter(t => t.reminder_time)
-  const untimedTasks = dayTasks.filter(t => !t.reminder_time).sort((a, b) => a.order_index - b.order_index)
+  const rawUntimed = dayTasks.filter(t => !t.reminder_time)
+  const untimedTasks = sortByPriority ? sortTasksByPriority(rawUntimed) : sortTasks(rawUntimed)
 
   const hours = Array.from({ length: 24 }, (_, i) => i)
 
   // Droppable for untimed area
-  const { setNodeRef: setUntimedNodeRef } = useDroppable({ id: dateStr })
+  const { setNodeRef: setUntimedNodeRef } = useDroppable({ id: encodeUntimedId(dateStr) })
 
-  const goToPreviousDay = () => {
-    onDateChange(subDays(currentDate, 1))
-  }
-
-  const goToNextDay = () => {
-    onDateChange(addDays(currentDate, 1))
-  }
-
-  const goToToday = () => {
-    onDateChange(new Date())
-  }
-
-  const handleDragStart = (event: DragEndEvent) => {
+  const handleDragStart = (event: DragStartEvent) => {
+    registerDragStart(event)
     const task = tasks.find(t => t.id === event.active.id)
     setActiveTask(task || null)
   }
@@ -168,22 +324,45 @@ export default function DayView({
     const { active, over } = event
     setActiveTask(null)
 
-    if (!over) return
+    if (!over || active.id === over.id) {
+      registerDragEnd(event, true)
+      return
+    }
 
     const taskId = active.id as string
     const overId = over.id as string
 
-    // Parse the drop target
-    if (overId.includes('-')) {
-      // Dropped on a time slot
-      const [newDate, newTime] = overId.split('-')
-      const tasksInSlot = tasks.filter(t => t.date === newDate && t.reminder_time === newTime && t.id !== taskId)
-      onTaskReorder(taskId, newDate, tasksInSlot.length, newTime)
-    } else {
-      // Dropped in untimed section
-      const tasksInDate = tasks.filter(t => t.date === overId && !t.reminder_time && t.id !== taskId)
-      onTaskReorder(taskId, overId, tasksInDate.length)
+    const resolved = resolveDayDropTarget(taskId, overId, tasks, dateStr)
+    if (!resolved) {
+      registerDragEnd(event, true)
+      return
     }
+
+    const currentTask = tasks.find(t => t.id === taskId)
+    if (!currentTask) {
+      registerDragEnd(event, true)
+      return
+    }
+
+    // Self-drop is a no-op: same date, same time, same position
+    if (resolved.isSelfDrop) {
+      registerDragEnd(event, true)
+      return
+    }
+
+    const targetOverId = resolved.overTaskId || (resolved.targetOrderIndex >= 0 ? resolved.overTaskId : resolved.targetDate) || resolved.targetDate
+    if (isReorderNoop(tasks, taskId, targetOverId, resolved.targetDate, resolved.targetTime)) {
+      registerDragEnd(event, true)
+      return
+    }
+
+    registerDragEnd(event)
+    onTaskReorder(taskId, resolved.targetDate, resolved.targetOrderIndex, resolved.targetTime, resolved.overTaskId)
+  }
+
+  const handleDragCancel = (event: DragCancelEvent) => {
+    registerDragCancel(event, activeTask?.id)
+    setActiveTask(null)
   }
 
   const getCurrentTimePosition = () => {
@@ -198,42 +377,15 @@ export default function DayView({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="border-b border-gray-200 dark:border-gray-800 p-3 md:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0">
-        <div className="flex items-center gap-2 md:gap-4">
-          <button
-            onClick={goToPreviousDay}
-            className="text-gray-500 hover:text-black dark:hover:text-white p-1"
-            aria-label="Previous day"
-          >
-            <span className="material-symbols-outlined text-xl md:text-2xl">chevron_left</span>
-          </button>
-          <h2 className="text-base md:text-lg font-light whitespace-nowrap min-w-[200px] text-center">
-            {format(currentDate, 'EEEE, MMMM d, yyyy')}
-          </h2>
-          <button
-            onClick={goToNextDay}
-            className="text-gray-500 hover:text-black dark:hover:text-white p-1"
-            aria-label="Next day"
-          >
-            <span className="material-symbols-outlined text-xl md:text-2xl">chevron_right</span>
-          </button>
-        </div>
-
-        <button
-          onClick={goToToday}
-          className="btn-secondary text-xs md:text-sm px-3 py-1.5 md:py-2 w-full sm:w-auto"
-        >
-          Today
-        </button>
-      </div>
-
       {/* Day Content */}
-      <div className="flex-1 min-h-0 overflow-hidden">
+      <div role="region" aria-label="Daily schedule" className="flex-1 min-h-0 overflow-hidden">
         <DndContext
           sensors={sensors}
+          collisionDetection={closestCorners}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
+          accessibility={{ announcements: createDndAnnouncements(tasks) }}
         >
           <div className="h-full flex flex-col lg:flex-row">
             {/* Hourly Schedule */}
@@ -241,12 +393,13 @@ export default function DayView({
               {/* Current time indicator */}
               {timeIndicatorPosition !== null && (
                 <div
+                  aria-hidden="true"
                   className="absolute left-0 right-0 z-10 pointer-events-none"
                   style={{ top: `${timeIndicatorPosition}px` }}
                 >
                   <div className="flex items-center">
-                    <div className="w-16 flex-shrink-0 pr-2 text-right">
-                      <span className="text-xs font-medium text-red-500">
+                    <div className="w-16 sm:w-20 flex-shrink-0 pr-2 text-right">
+                      <span className="text-[11px] font-medium text-red-500 bg-white dark:bg-black px-1 rounded whitespace-nowrap tabular-nums">
                         {format(currentTime, 'h:mm a')}
                       </span>
                     </div>
@@ -264,32 +417,56 @@ export default function DayView({
                     tasks={timedTasks}
                     onTaskEdit={onTaskEdit}
                     onTaskToggle={onTaskToggle}
+                    onTaskDelete={onTaskDelete}
                     onAddTask={onAddTask}
+                    sortByPriority={sortByPriority}
                   />
                 ))}
               </div>
             </div>
 
             {/* Untimed Tasks Sidebar */}
-            {untimedTasks.length > 0 && (
-              <div className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-gray-200 dark:border-gray-800 p-4 overflow-y-auto bg-gray-50 dark:bg-gray-950">
-                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">
+            <div className="w-full lg:w-80 max-h-[38vh] lg:max-h-none border-t lg:border-t-0 lg:border-l border-gray-200 dark:border-gray-800 p-4 overflow-y-auto bg-gray-50/70 dark:bg-gray-950 flex flex-col">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xs uppercase tracking-wider font-semibold text-gray-500 dark:text-gray-400">
                   Untimed Tasks
                 </h3>
-                <div ref={setUntimedNodeRef} className="space-y-2">
-                  {untimedTasks.map(task => (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      onEdit={onTaskEdit}
-                      onToggle={onTaskToggle}
-                      onDelete={onTaskDelete}
-                      showDate={false}
-                    />
-                  ))}
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-gray-400 dark:text-gray-500">
+                    {untimedTasks.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onAddTask(format(currentDate, 'yyyy-MM-dd'))}
+                    className="text-xs font-medium px-2 py-0.5 rounded border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                    aria-label="Add untimed task"
+                  >
+                    + Add
+                  </button>
                 </div>
               </div>
-            )}
+              <div ref={setUntimedNodeRef} className="space-y-2 flex-1 min-h-[100px]">
+                {untimedTasks.length === 0 ? (
+                  <p className="text-xs text-gray-400 dark:text-gray-600 italic py-4 text-center">
+                    No untimed tasks
+                  </p>
+                ) : (
+                  <SortableContext items={untimedTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
+                    {untimedTasks.map(task => (
+                      <TaskCard
+                        key={task.id}
+                        task={task}
+                        onEdit={onTaskEdit}
+                        onToggle={onTaskToggle}
+                        onDelete={onTaskDelete}
+                        onToggleSubtask={onToggleSubtask}
+                        showDate={false}
+                      />
+                    ))}
+                  </SortableContext>
+                )}
+              </div>
+            </div>
           </div>
 
           <DragOverlay>

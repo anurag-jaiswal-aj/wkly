@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Task } from '@/types'
 import { parseISO, isToday, format } from 'date-fns'
+import { parseTaskReminderDateTime } from '../utils/reminderUtils'
+
+export { parseTaskReminderDateTime }
 
 export function useNotifications() {
   const [permission, setPermission] = useState<NotificationPermission>('default')
@@ -11,50 +14,55 @@ export function useNotifications() {
     }
   }, [])
 
-  const requestPermission = async () => {
-    if (!('Notification' in window)) {
+  const requestPermission = useCallback(async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
       return false
     }
 
     const result = await Notification.requestPermission()
     setPermission(result)
     return result === 'granted'
-  }
+  }, [])
 
-  const showNotification = (title: string, options?: NotificationOptions) => {
-    if (!('Notification' in window)) {
-      return
+  const showNotification = useCallback((title: string, options?: NotificationOptions): boolean => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      return false
     }
 
     if (Notification.permission === 'granted') {
-      const notification = new Notification(title, {
-        icon: '/favicon.ico',
-        badge: '/favicon.ico',
-        ...options
-      })
+      try {
+        const notification = new Notification(title, {
+          icon: '/favicon.svg',
+          badge: '/favicon.svg',
+          ...options
+        })
 
-      // Auto close after 5 seconds
-      setTimeout(() => notification.close(), 5000)
+        // Auto close after 5 seconds
+        setTimeout(() => notification.close(), 5000)
 
-      return notification
-    } else if (Notification.permission === 'default') {
-      requestPermission().then(granted => {
-        if (granted) {
-          showNotification(title, options)
-        }
-      })
+        return true
+      } catch {
+        return false
+      }
     }
-  }
+
+    return false
+  }, [])
 
   const notifyTaskReminder = (task: Task) => {
-    const timeStr = task.reminder_time ? format(parseISO(`${task.date}T${task.reminder_time}`), 'h:mm a') : ''
-    
-    showNotification('⏰ Task Reminder', {
-      body: `${task.title}${timeStr ? ` at ${timeStr}` : ''}`,
-      tag: `task-${task.id}`,
-      requireInteraction: false,
-      silent: false
-    })
+    try {
+      const reminderDate = parseTaskReminderDateTime(task.date, task.reminder_time)
+      const timeStr = reminderDate ? format(reminderDate, 'h:mm a') : ''
+
+      showNotification('⏰ Task Reminder', {
+        body: `${task.title}${timeStr ? ` at ${timeStr}` : ''}`,
+        tag: `task-${task.id}`,
+        requireInteraction: false,
+        silent: false
+      })
+    } catch {
+      // Graceful fallback
+    }
   }
 
   const notifyTaskDue = (task: Task) => {
@@ -75,8 +83,47 @@ export function useNotifications() {
   }
 }
 
-export function useReminderChecker(tasks: Task[], onReminder: (task: Task) => void) {
+export function useReminderChecker(
+  tasks: Task[],
+  onReminder: (task: Task) => void,
+  userId?: string | null
+) {
+  const onReminderRef = useRef(onReminder)
+  onReminderRef.current = onReminder
+  const inMemoryNotifiedRef = useRef<Set<string>>(new Set())
+
   useEffect(() => {
+    const cleanupTimeouts = new Set<ReturnType<typeof setTimeout>>()
+
+    const deliverOnce = (notifiedKey: string, task: Task, scheduleCleanup: boolean) => {
+      if (inMemoryNotifiedRef.current.has(notifiedKey)) return
+      try {
+        if (localStorage.getItem(notifiedKey)) {
+          inMemoryNotifiedRef.current.add(notifiedKey)
+          return
+        }
+        inMemoryNotifiedRef.current.add(notifiedKey)
+        onReminderRef.current(task)
+        localStorage.setItem(notifiedKey, 'true')
+
+        if (scheduleCleanup) {
+          const timeoutId = setTimeout(() => {
+            cleanupTimeouts.delete(timeoutId)
+            try {
+              localStorage.removeItem(notifiedKey)
+            } catch {
+              // ignore storage cleanup failures
+            }
+          }, 24 * 60 * 60 * 1000)
+          cleanupTimeouts.add(timeoutId)
+        }
+      } catch {
+        // In private mode or quota exceeded, still deduplicate in memory
+        inMemoryNotifiedRef.current.add(notifiedKey)
+        onReminderRef.current(task)
+      }
+    }
+
     const checkReminders = () => {
       const now = new Date()
       
@@ -86,37 +133,34 @@ export function useReminderChecker(tasks: Task[], onReminder: (task: Task) => vo
 
         // Check if task has a reminder time set
         if (task.reminder_time) {
-          const taskDateTime = parseISO(`${task.date}T${task.reminder_time}`)
+          const taskDateTime = parseTaskReminderDateTime(task.date, task.reminder_time)
           
-          // Check if reminder is due (within the last minute)
-          const diffMs = now.getTime() - taskDateTime.getTime()
-          
-          if (diffMs >= 0 && diffMs < 60000) { // Within last minute
-            // Check if we've already notified (using localStorage)
-            const notifiedKey = `notified-${task.id}-${task.date}-${task.reminder_time}`
-            if (!localStorage.getItem(notifiedKey)) {
-              onReminder(task)
-              localStorage.setItem(notifiedKey, 'true')
-              
-              // Clean up old notification records after 24 hours
-              setTimeout(() => {
-                localStorage.removeItem(notifiedKey)
-              }, 24 * 60 * 60 * 1000)
+          if (taskDateTime) {
+            // Check if reminder is due (within the last minute)
+            const diffMs = now.getTime() - taskDateTime.getTime()
+
+            if (diffMs >= 0 && diffMs < 60000) { // Within last minute
+              const notifiedKey = `wkly_notified_${userId || 'anon'}_${task.id}-${task.date}-${task.reminder_time}`
+              deliverOnce(notifiedKey, task, true)
             }
           }
         }
 
         // Daily reminder for due tasks (at 9 AM)
-        if (isToday(parseISO(task.date)) && !task.completed) {
-          const hour = now.getHours()
-          const minute = now.getMinutes()
-          
-          if (hour === 9 && minute === 0) {
-            const notifiedKey = `daily-${task.id}-${task.date}`
-            if (!localStorage.getItem(notifiedKey)) {
-              onReminder(task)
-              localStorage.setItem(notifiedKey, 'true')
+        if (task.date && !task.completed) {
+          try {
+            const parsedDate = parseISO(task.date)
+            if (!isNaN(parsedDate.getTime()) && isToday(parsedDate)) {
+              const hour = now.getHours()
+              const minute = now.getMinutes()
+
+              if (hour === 9 && minute === 0) {
+                const notifiedKey = `wkly_daily_${userId || 'anon'}_${task.id}-${task.date}`
+                deliverOnce(notifiedKey, task, false)
+              }
             }
+          } catch {
+            // Ignore invalid task date
           }
         }
       })
@@ -130,6 +174,8 @@ export function useReminderChecker(tasks: Task[], onReminder: (task: Task) => vo
 
     return () => {
       clearInterval(interval)
+      cleanupTimeouts.forEach(clearTimeout)
+      cleanupTimeouts.clear()
     }
-  }, [tasks, onReminder])
+  }, [tasks, userId])
 }

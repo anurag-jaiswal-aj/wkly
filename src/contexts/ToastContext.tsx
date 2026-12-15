@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useCallback, ReactNode } from 'react'
+import { createContext, useContext, useState, useCallback, useMemo, ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 
 type ToastType = 'success' | 'error' | 'info' | 'warning'
@@ -62,12 +62,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const contextValue = useMemo(
+    () => ({ showToast, showSuccess, showError, showInfo, showWarning }),
+    [showToast, showSuccess, showError, showInfo, showWarning]
+  )
+
   return (
-    <ToastContext.Provider value={{ showToast, showSuccess, showError, showInfo, showWarning }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
       
       {/* Toast Container */}
-      <div className="fixed bottom-8 right-8 z-50 flex flex-col gap-2 max-w-md" role="region" aria-label="Notifications" aria-live="polite">
+      <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-8 sm:right-8 z-50 flex flex-col gap-2 sm:max-w-md" role="region" aria-label="Notifications" aria-live="polite">
         <AnimatePresence>
           {toasts.map((toast) => (
             <motion.div

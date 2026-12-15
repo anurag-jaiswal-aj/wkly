@@ -1,0 +1,101 @@
+name: Wkly CI Quality Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-quality:
+    name: Frontend Quality (Unit, TypeScript, Lint, Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run test:unit
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+
+  staging-readiness:
+    name: Staging & Hosted Verification Artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run staging:check
+
+  db-security:
+    name: Database Migrations (001-023) & Security Regression (PG16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_ephemeral_password
+          POSTGRES_DB: wkly_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: ci_ephemeral_password
+      PGDATABASE: wkly_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install postgresql-client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Bootstrap & Apply Migrations 001-023
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap_compatibility.sql
+          for f in $(ls -1 supabase/migrations/*.sql | sort); do
+            echo "Applying $f"
+            psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Run SQL Security, OCC, Reorder & Privilege Suites
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/recurrence_tenant_isolation_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/atomic_reorder_rpc_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/migration_012_user_event_counters_privs_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/recurrence_root_parent_idempotency_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/priority_persistence_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/m81_remediation_verification_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/reorder_concurrency_test.sql
+      - name: Verify Upgrade Replay (001-017 -> 018-023)
+        run: |
+          createdb -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" wkly_upgrade
+          psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap_compatibility.sql
+          for f in supabase/migrations/00[1-9]_*.sql supabase/migrations/01[0-7]_*.sql; do
+            psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f "$f"
+          done
+          for f in supabase/migrations/01[89]_*.sql supabase/migrations/02[0-3]_*.sql; do
+            psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Verify Check D Catalog & RLS Policy Matrix (0 mismatches)
+        run: |
+          OUTPUT=$(psql -v ON_ERROR_STOP=1 -f docs/hosted-verification/check-d-permissions-auth.sql)
+          echo "$OUTPUT"
+          echo "$OUTPUT" | tail -n 5 | grep -q "(0 rows)"
+
+  ci-gate:
+    name: CI Quality Gate
+    runs-on: ubuntu-latest
+    needs: [frontend-quality, staging-readiness, db-security]
+    steps:
+      - run: echo "All mandatory CI quality gates passed."
