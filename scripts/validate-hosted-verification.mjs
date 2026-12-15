@@ -38,6 +38,7 @@ const EXPECTED_MIGRATIONS = [
   '021_tags_realtime_and_task_version_sync.sql',
   '022_subtree_recurrence_detachment.sql',
   '023_recurrence_lifecycle_and_concurrency_hardening.sql',
+  '024_tag_name_validation.sql',
 ];
 
 const EXPECTED_RPCS = [

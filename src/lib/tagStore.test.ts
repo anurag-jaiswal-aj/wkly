@@ -284,7 +284,23 @@ async function runTests() {
   )
   console.log('[PASS] 14. Stale fetchTags preserves concurrently inserted tags')
 
-  console.log('\nAll 14 tag store architecture & concurrency tests passed!')
+  // 15. updateTag rejects empty or whitespace-only names without calling adapter
+  let updateAdapterCalled = false
+  const validationStore = createTagStore({
+    ...baseAdapter,
+    updateTag: async () => {
+      updateAdapterCalled = true
+      return { data: null, error: null }
+    },
+  })
+  await validationStore.fetchTags()
+  const emptyUpdateRes = await validationStore.updateTag('t1', { name: '   ' })
+  assert(emptyUpdateRes.error instanceof Error, 'Empty/whitespace tag name must return an Error')
+  assertEqual(updateAdapterCalled, false, 'adapter.updateTag must not be called for empty name')
+  assertEqual(validationStore.getState().tags[0].name, 'Home', 'Existing tag name must remain unchanged')
+  console.log('[PASS] 15. updateTag rejects empty/whitespace-only names')
+
+  console.log('\nAll 15 tag store architecture & concurrency tests passed!')
 }
 
 runTests().catch((err) => {

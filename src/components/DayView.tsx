@@ -34,8 +34,11 @@ interface DayTimedTaskItemProps {
   onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
 }
 
-function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete }: DayTimedTaskItemProps) {
+function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete, onToggleSubtask }: DayTimedTaskItemProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [subtasksExpanded, setSubtasksExpanded] = useState(false)
+  const [togglingSubtaskId, setTogglingSubtaskId] = useState<string | null>(null)
+  const subtasks = task.subtasks || []
   const {
     attributes,
     listeners,
@@ -154,6 +157,23 @@ function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete }: DayT
             </div>
           )}
         </button>
+        {subtasks.length > 0 && onToggleSubtask && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              setSubtasksExpanded((prev) => !prev)
+            }}
+            className="text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 p-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+            aria-expanded={subtasksExpanded}
+            aria-label={subtasksExpanded ? `Collapse subtasks for ${task.title}` : `Expand subtasks for ${task.title}`}
+            title={subtasksExpanded ? 'Hide subtasks' : 'Show subtasks'}
+          >
+            <span className="material-symbols-outlined text-base" aria-hidden="true">
+              {subtasksExpanded ? 'expand_less' : 'expand_more'}
+            </span>
+          </button>
+        )}
         <button
           onClick={(e) => {
             e.stopPropagation()
@@ -166,6 +186,56 @@ function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete }: DayT
           <span className="material-symbols-outlined text-base" aria-hidden="true">close</span>
         </button>
       </div>
+      {subtasksExpanded && subtasks.length > 0 && onToggleSubtask && (
+        <ul
+          className="mt-1.5 pt-1.5 border-t border-gray-100 dark:border-gray-800 space-y-0.5 pl-6"
+          aria-label={`Subtasks for ${task.title}`}
+        >
+          {subtasks.map((sub) => {
+            const isToggling = togglingSubtaskId === sub.id
+            return (
+              <li key={sub.id}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={sub.completed}
+                  aria-label={`${sub.completed ? 'Reopen' : 'Complete'} subtask: ${sub.title}`}
+                  disabled={isToggling}
+                  onClick={async (e) => {
+                    e.stopPropagation()
+                    if (isToggling) return
+                    setTogglingSubtaskId(sub.id)
+                    try {
+                      await onToggleSubtask(task.id, sub.id)
+                    } finally {
+                      setTogglingSubtaskId(null)
+                    }
+                  }}
+                  className="w-full flex items-center gap-1.5 text-left text-[11px] py-0.5 px-1 rounded hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                >
+                  <span
+                    className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center flex-shrink-0 ${
+                      sub.completed
+                        ? 'bg-black dark:bg-white border-black dark:border-white text-white dark:text-black'
+                        : 'border-gray-300 dark:border-gray-600'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {sub.completed && (
+                      <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
+                    )}
+                  </span>
+                  <span className={`truncate ${sub.completed ? 'line-through text-gray-400 dark:text-gray-500' : 'text-gray-700 dark:text-gray-300'}`}>
+                    {sub.title}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
       <Suspense fallback={null}>
         <ConfirmDialog
           isOpen={showDeleteConfirm}
@@ -200,7 +270,7 @@ interface TimeSlotProps {
   sortByPriority?: boolean
 }
 
-function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, onAddTask, sortByPriority = false }: TimeSlotProps) {
+function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, onToggleSubtask, onAddTask, sortByPriority = false }: TimeSlotProps) {
   const timeStr = `${hour.toString().padStart(2, '0')}:00`
   const dateStr = format(date, 'yyyy-MM-dd')
   const slotId = encodeSlotId(dateStr, timeStr)
@@ -235,6 +305,7 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, o
                 onTaskEdit={onTaskEdit}
                 onTaskToggle={onTaskToggle}
                 onTaskDelete={onTaskDelete}
+                onToggleSubtask={onToggleSubtask}
               />
             ))}
           </SortableContext>
@@ -350,6 +421,13 @@ export default function DayView({
       return
     }
 
+    // When sorted by priority, intra-day/intra-slot manual reordering is overridden by priority order
+    const currentTaskTime = currentTask.reminder_time ? currentTask.reminder_time.slice(0, 5) : undefined
+    if (sortByPriority && resolved.targetDate === currentTask.date && resolved.targetTime === currentTaskTime) {
+      registerDragEnd(event, true)
+      return
+    }
+
     const targetOverId = resolved.overTaskId || (resolved.targetOrderIndex >= 0 ? resolved.overTaskId : resolved.targetDate) || resolved.targetDate
     if (isReorderNoop(tasks, taskId, targetOverId, resolved.targetDate, resolved.targetTime)) {
       registerDragEnd(event, true)
@@ -418,6 +496,7 @@ export default function DayView({
                     onTaskEdit={onTaskEdit}
                     onTaskToggle={onTaskToggle}
                     onTaskDelete={onTaskDelete}
+                    onToggleSubtask={onToggleSubtask}
                     onAddTask={onAddTask}
                     sortByPriority={sortByPriority}
                   />

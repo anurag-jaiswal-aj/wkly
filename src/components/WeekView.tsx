@@ -116,6 +116,12 @@ export default function WeekView({
       return
     }
 
+    const currentTask = tasks.find(t => t.id === taskId)
+    if (sortByPriority && currentTask && dropTarget.targetDate === currentTask.date) {
+      registerDragEnd(event, true)
+      return
+    }
+
     const targetOverId = dropTarget.overTaskId || (dropTarget.targetOrderIndex >= 0 ? dropTarget.overTaskId : dropTarget.targetDate) || dropTarget.targetDate
     if (isReorderNoop(tasks, taskId, targetOverId, dropTarget.targetDate, dropTarget.targetTime)) {
       registerDragEnd(event, true)

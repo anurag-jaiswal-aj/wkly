@@ -232,6 +232,9 @@ export function createTagStore(adapter: TagStoreAdapter) {
   }
 
   const updateTag = async (id: string, updates: Partial<Tag>) => {
+    if (updates.name !== undefined && !updates.name.trim()) {
+      return { data: null, error: new Error('Tag name cannot be empty') }
+    }
     if (inFlightUpdates.has(id)) {
       return { data: null, error: new Error('Tag update already in progress') }
     }
