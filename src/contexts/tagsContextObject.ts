@@ -3,6 +3,7 @@ import { Tag } from '@/types'
 
 export interface TagsContextValue {
   tags: Tag[]
+  deletedTagIds: ReadonlySet<string>
   loading: boolean
   hasLoaded: boolean
   error: string | null

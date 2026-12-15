@@ -5,6 +5,7 @@ import { DEMO_USER_ID, isDemoModeAllowed, loadDemoTasks } from '@/lib/demoMode'
 import {
   applyTaskPatchToList,
   attachAbortSignal,
+  detachSubtreeFromList,
   doesRangeCoverDate,
   doesRangeCoverWeek,
   getLocalDateStr,
@@ -326,6 +327,26 @@ export function useTaskSlices({
     setManualRefreshTick((tick) => tick + 1)
   }, [])
 
+  const detachSliceSubtree = useCallback((rootId: string) => {
+    setFetchedTodayTasks((prev) => {
+      const next = detachSubtreeFromList(prev, rootId)
+      fetchedTodayRef.current = next
+      const combined = combineSliceTaskRefs(next, fetchedOverdueRef.current)
+      sliceTasksRef.current = combined
+      if (externalSliceRef) externalSliceRef.current = combined
+      return next
+    })
+    setFetchedWeekStatsTasks((prev) => detachSubtreeFromList(prev, rootId))
+    setFetchedOverdueTasks((prev) => {
+      const next = detachSubtreeFromList(prev, rootId)
+      fetchedOverdueRef.current = next
+      const combined = combineSliceTaskRefs(fetchedTodayRef.current, next)
+      sliceTasksRef.current = combined
+      if (externalSliceRef) externalSliceRef.current = combined
+      return next
+    })
+  }, [externalSliceRef])
+
   // Fetch todayTasks only when FocusMode is open and primary range does not cover today
   useEffect(() => {
     if (!userId || !focusMode || primaryCoversToday) {
@@ -565,5 +586,6 @@ export function useTaskSlices({
     removeSliceTask,
     clearSliceTombstones,
     refetchSlices,
+    detachSliceSubtree,
   }
 }

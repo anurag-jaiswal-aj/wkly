@@ -28,7 +28,7 @@ WHERE n.nspname = 'public'
   AND p.proname IN (
     'create_task', 'update_task', 'delete_task', 'toggle_task_complete',
     'add_tag_to_task', 'remove_tag_from_task', 'reorder_tasks_occ',
-    'create_tag', 'update_tag', 'delete_tag', 'reorder_tasks'
+    'create_tag', 'update_tag', 'delete_tag', 'get_outbox_sync_state', 'reorder_tasks'
   )
 ORDER BY p.proname, args;
 

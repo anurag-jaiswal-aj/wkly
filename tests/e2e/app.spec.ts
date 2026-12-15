@@ -1444,5 +1444,56 @@ test.describe('App smoke tests', () => {
     }
     await expect(focusDialog.getByText(`Focusing on: ${todayTitle}`)).toBeVisible()
   })
+
+  test('Deleting a recurrence root preserves existing occurrences, detaches them, and prevents new series generation', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const title = `Recurrence Preserve ${Date.now()}`
+    const todayIso = localIso(0)
+    expect(await utils.createTaskQuickAdd(page, title)).toBe(true)
+
+    // Configure daily recurrence + subtask on root task
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.locator('#title')).toHaveValue(title)
+    await dialog.locator('input[type="date"]').fill(todayIso)
+    await dialog.locator('#task-recurrence').selectOption('daily')
+    const subtaskInput = dialog.getByPlaceholder('Add a checklist item...')
+    const addBtn = dialog.getByRole('button', { name: 'Add', exact: true })
+    await expect(async () => {
+      await subtaskInput.fill('Carryover Step')
+      await expect(addBtn).toBeEnabled({ timeout: 500 })
+    }).toPass()
+    await addBtn.click()
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Complete root -> spawns Gen 1
+    await page.locator(`button[aria-label="Mark \\"${title}\\" as complete"]`).first().click()
+    await expect(page.locator(`button[aria-label="Edit task: ${title}"]`)).toHaveCount(2)
+
+    // Delete root task via TaskModal
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).first().click()
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Delete task' }).click()
+    await dialog.getByRole('button', { name: 'Confirm Delete' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Preserved occurrence remains with its subtask and cleared recurrence
+    await expect(page.locator(`button[aria-label="Edit task: ${title}"]`)).toHaveCount(1)
+    await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('#task-recurrence')).toHaveValue('none')
+    await expect(dialog.getByText('Carryover Step')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Completing preserved occurrence does NOT generate another occurrence
+    await page.locator(`button[aria-label="Mark \\"${title}\\" as complete"]`).click()
+    await expect(page.locator(`button[aria-label="Edit task: ${title}"]`)).toHaveCount(1)
+  })
 })
 

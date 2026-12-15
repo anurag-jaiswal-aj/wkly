@@ -20,6 +20,7 @@ WITH expected_rpcs(proname, arg_types) AS (
     ('create_tag',           'text, text'),
     ('update_tag',           'uuid, text, text'),
     ('delete_tag',           'uuid'),
+    ('get_outbox_sync_state','bigint, integer'),
     ('reorder_tasks',        'jsonb')
 ),
 actual_rpcs AS (
@@ -60,7 +61,7 @@ WHERE n.nspname = 'public'
   AND p.proname IN (
     'create_task', 'update_task', 'delete_task', 'toggle_task_complete',
     'add_tag_to_task', 'remove_tag_from_task', 'reorder_tasks_occ',
-    'create_tag', 'update_tag', 'delete_tag', 'reorder_tasks'
+    'create_tag', 'update_tag', 'delete_tag', 'get_outbox_sync_state', 'reorder_tasks'
   )
 ORDER BY p.proname, arg_types;
 
@@ -84,7 +85,7 @@ WHERE n.nspname = 'public'
   AND p.proname IN (
     'create_task', 'update_task', 'delete_task', 'toggle_task_complete',
     'add_tag_to_task', 'remove_tag_from_task', 'reorder_tasks_occ',
-    'create_tag', 'update_tag', 'delete_tag'
+    'create_tag', 'update_tag', 'delete_tag', 'get_outbox_sync_state'
   )
 ORDER BY p.proname, arg_types;
 
@@ -182,6 +183,7 @@ WITH expected_rpcs(proname, arg_types, expect_secdef, expect_auth_exec) AS (
     ('create_tag',           'text, text',                             true,  true),
     ('update_tag',           'uuid, text, text',                       true,  true),
     ('delete_tag',           'uuid',                                   true,  true),
+    ('get_outbox_sync_state','bigint, integer',                        true,  true),
     ('reorder_tasks',        'jsonb',                                  false, false)
 ),
 actual_rpcs AS (
@@ -289,8 +291,8 @@ WITH expected_rls_policies(tablename, policyname, cmd, permissive, roles, requir
   VALUES
     -- public.tasks (001 + 006)
     ('tasks', 'Users can view their own tasks', 'SELECT', 'PERMISSIVE', ARRAY['public']::text[], true, '(auth.uid() = user_id)', false, NULL),
-    ('tasks', 'Users can create their own tasks', 'INSERT', 'PERMISSIVE', ARRAY['public']::text[], false, NULL, true, '((auth.uid() = user_id) AND ((recurrence_parent_id IS NULL) OR (EXISTS ( SELECT 1 FROM tasks parent WHERE ((parent.id = parent.recurrence_parent_id) AND (parent.user_id = auth.uid()))))))'),
-    ('tasks', 'Users can update their own tasks', 'UPDATE', 'PERMISSIVE', ARRAY['public']::text[], true, '(auth.uid() = user_id)', true, '((auth.uid() = user_id) AND ((recurrence_parent_id IS NULL) OR (EXISTS ( SELECT 1 FROM tasks parent WHERE ((parent.id = parent.recurrence_parent_id) AND (parent.user_id = auth.uid()))))))'),
+    ('tasks', 'Users can create their own tasks', 'INSERT', 'PERMISSIVE', ARRAY['public']::text[], false, NULL, true, '((auth.uid() = user_id) AND ((recurrence_parent_id IS NULL) OR (EXISTS ( SELECT 1 FROM tasks parent WHERE ((parent.id = tasks.recurrence_parent_id) AND (parent.user_id = auth.uid()))))))'),
+    ('tasks', 'Users can update their own tasks', 'UPDATE', 'PERMISSIVE', ARRAY['public']::text[], true, '(auth.uid() = user_id)', true, '((auth.uid() = user_id) AND ((recurrence_parent_id IS NULL) OR (EXISTS ( SELECT 1 FROM tasks parent WHERE ((parent.id = tasks.recurrence_parent_id) AND (parent.user_id = auth.uid()))))))'),
     ('tasks', 'Users can delete their own tasks', 'DELETE', 'PERMISSIVE', ARRAY['public']::text[], true, '(auth.uid() = user_id)', false, NULL),
     -- public.subtasks (001 + 005)
     ('subtasks', 'Users can view subtasks of their tasks', 'SELECT', 'PERMISSIVE', ARRAY['public']::text[], true, '(EXISTS ( SELECT 1 FROM tasks WHERE ((tasks.id = subtasks.task_id) AND (tasks.user_id = auth.uid()))))', false, NULL),
@@ -359,4 +361,58 @@ LEFT JOIN expected_rls_policies e
   ON e.tablename = a.tablename
  AND e.policyname = a.policyname
 WHERE e.policyname IS NULL
-) AS rls_policy_mismatches;
+) AS rls_policy_mismatches
+
+UNION ALL
+
+-- Trigger SECURITY DEFINER search_path & privilege revocation checks
+SELECT
+  p.proname || '()' AS object_name,
+  'secdef=true, pg_temp in search_path, PUBLIC/anon/auth exec=false' AS expected_value,
+  'secdef=' || p.prosecdef::text
+    || ', config=' || COALESCE(array_to_string(p.proconfig, ';'), '<none>')
+    || ', anon=' || has_function_privilege('anon', p.oid, 'EXECUTE')::text
+    || ', auth=' || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text AS actual_value,
+  'insecure_trigger_function_config_or_privileges' AS mismatch_reason
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.proname IN ('enforce_task_tag_same_owner', 'trg_tasks_detach_recurrence_children')
+  AND (
+    p.prosecdef IS DISTINCT FROM true
+    OR NOT EXISTS (
+      SELECT 1 FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) cfg
+      WHERE cfg LIKE 'search_path=%pg_temp%'
+    )
+    OR EXISTS (
+      SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+      WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+    )
+    OR has_function_privilege('anon', p.oid, 'EXECUTE')
+    OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+  )
+
+UNION ALL
+
+-- Realtime publication membership checks (tags published, task_tags excluded)
+SELECT
+  'supabase_realtime :: public.tags' AS object_name,
+  'published=true' AS expected_value,
+  'published=false' AS actual_value,
+  'missing_tags_realtime_publication' AS mismatch_reason
+WHERE NOT EXISTS (
+  SELECT 1 FROM pg_publication_tables
+  WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'tags'
+)
+
+UNION ALL
+
+SELECT
+  'supabase_realtime :: public.task_tags' AS object_name,
+  'published=false' AS expected_value,
+  'published=true' AS actual_value,
+  'unexpected_task_tags_realtime_publication' AS mismatch_reason
+WHERE EXISTS (
+  SELECT 1 FROM pg_publication_tables
+  WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'task_tags'
+);

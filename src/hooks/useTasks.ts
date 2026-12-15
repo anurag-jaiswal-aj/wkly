@@ -18,6 +18,7 @@ import {
   buildSearchIlikePattern,
   buildTaskTextSearchOrFilter,
   chunkArray,
+  detachSubtreeFromList,
   matchesSearchQuery,
   sortSubtasks,
   upsertTaskInList,
@@ -40,6 +41,7 @@ export interface TaskSliceSyncOptions {
   onSliceTaskRemove?: (id: string) => void
   onSliceTombstoneClear?: (ids?: string[]) => void
   onSliceRefetch?: () => void
+  onSliceSubtreeDetach?: (rootId: string) => void
 }
 
 const TASKS_PAGE_SIZE = 500
@@ -896,6 +898,7 @@ export function useTasks(
         priority: task.priority ?? null,
         recurrence: task.recurrence ?? null,
         reminder_time: task.reminder_time ?? null,
+        reminder_enabled: task.reminder_enabled ?? false,
         version: 1,
         created_at: nowIso,
         subtasks: (subtasks || []).map((st, idx) => ({
@@ -1002,7 +1005,8 @@ export function useTasks(
 
     const activeUserId = userIdRef.current
     if (activeUserId === DEMO_USER_ID && isDemoModeAllowed()) {
-      const nextAll = loadDemoTasks().map((t) =>
+      const disablesRecurrence = updates.recurrence === null || updates.recurrence === 'none'
+      const mapped = loadDemoTasks().map((t) =>
         t.id === id
           ? {
               ...t,
@@ -1023,15 +1027,21 @@ export function useTasks(
             }
           : t
       )
+      const nextAll = disablesRecurrence ? detachSubtreeFromList(mapped, id) : mapped
       saveDemoTasks(nextAll)
       const updated = nextAll.find((t) => t.id === id) || null
       if (updated) {
-        setTasks((prev) =>
-          prev.some((t) => t.id === id) || isTaskInPrimaryScope(updated)
-            ? sortTasks(upsertTaskInList(prev, updated, { allowLowerVersion: true }))
-            : prev
-        )
+        setTasks((prev) => {
+          const base =
+            prev.some((t) => t.id === id) || isTaskInPrimaryScope(updated)
+              ? sortTasks(upsertTaskInList(prev, updated, { allowLowerVersion: true }))
+              : prev
+          return disablesRecurrence ? detachSubtreeFromList(base, id) : base
+        })
         sliceOptionsRef.current?.onSliceTaskUpsert?.(updated)
+        if (disablesRecurrence) {
+          sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
+        }
       }
       return { data: updated, error: null }
     }
@@ -1097,6 +1107,10 @@ export function useTasks(
           p_tag_ids: _tagIds ?? null,
         },
       })
+      if (updates.recurrence === null || updates.recurrence === 'none') {
+        setTasks((prev) => detachSubtreeFromList(prev, id))
+        sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
+      }
       return { data: targetTask ? { ...targetTask, ...optimisticPatch } : null, error: null }
     }
 
@@ -1138,12 +1152,18 @@ export function useTasks(
           ...(optimisticPatch.subtasks !== undefined ? { subtasks: optimisticPatch.subtasks } : {}),
         }
         setTasks(prevTasks => {
-          if (prevTasks.some(t => t.id === id) || isTaskInPrimaryScope(mergedUpdated)) {
-            return sortTasks(upsertTaskInList(prevTasks, mergedUpdated))
-          }
-          return prevTasks
+          const base =
+            prevTasks.some(t => t.id === id) || isTaskInPrimaryScope(mergedUpdated)
+              ? sortTasks(upsertTaskInList(prevTasks, mergedUpdated))
+              : prevTasks
+          return updates.recurrence === null || updates.recurrence === 'none'
+            ? detachSubtreeFromList(base, id)
+            : base
         })
         sliceOptionsRef.current?.onSliceTaskUpsert?.(mergedUpdated)
+        if (updates.recurrence === null || updates.recurrence === 'none') {
+          sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
+        }
       }
 
       return { data, error: null }
@@ -1161,9 +1181,15 @@ export function useTasks(
 
     const activeUserId = userIdRef.current
     if (activeUserId === DEMO_USER_ID && isDemoModeAllowed()) {
-      saveDemoTasks(loadDemoTasks().filter((t) => t.id !== id))
-      setTasks((prev) => prev.filter((t) => t.id !== id))
+      const nextDemo = detachSubtreeFromList(
+        loadDemoTasks().filter((t) => t.id !== id),
+        id
+      )
+      saveDemoTasks(nextDemo)
+      setTasks((prev) => detachSubtreeFromList(prev.filter((t) => t.id !== id), id))
       sliceOptionsRef.current?.onSliceTaskRemove?.(id)
+      sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
+      sliceOptionsRef.current?.onSliceRefetch?.()
       return { error: null }
     }
     if (inFlightDeletes.current.has(id)) {
@@ -1179,6 +1205,8 @@ export function useTasks(
 
     if (typeof navigator !== 'undefined' && !navigator.onLine && onQueueOfflineRef.current) {
       inFlightDeletes.current.delete(id)
+      setTasks(prev => detachSubtreeFromList(prev, id))
+      sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
       onQueueOfflineRef.current({
         action: 'delete',
         table: 'tasks',
@@ -1221,6 +1249,13 @@ export function useTasks(
             ? 'Task was modified elsewhere. Please refresh.'
             : 'Failed to delete task.'
         )
+      } else if (previousTask) {
+        setTasks((prev) => detachSubtreeFromList(prev, id))
+        sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
+        if (!previousTask.recurrence_parent_id || (previousTask.recurrence && previousTask.recurrence !== 'none')) {
+          void fetchTasksRef.current({ background: true })
+          sliceOptionsRef.current?.onSliceRefetch?.()
+        }
       }
 
       return { error }

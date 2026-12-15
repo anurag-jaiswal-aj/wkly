@@ -30,7 +30,7 @@ import { formatReminderInstant, isValidDateString, syncReminderDate } from '@/ut
 import { calculateNextOrderIndex } from '@/utils/dndUtils'
 import { getViewDateRange } from '@/utils/calendarGrid'
 import { toSubtasksPayload } from '@/utils/subtaskUtils'
-import { reconcileFilterTag } from '@/lib/tagStore'
+import { reconcileFilterTag, syncTasksWithTags } from '@/lib/tagStore'
 import { PriorityFilter, matchesPriorityFilter, sortTasksByPriority } from '@/utils/priorityUtils'
 import { getFocusHistoryStorageKey } from '@/utils/focusTimer'
 
@@ -136,6 +136,7 @@ export default function Planner() {
       onSliceTaskRemove: (id) => sliceCallbacksRef.current.onSliceTaskRemove?.(id),
       onSliceTombstoneClear: (ids) => sliceCallbacksRef.current.onSliceTombstoneClear?.(ids),
       onSliceRefetch: () => sliceCallbacksRef.current.onSliceRefetch?.(),
+      onSliceSubtreeDetach: (rootId) => sliceCallbacksRef.current.onSliceSubtreeDetach?.(rootId),
     }),
     []
   )
@@ -262,7 +263,7 @@ export default function Planner() {
     }
   }, [user?.id])
   const { isDark, toggleTheme } = useTheme()
-  const { tags: allTags, loading: tagsLoading, hasLoaded: tagsHasLoaded, error: tagsError } = useTags()
+  const { tags: allTags, deletedTagIds, loading: tagsLoading, hasLoaded: tagsHasLoaded, error: tagsError } = useTags()
 
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
@@ -293,6 +294,7 @@ export default function Planner() {
     removeSliceTask,
     clearSliceTombstones,
     refetchSlices,
+    detachSliceSubtree,
   } = useTaskSlices({
     userId: user?.id,
     primaryTasks: tasks,
@@ -312,6 +314,7 @@ export default function Planner() {
     onSliceTaskRemove: removeSliceTask,
     onSliceTombstoneClear: clearSliceTombstones,
     onSliceRefetch: refetchSlices,
+    onSliceSubtreeDetach: detachSliceSubtree,
   }
   remapIdRef.current = (remap) => {
     for (const [oldId, newId] of Object.entries(remap)) {
@@ -784,15 +787,9 @@ export default function Planner() {
   const syncTasksTags = useCallback(
     (list: Task[]) => {
       if (tagsLoading || Boolean(tagsError) || !tagsHasLoaded) return list
-      return list.map((task) => {
-        if (!task.tags || task.tags.length === 0) return task
-        const syncedTags = task.tags
-          .map((t) => tagMap.get(t.id))
-          .filter((t): t is Tag => Boolean(t))
-        return { ...task, tags: syncedTags }
-      })
+      return syncTasksWithTags(list, tagMap, deletedTagIds)
     },
-    [tagMap, tagsLoading, tagsError, tagsHasLoaded]
+    [tagMap, deletedTagIds, tagsLoading, tagsError, tagsHasLoaded]
   )
 
   const tasksWithSyncedTags = useMemo(() => syncTasksTags(tasks), [syncTasksTags, tasks])

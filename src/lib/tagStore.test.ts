@@ -7,6 +7,7 @@ import {
   reconcileFilterTag,
   syncTasksWithTagUpdate,
   syncTasksWithTagDelete,
+  syncTasksWithTags,
 } from './tagStore'
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -240,7 +241,50 @@ async function runTests() {
   assertEqual(reconcileFilterTag('t1', [], false, { hasLoaded: true, error: null }), null, 'Loaded store clears deleted tag filter')
   console.log('[PASS] 11-12. storeEpoch fencing & offline/error filter preservation pass')
 
-  console.log('\nAll 12 tag store architecture & concurrency tests passed!')
+  // 13. syncTasksWithTags preserves newly attached tags before tags INSERT arrives, while stripping deleted tags
+  const raceStore = createTagStore(baseAdapter)
+  await raceStore.fetchTags()
+  const tagMapBeforeInsert = new Map(raceStore.getState().tags.map((t) => [t.id, t]))
+  const newRemoteTag = makeTag('t-remote-new', 'RemoteNew', '#ec4899')
+  const tasksFromFetchTaskTags = [makeTask('task-race', [makeTag('t1', 'OldName'), newRemoteTag])]
+
+  const syncedRace = syncTasksWithTags(tasksFromFetchTaskTags, tagMapBeforeInsert, raceStore.getState().deletedTagIds)
+  assertEqual(syncedRace[0].tags?.length, 2, 'New tag not yet in tagMap is preserved')
+  assertEqual(syncedRace[0].tags?.[0].name, 'Home', 'Existing tag updated from tagMap')
+  assertEqual(syncedRace[0].tags?.[1].id, 't-remote-new', 'Newly fetched tag not stripped during realtime race')
+
+  raceStore.applyRealtimeTag('DELETE', { id: 't1' })
+  const tagMapAfterDelete = new Map(raceStore.getState().tags.map((t) => [t.id, t]))
+  const syncedAfterDelete = syncTasksWithTags(tasksFromFetchTaskTags, tagMapAfterDelete, raceStore.getState().deletedTagIds)
+  assertEqual(syncedAfterDelete[0].tags?.length, 1, 'Confirmed deleted tag is stripped')
+  assertEqual(syncedAfterDelete[0].tags?.[0].id, 't-remote-new', 'Non-deleted new tag still preserved')
+  console.log('[PASS] 13. syncTasksWithTags handles tasks-before-tags realtime race cleanly')
+
+  // 14. In-flight fetchTags() does not drop or mark deleted a tag added concurrently via Realtime INSERT
+  let resolveStaleFetch!: (v: { data: Tag[] | null; error: unknown }) => void
+  const staleFetchPromise = new Promise<{ data: Tag[] | null; error: unknown }>((res) => {
+    resolveStaleFetch = res
+  })
+  const concurrentStore = createTagStore({
+    ...baseAdapter,
+    fetchTags: () => staleFetchPromise,
+  })
+  const pendingFetch = concurrentStore.fetchTags()
+  const concurrentTag = makeTag('t-concurrent', 'ConcurrentNew', '#14b8a6')
+  concurrentStore.applyRealtimeTag('INSERT', concurrentTag)
+  resolveStaleFetch({ data: [makeTag('t1', 'Home')], error: null })
+  await pendingFetch
+  assert(
+    concurrentStore.getState().tags.some((t) => t.id === 't-concurrent'),
+    'Concurrently inserted tag must survive stale fetchTags resolution'
+  )
+  assert(
+    !concurrentStore.getState().deletedTagIds.has('t-concurrent'),
+    'Concurrently inserted tag must not be added to deletedTagIds'
+  )
+  console.log('[PASS] 14. Stale fetchTags preserves concurrently inserted tags')
+
+  console.log('\nAll 14 tag store architecture & concurrency tests passed!')
 }
 
 runTests().catch((err) => {

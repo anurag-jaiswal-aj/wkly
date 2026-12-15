@@ -33,6 +33,17 @@ function createFixtureRepo() {
     'supabase/migrations/010_mutation_rpcs.sql',
     'supabase/migrations/011_revoke_direct_dml.sql',
     'supabase/migrations/012_revoke_user_event_counters_select.sql',
+    'supabase/migrations/013_fix_recurrence_root_parent_and_idempotency.sql',
+    'supabase/migrations/014_fix_priority_persistence.sql',
+    'supabase/migrations/015_fix_account_delete_outbox_fk.sql',
+    'supabase/migrations/016_enforce_tag_ownership_in_task_rpcs.sql',
+    'supabase/migrations/017_outbox_sync_state_rpc.sql',
+    'supabase/migrations/018_recurrence_preservation_and_rls_fix.sql',
+    'supabase/migrations/019_reminder_persistence_and_tag_trigger_hardening.sql',
+    'supabase/migrations/020_outbox_sync_state_fix.sql',
+    'supabase/migrations/021_tags_realtime_and_task_version_sync.sql',
+    'supabase/migrations/022_subtree_recurrence_detachment.sql',
+    'supabase/migrations/023_recurrence_lifecycle_and_concurrency_hardening.sql',
   ];
   for (const rel of files) {
     const dest = path.join(dir, rel);

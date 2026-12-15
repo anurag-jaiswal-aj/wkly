@@ -1,8 +1,8 @@
 # Check D — Deployed Permissions & Auth Configuration Checklist
 
 ## 1. SQL-Verifiable Permissions (Verify via `check-d-permissions-auth.sql`)
-- **10 Approved RPCs (`authenticated` EXECUTE = `true`, `anon`/`PUBLIC` = `false`, `SECURITY DEFINER`, `search_path=public, pg_temp`):**
-  `create_task`, `update_task`, `delete_task`, `toggle_task_complete`, `add_tag_to_task`, `remove_tag_from_task`, `reorder_tasks_occ`, `create_tag`, `update_tag`, `delete_tag`.
+- **11 Approved RPCs (`authenticated` EXECUTE = `true`, `anon`/`PUBLIC` = `false`, `SECURITY DEFINER`, `search_path=public, pg_temp`):**
+  `create_task`, `update_task`, `delete_task`, `toggle_task_complete`, `add_tag_to_task`, `remove_tag_from_task`, `reorder_tasks_occ`, `create_tag`, `update_tag`, `delete_tag`, `get_outbox_sync_state`.
 - **Legacy `reorder_tasks(jsonb)`:** `PUBLIC`, `anon`, `authenticated` EXECUTE = `false`.
 - **Tables (`tasks`, `subtasks`, `tags`, `task_tags`, `user_events`, `user_event_counters`):**
   `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE` = `false` for `PUBLIC`, `anon`, `authenticated`. `SELECT` = `true` for `authenticated` on all except `user_event_counters`.

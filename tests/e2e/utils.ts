@@ -787,14 +787,26 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
             }),
           })
         }
-        const removedIds = new Set(
-          state.tasks
-            .filter(t => t.id === taskId || t.recurrence_parent_id === taskId)
-            .map(t => t.id)
-        )
-        state.tasks = state.tasks.filter(t => !removedIds.has(t.id))
-        state.subtasks = state.subtasks.filter(st => !removedIds.has(st.task_id))
-        state.taskTags = state.taskTags.filter(tt => !removedIds.has(tt.task_id))
+        const descendants = new Set<string>()
+        const queue = [taskId]
+        while (queue.length > 0) {
+          const parentId = queue.shift()!
+          for (const t of state.tasks) {
+            if (t.recurrence_parent_id === parentId && t.id !== taskId && !descendants.has(t.id)) {
+              descendants.add(t.id)
+              queue.push(t.id)
+            }
+          }
+        }
+        state.tasks = state.tasks
+          .filter(t => t.id !== taskId)
+          .map(t =>
+            descendants.has(t.id)
+              ? { ...t, recurrence_parent_id: null, recurrence: null, version: (t.version ?? 1) + 1 }
+              : t
+          )
+        state.subtasks = state.subtasks.filter(st => st.task_id !== taskId)
+        state.taskTags = state.taskTags.filter(tt => tt.task_id !== taskId)
         state.outboxSeq = (state.outboxSeq ?? 0) + 1
         return route.fulfill({
           status: 200,
@@ -837,7 +849,11 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
         task.version = currentVersion + 1
 
         const pNextTask = body.p_next_task
-        if (nextCompleted && !wasCompleted && pNextTask) {
+        const parentTask = task.recurrence_parent_id
+          ? state.tasks.find(t => t.id === task.recurrence_parent_id)
+          : null
+        const parentActive = !task.recurrence_parent_id || Boolean(parentTask?.recurrence && parentTask.recurrence !== 'none')
+        if (nextCompleted && !wasCompleted && pNextTask && task.recurrence && task.recurrence !== 'none' && parentActive) {
           const rootParentId = task.recurrence_parent_id || task.id
           const nextDate = pNextTask.date
           const alreadyExists = state.tasks.some(
@@ -856,7 +872,7 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
               order_index: pNextTask.order_index ?? 0,
               created_at: nowIso,
               reminder_time: pNextTask.reminder_time ?? null,
-              reminder_enabled: Boolean(task.reminder_enabled),
+              reminder_enabled: 'reminder_enabled' in pNextTask ? Boolean(pNextTask.reminder_enabled) : Boolean(task.reminder_enabled),
               recurrence: pNextTask.recurrence ?? task.recurrence ?? null,
               recurrence_parent_id: rootParentId,
               priority: 'priority' in pNextTask

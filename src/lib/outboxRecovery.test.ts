@@ -103,6 +103,26 @@ async function runTests() {
   )
   console.log('[PASS] 5. Multi-page catch-up advances cursor per page and isolates users')
 
+  // 6. Stale client cursor (current_last_seq < lastSeq) triggers snapshot resync and resets cursor
+  let resetResynced = false
+  const resetCursor = await processOutboxSyncState({
+    state: {
+      current_last_seq: 10,
+      min_seq: 1,
+      needs_snapshot_resync: false,
+      events: [],
+    },
+    lastSeq: 50,
+    onApplyEvents: async () => {
+      throw new Error('Should not apply incremental events when cursor is ahead of server')
+    },
+    onSnapshotResync: async () => {
+      resetResynced = true
+    },
+  })
+  assert(resetResynced && resetCursor === 10, `Expected resync and cursor reset to 10, got ${resetCursor}`)
+  console.log('[PASS] 6. Stale client cursor triggers snapshot resync and resets cursor')
+
   console.log('All outboxRecovery unit tests passed!')
 }
 

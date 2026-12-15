@@ -197,13 +197,18 @@ BEGIN
   -- Now delete the parent task
   DELETE FROM public.tasks WHERE id = '11111111-1111-1111-1111-111111111111';
 
-  -- Verify child task was cascade-deleted
-  SELECT count(*) INTO v_count FROM public.tasks WHERE id = '11111111-1111-1111-1111-111111111113';
-  IF v_count != 0 THEN
-    RAISE EXCEPTION 'ASSERTION 7 FAILED: Expected child task to be cascade-deleted, found count = %', v_count;
+  -- Verify child task was preserved and detached (recurrence_parent_id = NULL, recurrence = NULL, user_id intact)
+  SELECT count(*) INTO v_count
+  FROM public.tasks
+  WHERE id = '11111111-1111-1111-1111-111111111113'
+    AND user_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    AND recurrence_parent_id IS NULL
+    AND recurrence IS NULL;
+  IF v_count != 1 THEN
+    RAISE EXCEPTION 'ASSERTION 7 FAILED: Expected child task to be preserved and detached, found count = %', v_count;
   END IF;
 
-  RAISE NOTICE 'ASSERTION 7 PASSED: Deleting parent task successfully cascaded to same-user child task';
+  RAISE NOTICE 'ASSERTION 7 PASSED: Deleting parent task preserved and detached same-user child task';
 END $$;
 
 -- ------------------------------------------------------------------------------
@@ -269,14 +274,106 @@ BEGIN
       ON tc.constraint_name = rc.constraint_name
     WHERE tc.table_name = 'tasks'
       AND tc.constraint_name = 'fk_tasks_recurrence_parent_tenant'
-      AND rc.delete_rule = 'CASCADE'
+      AND rc.delete_rule = 'SET NULL'
   ) INTO v_fk_exists;
 
   IF NOT v_fk_exists THEN
-    RAISE EXCEPTION 'ASSERTION 10 FAILED: Constraint fk_tasks_recurrence_parent_tenant with ON DELETE CASCADE not found in schema';
+    RAISE EXCEPTION 'ASSERTION 10 FAILED: Constraint fk_tasks_recurrence_parent_tenant with ON DELETE SET NULL not found in schema';
   END IF;
 
   RAISE NOTICE 'ASSERTION 10 PASSED: fk_tasks_recurrence_parent_tenant verified in information_schema';
 END $$;
+
+-- ------------------------------------------------------------------------------
+-- ASSERTION 11: RLS policy definition qualifies tasks.recurrence_parent_id
+-- ------------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_bad_count integer;
+  v_good_count integer;
+BEGIN
+  SELECT count(*) INTO v_bad_count
+  FROM pg_policies
+  WHERE schemaname = 'public'
+    AND tablename = 'tasks'
+    AND policyname IN ('Users can create their own tasks', 'Users can update their own tasks')
+    AND with_check LIKE '%parent.recurrence_parent_id%';
+
+  IF v_bad_count > 0 THEN
+    RAISE EXCEPTION 'ASSERTION 11 FAILED: Unqualified recurrence_parent_id bound to parent.recurrence_parent_id in % policy(ies)', v_bad_count;
+  END IF;
+
+  SELECT count(*) INTO v_good_count
+  FROM pg_policies
+  WHERE schemaname = 'public'
+    AND tablename = 'tasks'
+    AND policyname IN ('Users can create their own tasks', 'Users can update their own tasks')
+    AND with_check LIKE '%parent.id = tasks.recurrence_parent_id%';
+
+  IF v_good_count != 2 THEN
+    RAISE EXCEPTION 'ASSERTION 11 FAILED: Expected 2 policies qualifying tasks.recurrence_parent_id, found %', v_good_count;
+  END IF;
+
+  RAISE NOTICE 'ASSERTION 11 PASSED: tasks INSERT and UPDATE RLS policies qualify tasks.recurrence_parent_id';
+END $$;
+
+-- ------------------------------------------------------------------------------
+-- ASSERTION 12: Authenticated RLS enforcement for recurrence_parent_id
+-- ------------------------------------------------------------------------------
+DO $$
+BEGIN
+  INSERT INTO public.tasks (id, user_id, title, date)
+  VALUES
+    ('77777777-7777-7777-7777-777777777771', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'User A RLS Root', '2026-11-08'),
+    ('77777777-7777-7777-7777-777777777772', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'User B RLS Root', '2026-11-08');
+END $$;
+
+GRANT INSERT, UPDATE ON TABLE public.tasks TO authenticated;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', true);
+
+DO $$
+DECLARE
+  v_count integer;
+BEGIN
+  INSERT INTO public.tasks (id, user_id, title, date, recurrence_parent_id)
+  VALUES ('77777777-7777-7777-7777-777777777773', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'User A RLS Child', '2026-11-09', '77777777-7777-7777-7777-777777777771');
+
+  INSERT INTO public.tasks (id, user_id, title, date, recurrence_parent_id)
+  VALUES ('77777777-7777-7777-7777-777777777774', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'User A RLS Standalone', '2026-11-09', NULL);
+
+  UPDATE public.tasks
+  SET recurrence_parent_id = '77777777-7777-7777-7777-777777777771'
+  WHERE id = '77777777-7777-7777-7777-777777777774';
+
+  SELECT count(*) INTO v_count
+  FROM public.tasks
+  WHERE id IN ('77777777-7777-7777-7777-777777777773', '77777777-7777-7777-7777-777777777774')
+    AND recurrence_parent_id = '77777777-7777-7777-7777-777777777771';
+  IF v_count != 2 THEN
+    RAISE EXCEPTION 'ASSERTION 12a-c FAILED: Expected 2 same-user recurring tasks, found %', v_count;
+  END IF;
+
+  BEGIN
+    INSERT INTO public.tasks (id, user_id, title, date, recurrence_parent_id)
+    VALUES ('77777777-7777-7777-7777-777777777775', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Cross-Tenant Insert', '2026-11-09', '77777777-7777-7777-7777-777777777772');
+    RAISE EXCEPTION 'ASSERTION 12d FAILED: Cross-tenant recurrence INSERT was accepted!';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    RAISE NOTICE 'ASSERTION 12d PASSED: Cross-tenant recurrence INSERT rejected with 42501';
+  END;
+
+  BEGIN
+    UPDATE public.tasks
+    SET recurrence_parent_id = '77777777-7777-7777-7777-777777777772'
+    WHERE id = '77777777-7777-7777-7777-777777777774';
+    RAISE EXCEPTION 'ASSERTION 12e FAILED: Cross-tenant recurrence UPDATE was accepted!';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    RAISE NOTICE 'ASSERTION 12e PASSED: Cross-tenant recurrence UPDATE rejected with 42501';
+  END;
+
+  RAISE NOTICE 'ASSERTION 12 PASSED: Authenticated RLS recurrence_parent_id checks verified';
+END $$;
+
+RESET ROLE;
 
 ROLLBACK;

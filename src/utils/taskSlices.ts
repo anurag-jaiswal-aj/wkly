@@ -234,3 +234,23 @@ export function matchesSearchQuery(
   if (task.subtasks?.some((sub) => sub.title.toLowerCase().includes(q))) return true
   return false
 }
+
+export function detachSubtreeFromList(list: Task[], rootId: string): Task[] {
+  const descendants = new Set<string>()
+  const queue = [rootId]
+  while (queue.length > 0) {
+    const parentId = queue.shift()!
+    for (const item of list) {
+      if (item.recurrence_parent_id === parentId && item.id !== rootId && !descendants.has(item.id)) {
+        descendants.add(item.id)
+        queue.push(item.id)
+      }
+    }
+  }
+  if (descendants.size === 0) return list
+  return list.map((t) =>
+    descendants.has(t.id)
+      ? { ...t, recurrence_parent_id: null, recurrence: null, version: (t.version ?? 1) + 1 }
+      : t
+  )
+}

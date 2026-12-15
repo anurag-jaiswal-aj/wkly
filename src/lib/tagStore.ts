@@ -2,6 +2,7 @@ import { Tag, Task } from '@/types'
 
 export interface TagStoreState {
   tags: Tag[]
+  deletedTagIds: ReadonlySet<string>
   loading: boolean
   hasLoaded: boolean
   error: string | null
@@ -79,9 +80,32 @@ export function syncTasksWithTagDelete(tasks: Task[], deletedTagId: string): Tas
   })
 }
 
+/**
+ * Pure helper to sync Task.tags against the tag store without stripping newly attached tags
+ * whose tags INSERT realtime event has not arrived yet. Only tags confirmed deleted are removed.
+ */
+export function syncTasksWithTags(
+  tasks: Task[],
+  tagMap: ReadonlyMap<string, Tag>,
+  deletedTagIds?: ReadonlySet<string>
+): Task[] {
+  return tasks.map((task) => {
+    if (!task.tags || task.tags.length === 0) return task
+    const syncedTags = task.tags
+      .map((t) => {
+        const fromStore = tagMap.get(t.id)
+        if (fromStore) return fromStore
+        return deletedTagIds?.has(t.id) ? null : t
+      })
+      .filter((t): t is Tag => Boolean(t))
+    return { ...task, tags: syncedTags }
+  })
+}
+
 export function createTagStore(adapter: TagStoreAdapter) {
   let state: TagStoreState = {
     tags: [],
+    deletedTagIds: new Set<string>(),
     loading: true,
     hasLoaded: false,
     error: null,
@@ -120,24 +144,44 @@ export function createTagStore(adapter: TagStoreAdapter) {
     inFlightCreates.clear()
     inFlightUpdates.clear()
     inFlightDeletes.clear()
-    state = { tags: [], loading: false, hasLoaded: false, error: null }
+    state = { tags: [], deletedTagIds: new Set<string>(), loading: false, hasLoaded: false, error: null }
     notify()
   }
 
   const fetchTags = async () => {
     const reqSeq = ++fetchSeq
     const opEpoch = storeEpoch
+    const idsPresentAtFetchStart = new Set(state.tags.map((t) => t.id))
     setState((prev) => ({ ...prev, loading: true, error: null }))
     try {
       const { data, error } = await adapter.fetchTags()
       if (reqSeq !== fetchSeq || opEpoch !== storeEpoch) return
       if (error) throw error
-      setState(() => ({
-        tags: sortTags(data || []),
-        loading: false,
-        hasLoaded: true,
-        error: null,
-      }))
+      const nextTags = sortTags(data || [])
+      const nextIds = new Set(nextTags.map((t) => t.id))
+      setState((prev) => {
+        const nextDeleted = new Set(prev.deletedTagIds)
+        const preservedConcurrent: Tag[] = []
+        for (const prevTag of prev.tags) {
+          if (!nextIds.has(prevTag.id)) {
+            if (idsPresentAtFetchStart.has(prevTag.id)) {
+              nextDeleted.add(prevTag.id)
+            } else if (!nextDeleted.has(prevTag.id)) {
+              preservedConcurrent.push(prevTag)
+            }
+          }
+        }
+        for (const id of nextIds) {
+          nextDeleted.delete(id)
+        }
+        return {
+          tags: sortTags([...nextTags, ...preservedConcurrent]),
+          deletedTagIds: nextDeleted,
+          loading: false,
+          hasLoaded: true,
+          error: null,
+        }
+      })
     } catch (error: unknown) {
       if (reqSeq !== fetchSeq || opEpoch !== storeEpoch) return
       console.error('Error fetching tags:', error)
@@ -166,12 +210,17 @@ export function createTagStore(adapter: TagStoreAdapter) {
       if (error) throw error
       if (!data) throw new Error('Failed to create tag')
       if (opEpoch === storeEpoch) {
-        setState((prev) => ({
-          ...prev,
-          tags: upsertTagSorted(prev.tags, data),
-          hasLoaded: true,
-          error: null,
-        }))
+        setState((prev) => {
+          const nextDeleted = new Set(prev.deletedTagIds)
+          nextDeleted.delete(data.id)
+          return {
+            ...prev,
+            tags: upsertTagSorted(prev.tags, data),
+            deletedTagIds: nextDeleted,
+            hasLoaded: true,
+            error: null,
+          }
+        })
       }
       return { data, error: null }
     } catch (error: unknown) {
@@ -239,10 +288,15 @@ export function createTagStore(adapter: TagStoreAdapter) {
     const opEpoch = storeEpoch
 
     const previousTag = state.tags.find((t) => t.id === id)
-    setState((prev) => ({
-      ...prev,
-      tags: prev.tags.filter((t) => t.id !== id),
-    }))
+    setState((prev) => {
+      const nextDeleted = new Set(prev.deletedTagIds)
+      nextDeleted.add(id)
+      return {
+        ...prev,
+        tags: prev.tags.filter((t) => t.id !== id),
+        deletedTagIds: nextDeleted,
+      }
+    })
 
     try {
       const { error } = await adapter.deleteTag(id)
@@ -251,10 +305,15 @@ export function createTagStore(adapter: TagStoreAdapter) {
     } catch (error: unknown) {
       console.error('Error deleting tag:', error)
       if (previousTag && opEpoch === storeEpoch) {
-        setState((prev) => ({
-          ...prev,
-          tags: upsertTagSorted(prev.tags, previousTag),
-        }))
+        setState((prev) => {
+          const nextDeleted = new Set(prev.deletedTagIds)
+          nextDeleted.delete(id)
+          return {
+            ...prev,
+            tags: upsertTagSorted(prev.tags, previousTag),
+            deletedTagIds: nextDeleted,
+          }
+        })
       }
       return { error }
     } finally {
@@ -297,17 +356,29 @@ export function createTagStore(adapter: TagStoreAdapter) {
 
   const applyRealtimeTag = (eventType: 'INSERT' | 'UPDATE' | 'DELETE', record: Partial<Tag>) => {
     if (eventType === 'DELETE' && record.id) {
-      setState((prev) => ({
-        ...prev,
-        tags: prev.tags.filter((t) => t.id !== record.id),
-      }))
+      const deletedId = record.id
+      setState((prev) => {
+        const nextDeleted = new Set(prev.deletedTagIds)
+        nextDeleted.add(deletedId)
+        return {
+          ...prev,
+          tags: prev.tags.filter((t) => t.id !== deletedId),
+          deletedTagIds: nextDeleted,
+        }
+      })
       return
     }
     if ((eventType === 'INSERT' || eventType === 'UPDATE') && record.id && record.name && record.color) {
-      setState((prev) => ({
-        ...prev,
-        tags: upsertTagSorted(prev.tags, record as Tag),
-      }))
+      if (inFlightDeletes.has(record.id)) return
+      setState((prev) => {
+        const nextDeleted = new Set(prev.deletedTagIds)
+        nextDeleted.delete(record.id!)
+        return {
+          ...prev,
+          tags: upsertTagSorted(prev.tags, record as Tag),
+          deletedTagIds: nextDeleted,
+        }
+      })
     }
   }
 

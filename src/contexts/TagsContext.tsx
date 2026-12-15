@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Tag } from '@/types'
 import { useAuth } from '@/hooks/useAuth'
@@ -161,6 +161,7 @@ function createDemoTagAdapter(): TagStoreAdapter {
 export function TagsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const isDemo = isDemoModeAllowed() && isDemoUser(user)
+  const channelInstanceRef = useRef(0)
   const store = useMemo(
     () =>
       createTagStore(
@@ -223,6 +224,81 @@ export function TagsProvider({ children }: { children: ReactNode }) {
     }
   }, [user?.id, isDemo, store])
 
+  useEffect(() => {
+    if (!user?.id || isDemo) return
+    const activeUserId = user.id
+    let isMounted = true
+    let channel: ReturnType<typeof supabase.channel> | undefined
+    let isSubscribing = false
+    let hasSubscribedOnce = false
+
+    const setupSubscription = () => {
+      if (isSubscribing || channel || !isMounted) return
+      isSubscribing = true
+      try {
+        const createdChannel = supabase
+          .channel(`tags-changes-${activeUserId}-${++channelInstanceRef.current}`)
+          .on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'tags', filter: `user_id=eq.${activeUserId}` },
+            (payload) => {
+              if (!isMounted) return
+              store.applyRealtimeTag('INSERT', payload.new as Partial<Tag>)
+            }
+          )
+          .on(
+            'postgres_changes',
+            { event: 'UPDATE', schema: 'public', table: 'tags', filter: `user_id=eq.${activeUserId}` },
+            (payload) => {
+              if (!isMounted) return
+              store.applyRealtimeTag('UPDATE', payload.new as Partial<Tag>)
+            }
+          )
+          .on(
+            'postgres_changes',
+            { event: 'DELETE', schema: 'public', table: 'tags' },
+            (payload) => {
+              if (!isMounted) return
+              store.applyRealtimeTag('DELETE', payload.old as Partial<Tag>)
+            }
+          )
+
+        channel = createdChannel
+        createdChannel.subscribe((status, err) => {
+          if (!isMounted) return
+          if (status === 'SUBSCRIBED') {
+            if (hasSubscribedOnce) {
+              void store.fetchTags()
+            }
+            hasSubscribedOnce = true
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            if (channel === createdChannel) {
+              channel = undefined
+              void supabase.removeChannel(createdChannel)
+            }
+            if (status !== 'CLOSED' && (typeof navigator === 'undefined' || navigator.onLine)) {
+              console.error('Realtime tags subscription error:', status, err)
+            }
+          }
+        })
+      } finally {
+        isSubscribing = false
+      }
+    }
+
+    setupSubscription()
+    window.addEventListener('online', setupSubscription)
+    return () => {
+      isMounted = false
+      window.removeEventListener('online', setupSubscription)
+      if (channel) {
+        const ch = channel
+        channel = undefined
+        void supabase.removeChannel(ch)
+      }
+    }
+  }, [user?.id, isDemo, store])
+
   const broadcastSync = useCallback(() => {
     if (typeof BroadcastChannel === 'undefined' || !user?.id || isDemo) return
     try {
@@ -237,6 +313,7 @@ export function TagsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<TagsContextValue>(
     () => ({
       tags: state.tags,
+      deletedTagIds: state.deletedTagIds,
       loading: state.loading,
       hasLoaded: state.hasLoaded,
       error: state.error,

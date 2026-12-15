@@ -105,4 +105,43 @@ BEGIN
 END;
 $$;
 
+-- Verify reminder_enabled persistence across create_task, update_task, and toggle_task_complete
+DO $$
+DECLARE
+  v_rem_task public.tasks;
+  v_rem_spawned public.tasks;
+BEGIN
+  v_rem_task := public.create_task(
+    '{"title":"Reminder Persistence","date":"2026-12-01","recurrence":"daily","reminder_time":"2026-12-01T09:00:00Z","reminder_enabled":true}'::jsonb
+  );
+  IF NOT v_rem_task.reminder_enabled THEN
+    RAISE EXCEPTION 'create_task failed to persist reminder_enabled=true';
+  END IF;
+
+  v_rem_task := public.update_task(v_rem_task.id, v_rem_task.version, '{"title":"Reminder Updated"}'::jsonb);
+  IF NOT v_rem_task.reminder_enabled THEN
+    RAISE EXCEPTION 'update_task reset reminder_enabled when omitted';
+  END IF;
+
+  v_rem_task := public.update_task(v_rem_task.id, v_rem_task.version, '{"reminder_enabled":false}'::jsonb);
+  IF v_rem_task.reminder_enabled THEN
+    RAISE EXCEPTION 'update_task failed to set reminder_enabled=false';
+  END IF;
+
+  v_rem_task := public.update_task(v_rem_task.id, v_rem_task.version, '{"reminder_enabled":true}'::jsonb);
+  PERFORM public.toggle_task_complete(
+    v_rem_task.id,
+    v_rem_task.version,
+    true,
+    '{"title":"Reminder Updated","date":"2026-12-02","recurrence":"daily","reminder_time":"2026-12-02T09:00:00Z"}'::jsonb
+  );
+
+  SELECT * INTO v_rem_spawned
+  FROM public.tasks
+  WHERE recurrence_parent_id = v_rem_task.id AND date = '2026-12-02';
+  IF v_rem_spawned.id IS NULL OR NOT v_rem_spawned.reminder_enabled THEN
+    RAISE EXCEPTION 'toggle_task_complete failed to inherit reminder_enabled=true on spawned occurrence';
+  END IF;
+END $$;
+
 ROLLBACK;

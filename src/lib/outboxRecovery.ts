@@ -84,9 +84,9 @@ export async function processOutboxSyncState(params: {
 }): Promise<number> {
   const { state, lastSeq, onApplyEvents, onSnapshotResync } = params
 
-  if (state.needs_snapshot_resync) {
+  if (state.needs_snapshot_resync || state.current_last_seq < lastSeq) {
     await onSnapshotResync()
-    return Math.max(lastSeq, state.current_last_seq)
+    return Math.max(0, state.current_last_seq)
   }
 
   const unseen = state.events.filter((e) => e.seq > lastSeq)

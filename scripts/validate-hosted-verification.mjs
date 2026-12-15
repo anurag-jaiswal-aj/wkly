@@ -27,6 +27,17 @@ const EXPECTED_MIGRATIONS = [
   '010_mutation_rpcs.sql',
   '011_revoke_direct_dml.sql',
   '012_revoke_user_event_counters_select.sql',
+  '013_fix_recurrence_root_parent_and_idempotency.sql',
+  '014_fix_priority_persistence.sql',
+  '015_fix_account_delete_outbox_fk.sql',
+  '016_enforce_tag_ownership_in_task_rpcs.sql',
+  '017_outbox_sync_state_rpc.sql',
+  '018_recurrence_preservation_and_rls_fix.sql',
+  '019_reminder_persistence_and_tag_trigger_hardening.sql',
+  '020_outbox_sync_state_fix.sql',
+  '021_tags_realtime_and_task_version_sync.sql',
+  '022_subtree_recurrence_detachment.sql',
+  '023_recurrence_lifecycle_and_concurrency_hardening.sql',
 ];
 
 const EXPECTED_RPCS = [
@@ -40,6 +51,7 @@ const EXPECTED_RPCS = [
   'create_tag',
   'update_tag',
   'delete_tag',
+  'get_outbox_sync_state',
   'reorder_tasks',
 ];
 
