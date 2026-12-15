@@ -1713,7 +1713,7 @@ export async function dismissOverlays(page: Page) {
   const closeSelectors = [
     'button:has-text("Skip tour")',
     'button:has-text("Dismiss")',
-    'button:has-text("Close")',
+    'button:text-is("Close")',
     'button:has-text("Got it")',
     'button[aria-label="Close dialog"]',
     '.tour-close',
