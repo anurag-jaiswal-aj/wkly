@@ -89,9 +89,12 @@ BEGIN
   v_tag := public.update_tag(v_tag.id, 'RPC Tag 2', '#00ff00');
   PERFORM public.add_tag_to_task(v_task.id, v_tag.id);
   PERFORM public.remove_tag_from_task(v_task.id, v_tag.id);
-  PERFORM public.reorder_tasks_occ(jsonb_build_array(jsonb_build_object('id', v_task.id, 'date', '2026-12-02', 'order_index', 1, 'expected_version', 2)));
-  PERFORM public.toggle_task_complete(v_task.id, 3, true, NULL);
-  PERFORM public.delete_task(v_task.id, 4);
+  SELECT * INTO v_updated FROM public.tasks WHERE id = v_task.id;
+  PERFORM public.reorder_tasks_occ(jsonb_build_array(jsonb_build_object('id', v_task.id, 'date', '2026-12-02', 'order_index', 1, 'expected_version', v_updated.version)));
+  SELECT * INTO v_updated FROM public.tasks WHERE id = v_task.id;
+  PERFORM public.toggle_task_complete(v_task.id, v_updated.version, true, NULL);
+  SELECT * INTO v_updated FROM public.tasks WHERE id = v_task.id;
+  PERFORM public.delete_task(v_task.id, v_updated.version);
   PERFORM public.delete_tag(v_tag.id);
 
   SELECT max(seq) INTO v_seq_after FROM public.user_events WHERE user_id = '11111111-1111-1111-1111-111111111111';

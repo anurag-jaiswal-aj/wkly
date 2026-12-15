@@ -163,6 +163,7 @@ export function useTasks(
       setLoading(Boolean(userId))
       setFetchError(null)
       setSearchTruncated(false)
+      setRangeTruncated(false)
       setTasks([])
     }
   }, [userId, startDate, endDate, searchQuery, setTasks])
@@ -186,6 +187,7 @@ export function useTasks(
         setTasks([])
         setFetchError(null)
         setSearchTruncated(false)
+        setRangeTruncated(false)
         hasLoadedSnapshotRef.current = true
         hasFetchErrorRef.current = false
         setHasInitialized(true)
@@ -203,6 +205,7 @@ export function useTasks(
         setTasks(sortTasks(filtered))
         setFetchError(null)
         setSearchTruncated(false)
+        setRangeTruncated(false)
         hasLoadedSnapshotRef.current = true
         hasFetchErrorRef.current = false
         setHasInitialized(true)
@@ -398,6 +401,7 @@ export function useTasks(
         setTasks(hydrated)
         setFetchError(null)
         setSearchTruncated(truncated)
+        setRangeTruncated(false)
         hasLoadedSnapshotRef.current = true
         hasFetchErrorRef.current = false
         setHasInitialized(true)

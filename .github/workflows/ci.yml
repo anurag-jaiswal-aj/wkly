@@ -72,6 +72,7 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/recurrence_tenant_isolation_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/atomic_reorder_rpc_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/migration_011_dml_revocation_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/migration_012_user_event_counters_privs_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/recurrence_root_parent_idempotency_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/priority_persistence_test.sql
