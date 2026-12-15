@@ -476,10 +476,11 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
           reminder_enabled: Boolean(pTask.reminder_enabled),
           recurrence: pTask.recurrence ?? null,
           recurrence_parent_id: pTask.recurrence_parent_id ?? null,
-          priority: 'priority' in pTask ? (pTask.priority ?? null) : 'medium',
+          priority: 'priority' in pTask ? (pTask.priority === '' ? null : (pTask.priority ?? null)) : 'medium',
           version: 1,
         }
         state.tasks.push(created)
+        state.outboxSeq = (state.outboxSeq ?? 0) + 1
         pSubtasks.forEach((st: { title?: string; completed?: boolean; order_index?: number }, idx: number) => {
           state.subtasks.push({
             id: `subtask-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
@@ -509,7 +510,7 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
           body: JSON.stringify({
             events: [],
             current_last_seq: lastSeq,
-            oldest_available_seq: lastSeq > 0 ? 1 : 0,
+            min_seq: lastSeq > 0 ? 1 : null,
             needs_snapshot_resync: false,
           }),
         })
@@ -654,7 +655,9 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
               reminder_enabled: Boolean(task.reminder_enabled),
               recurrence: pNextTask.recurrence ?? task.recurrence ?? null,
               recurrence_parent_id: rootParentId,
-              priority: 'priority' in pNextTask ? (pNextTask.priority ?? null) : (task.priority ?? null),
+              priority: 'priority' in pNextTask
+                ? (pNextTask.priority === '' ? null : (pNextTask.priority ?? null))
+                : (task.priority ?? null),
               version: 1,
             }
             state.tasks.push(spawnedTask)
@@ -665,6 +668,7 @@ export async function setupHermeticInterceptor(page: Page, state?: HermeticState
               state.subtasks.push({
                 id: `subtask-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
                 task_id: spawnedId,
+                user_id: state.user.id,
                 title: st.title,
                 completed: false,
                 order_index: st.order_index,

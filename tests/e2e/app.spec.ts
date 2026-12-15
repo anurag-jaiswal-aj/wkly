@@ -305,7 +305,11 @@ test.describe('App smoke tests', () => {
     await quickInput.fill('Buy milk tomorrow')
     await quickInput.press('Enter')
 
+    await expect(page.getByText('Task created').first()).toBeVisible({ timeout: 7000 })
     const createdCard = page.locator('button[aria-label="Edit task: Buy milk"]').first()
+    if ((await createdCard.count()) === 0) {
+      await page.getByRole('button', { name: 'Next period' }).click()
+    }
     await expect(createdCard).toBeVisible({ timeout: 7000 })
     await createdCard.click()
     const dialog = page.getByRole('dialog')
@@ -399,7 +403,11 @@ test.describe('App smoke tests', () => {
 
     const tomorrowIso = localIso(1)
     await page.locator('button[aria-label="Month view"]').click()
-    await page.locator(`button[aria-label="Open Day view for ${tomorrowIso}"]`).first().click()
+    const tomorrowCellBtn = page.locator(`button[aria-label="Open Day view for ${tomorrowIso}"]`).first()
+    if ((await tomorrowCellBtn.count()) === 0) {
+      await page.getByRole('button', { name: 'Next period' }).click()
+    }
+    await tomorrowCellBtn.click()
 
     // DayView is now active for tomorrow
     await expect(page.locator('button[aria-label="Day view"]')).toHaveAttribute('aria-pressed', 'true')
@@ -470,7 +478,11 @@ test.describe('App smoke tests', () => {
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toHaveCount(0)
 
-    await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
+    const movedCard = page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)
+    if ((await movedCard.count()) === 0) {
+      await page.getByRole('button', { name: 'Next period' }).click()
+    }
+    await movedCard.click()
     await expect(dialog).toBeVisible()
     await dialog.getByRole('button', { name: 'Focus' }).click()
 
@@ -1301,7 +1313,7 @@ test.describe('App smoke tests', () => {
     await page.getByRole('button', { name: 'Back to Planner' }).click()
     await page.getByRole('button', { name: 'Go to today' }).click()
     await expect(
-      page.locator(`button[aria-label="Edit task: ${updatedTitle}"]`).first()
+      page.locator(`button[aria-label='Mark "${updatedTitle}" as complete']`)
     ).toBeVisible()
   })
 
@@ -1427,10 +1439,12 @@ test.describe('App smoke tests', () => {
     await page.getByRole('button', { name: 'Next period' }).click()
     await page.locator('button[aria-label="Enter focus mode"]').click()
     focusDialog = page.getByRole('dialog')
-    await expect(focusDialog).toBeVisible()
-    await expect(focusDialog.getByText("Loading today's tasks...")).toBeVisible()
-
-    releaseTodayFetch()
+    try {
+      await expect(focusDialog).toBeVisible()
+      await expect(focusDialog.getByText("Loading today's tasks...")).toBeVisible()
+    } finally {
+      releaseTodayFetch()
+    }
     await expect(focusDialog.getByText(`Focusing on: ${todayTitle}`)).toBeVisible()
   })
 })

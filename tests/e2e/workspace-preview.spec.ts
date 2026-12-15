@@ -127,7 +127,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     // Quick Filters & conditional Clear filters workflow
     const clearFiltersBtn = page.locator('button[aria-label="Clear all filters"]')
     await expect(clearFiltersBtn).toBeHidden()
-    await page.locator('button[aria-label="Show only high priority tasks"]').click()
+    await page.getByLabel('Filter by priority').selectOption('high')
     await expect(clearFiltersBtn).toBeVisible()
     await expect(page.getByText('Review Q4 roadmap')).toHaveCount(0)
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'planner-filtered.png'), fullPage: true })
@@ -293,7 +293,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     const titleInput = page.locator('#title')
     await expect(titleInput).toBeVisible()
     await titleInput.fill('Weekly Ops Review')
-    await page.locator('select').selectOption('weekly')
+    await page.locator('#task-recurrence').selectOption('weekly')
 
     const newSubtaskInput = page.getByLabel('New checklist item')
     await newSubtaskInput.fill('Collect metrics')
@@ -356,12 +356,12 @@ test.describe('Isolated Local Workspace Preview', () => {
 
     // Verify editing and cancelling recurrence preserves original setting
     await page.locator('button[aria-label="Edit task: Weekly Ops Review"]:visible').first().click()
-    await expect(page.locator('select')).toHaveValue('weekly')
-    await page.locator('select').selectOption('monthly')
+    await expect(page.locator('#task-recurrence')).toHaveValue('weekly')
+    await page.locator('#task-recurrence').selectOption('monthly')
     await page.locator('button[type="button"]:has-text("Cancel")').click()
     await page.getByRole('button', { name: 'Discard', exact: true }).click()
     await page.locator('button[aria-label="Edit task: Weekly Ops Review"]:visible').first().click()
-    await expect(page.locator('select')).toHaveValue('weekly')
+    await expect(page.locator('#task-recurrence')).toHaveValue('weekly')
     await page.keyboard.press('Escape')
 
     // Mobile viewport check (375x812)
@@ -515,12 +515,12 @@ test.describe('Isolated Local Workspace Preview', () => {
     await page.screenshot({ path: path.join(MILESTONE_5G_DIR, 'planner-priority-sorted-1440.png'), fullPage: true })
 
     // 3. High Priority filter shows Production Fix and hides Routine Errand
-    await page.getByRole('button', { name: 'Show only high priority tasks' }).click()
+    await page.getByLabel('Filter by priority').selectOption('high')
     await expect(visibleCards).toHaveCount(1)
     await expect(visibleCards.nth(0)).toContainText('Production Fix')
 
-    // Toggle High Priority filter off directly via aria-label
-    await page.getByRole('button', { name: 'Show all priorities' }).click()
+    // Reset priority filter back to All priorities
+    await page.getByLabel('Filter by priority').selectOption('all')
     await expect(visibleCards).toHaveCount(2)
 
     // 4. Edit Routine Errand -> clear priority to none; test failure recovery first
@@ -1000,14 +1000,14 @@ test.describe('Isolated Local Workspace Preview', () => {
     await expect(page.locator('button[aria-label="Edit task: DnD Filter Task"]').first()).toBeAttached()
 
     // Verify filter persistence across views (High Priority)
-    await page.getByRole('button', { name: 'Show only high priority tasks' }).click()
+    await page.getByLabel('Filter by priority').selectOption('high')
     await expect(page.locator('button[aria-label="Edit task: DnD Filter Task"]').first()).toBeAttached()
     await page.locator('button[aria-label="Day view"]').click()
     await expect(page.locator('button[aria-label="Edit task: DnD Filter Task"]').first()).toBeAttached()
     await page.locator('button[aria-label="Month view"]').click()
     await expect(page.locator('button[aria-label="Edit task: DnD Filter Task"]').first()).toBeAttached()
     await page.locator('button[aria-label="Week view"]').click()
-    await page.getByRole('button', { name: 'Show all priorities' }).click()
+    await page.getByLabel('Filter by priority').selectOption('all')
 
     // Week View cross-day DnD
     const dragHandle = page.locator('button[aria-label*="Drag task: DnD Filter Task"]').first()
