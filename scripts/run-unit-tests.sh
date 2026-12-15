@@ -13,42 +13,25 @@ fi
 
 pattern="${1:-}"
 
+TEST_FILES=()
 if [ -n "$pattern" ]; then
-  # Match specific test suite across utils, lib, hooks, and components
-  TEST_FILES=( $(find src/utils src/lib src/hooks src/components -type f \( -name "*${pattern}*.test.ts" -o -name "*${pattern}*.test.mjs" \) | sort) )
+  # Match specific test suite under src
+  while IFS= read -r f; do
+    TEST_FILES+=("$f")
+  done < <(find src -type f \( -name "*${pattern}*.test.ts" -o -name "*${pattern}*.test.mjs" \) -not -path '*/node_modules/*' -not -name '*.e2e.test.*' | LC_ALL=C sort)
   if [ ${#TEST_FILES[@]} -eq 0 ]; then
     echo "Error: No unit test files found matching pattern '$pattern'" >&2
     exit 1
   fi
 else
-  # Default full inventory in deterministic order
-  TEST_FILES=(
-    src/utils/calendarGrid.test.ts
-    src/utils/dndUtils.test.ts
-    src/utils/focusTimer.test.ts
-    src/utils/naturalLanguageParser.test.ts
-    src/utils/priorityUtils.test.ts
-    src/utils/recurrence.test.ts
-    src/utils/recurrenceDataIntegrity.test.ts
-    src/utils/reminderUtils.test.ts
-    src/utils/statsUtils.test.ts
-    src/utils/subtaskUtils.test.ts
-    src/utils/tagUtils.test.ts
-    src/utils/taskRollback.test.ts
-    src/utils/taskSlices.test.ts
-    src/lib/realtimeTasks.test.ts
-    src/lib/tagStore.test.ts
-    src/lib/outboxSync.test.ts
-    src/lib/outboxRecovery.test.ts
-    src/lib/supabaseIndependence.test.ts
-    src/lib/ephemeralHarnessGuards.test.ts
-    src/lib/taskModalAndMutation.test.ts
-    src/utils/offlineQueue.test.ts
-    src/lib/offlineExecutor.test.ts
-    src/lib/demoMode.test.ts
-    src/hooks/useNotifications.test.ts
-    src/components/landing/heroDemoData.test.ts
-  )
+  # Auto-discover all unit test suites under src in deterministic order
+  while IFS= read -r f; do
+    TEST_FILES+=("$f")
+  done < <(find src -type f \( -name "*.test.ts" -o -name "*.test.mjs" \) -not -path '*/node_modules/*' -not -name '*.e2e.test.*' | LC_ALL=C sort)
+  if [ ${#TEST_FILES[@]} -eq 0 ]; then
+    echo "Error: No unit test files found under src/" >&2
+    exit 1
+  fi
 fi
 
 echo "=================================================="

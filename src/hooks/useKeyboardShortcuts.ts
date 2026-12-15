@@ -35,7 +35,7 @@ export function useKeyboardShortcuts(shortcuts: KeyboardShortcut[]) {
 
 export const KEYBOARD_SHORTCUTS = [
   { key: 'n', ctrl: true, description: 'New task' },
-  { key: 'f', ctrl: true, description: 'Toggle focus mode' },
+  { key: 'f', ctrl: true, shift: true, description: 'Toggle focus mode' },
   { key: 's', ctrl: true, description: 'Toggle stats' },
   { key: 'k', ctrl: true, description: 'Search tasks' },
   { key: '/', ctrl: false, description: 'Quick search' },

@@ -32,6 +32,7 @@ export default function TagPicker({
   const [formError, setFormError] = useState<string | null>(null)
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
 
@@ -142,6 +143,7 @@ export default function TagPicker({
         setIsOpen(false)
         setSearchQuery('')
         setFormError(null)
+        requestAnimationFrame(() => triggerRef.current?.focus())
       }
     }
   }
@@ -179,10 +181,10 @@ export default function TagPicker({
 
       {/* Add Tag Button */}
       <button
+        ref={triggerRef}
         id="tag-picker-trigger"
         type="button"
         aria-expanded={isOpen}
-        aria-haspopup="listbox"
         onClick={() => {
           const nextOpen = !isOpen
           setIsOpen(nextOpen)
@@ -234,11 +236,12 @@ export default function TagPicker({
                 )}
 
                 {/* Tag List */}
-                <div className="max-h-48 overflow-y-auto" role="listbox" aria-label="Available tags">
+                <div className="max-h-48 overflow-y-auto" role="list" aria-label="Available tags">
                   {filteredTags.length > 0 ? (
                     filteredTags.map((tag) => (
                       <div
                         key={tag.id}
+                        role="listitem"
                         className="flex items-center justify-between gap-1 px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                       >
                         <button
