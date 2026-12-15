@@ -72,12 +72,14 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/recurrence_tenant_isolation_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/atomic_reorder_rpc_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/migration_011_dml_revocation_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/migration_012_user_event_counters_privs_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/recurrence_root_parent_idempotency_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/priority_persistence_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/m81_remediation_verification_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/m99_tag_validation_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/reorder_concurrency_test.sql
-      - name: Verify Upgrade Replay (001-017 -> 018-023)
+      - name: Verify Upgrade Replay (001-017 -> 018-024)
         run: |
           createdb -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" wkly_upgrade
           psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap_compatibility.sql

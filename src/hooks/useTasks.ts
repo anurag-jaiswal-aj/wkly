@@ -80,6 +80,8 @@ export function useTasks(
   const [hasInitialized, setHasInitialized] = useState(false)
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [searchTruncated, setSearchTruncated] = useState(false)
+  const [rangeTruncated, setRangeTruncated] = useState(false)
+  const updateTaskSeqRef = useRef<Map<string, number>>(new Map())
   const [realtimeTick, setRealtimeTick] = useState(0)
 
   const tasksRef = useRef<Task[]>([])
@@ -161,11 +163,12 @@ export function useTasks(
       setLoading(Boolean(userId))
       setFetchError(null)
       setSearchTruncated(false)
+      setRangeTruncated(false)
       setTasks([])
     }
   }, [userId, startDate, endDate, searchQuery, setTasks])
 
-  const fetchTasks = useCallback(async (options?: { abortSignal?: AbortSignal; background?: boolean }): Promise<{ success: boolean; error?: unknown }> => {
+  const fetchTasks = useCallback(async (options?: { abortSignal?: AbortSignal; background?: boolean }): Promise<{ success: boolean; truncated?: boolean; error?: unknown }> => {
     const fetchOpId = reorderOpCount.current
     const fetchScopeGen = viewScopeGeneration.current
     const opUserId = userId
@@ -184,6 +187,7 @@ export function useTasks(
         setTasks([])
         setFetchError(null)
         setSearchTruncated(false)
+        setRangeTruncated(false)
         hasLoadedSnapshotRef.current = true
         hasFetchErrorRef.current = false
         setHasInitialized(true)
@@ -201,6 +205,7 @@ export function useTasks(
         setTasks(sortTasks(filtered))
         setFetchError(null)
         setSearchTruncated(false)
+        setRangeTruncated(false)
         hasLoadedSnapshotRef.current = true
         hasFetchErrorRef.current = false
         setHasInitialized(true)
@@ -396,6 +401,7 @@ export function useTasks(
         setTasks(hydrated)
         setFetchError(null)
         setSearchTruncated(truncated)
+        setRangeTruncated(false)
         hasLoadedSnapshotRef.current = true
         hasFetchErrorRef.current = false
         setHasInitialized(true)
@@ -403,6 +409,7 @@ export function useTasks(
       }
 
       const rangeRows: RawTaskRow[] = []
+      let rangeTruncatedFlag = false
       for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
         const from = page * TASKS_PAGE_SIZE
         const to = from + TASKS_PAGE_SIZE - 1
@@ -434,6 +441,9 @@ export function useTasks(
         const batch = (data as RawTaskRow[] | null) || []
         rangeRows.push(...batch)
         if (batch.length < TASKS_PAGE_SIZE) break
+        if (page === MAX_SEARCH_PAGES - 1) {
+          rangeTruncatedFlag = true
+        }
       }
 
       // Guard: If a reorder started while this fetch was in flight, do not overwrite optimistic state
@@ -445,10 +455,11 @@ export function useTasks(
       setTasks(tasksWithRelations)
       setFetchError(null)
       setSearchTruncated(false)
+      setRangeTruncated(rangeTruncatedFlag)
       hasLoadedSnapshotRef.current = true
       hasFetchErrorRef.current = false
       setHasInitialized(true)
-      return { success: true }
+      return { success: true, truncated: rangeTruncatedFlag }
     } catch (error) {
       if (isStale()) {
         return { success: false, error }
@@ -1050,6 +1061,8 @@ export function useTasks(
     }
     // Capture state from either primary view or auxiliary slices (e.g. overdue / today)
     const opUserId = prevUserIdRef.current
+    const updateSeq = (updateTaskSeqRef.current.get(id) ?? 0) + 1
+    updateTaskSeqRef.current.set(id, updateSeq)
     const { task: targetTask } = findKnownTask(id)
     const { version: requestedVersion, ...patchWithoutVersion } = updates
     const expectedVersion = requestedVersion ?? targetTask?.version ?? 1
@@ -1118,12 +1131,28 @@ export function useTasks(
     }
 
     const rollbackTask = () => {
-      if (!targetTask || prevUserIdRef.current !== opUserId || inFlightDeletes.current.has(id)) return
-      setTasks(prevTasks =>
-        isTaskInPrimaryScope(targetTask)
+      if (
+        !targetTask ||
+        prevUserIdRef.current !== opUserId ||
+        inFlightDeletes.current.has(id) ||
+        updateTaskSeqRef.current.get(id) !== updateSeq
+      ) {
+        return
+      }
+      setTasks(prevTasks => {
+        const existing = prevTasks.find(t => t.id === id)
+        if (
+          existing &&
+          typeof existing.version === 'number' &&
+          typeof targetTask.version === 'number' &&
+          existing.version > targetTask.version
+        ) {
+          return prevTasks
+        }
+        return isTaskInPrimaryScope(targetTask)
           ? sortTasks(upsertTaskInList(prevTasks, targetTask, { allowLowerVersion: true }))
           : prevTasks.filter(t => t.id !== id)
-      )
+      })
       sliceOptionsRef.current?.onSliceTaskUpsert?.(targetTask, { allowLowerVersion: true })
     }
 
@@ -1664,6 +1693,7 @@ export function useTasks(
     hasInitialized,
     fetchError,
     searchTruncated,
+    rangeTruncated,
     realtimeTick,
     createTask,
     updateTask,

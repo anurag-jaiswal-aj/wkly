@@ -98,8 +98,8 @@ function testSequenceAndExpirationLogic() {
 function testReorderTasksRpcSignature() {
   assert(typeof supabase.rpc === 'function', 'supabase.rpc is a function')
 
-  // Type-level contract checks for Database['public']['Functions']['reorder_tasks']
-  type ReorderFn = Database['public']['Functions']['reorder_tasks']
+  // Type-level contract checks for Database['public']['Functions']['reorder_tasks_occ']
+  type ReorderFn = Database['public']['Functions']['reorder_tasks_occ']
   type ReorderArgs = ReorderFn['Args']
   type ReorderItem = ReorderArgs['p_updates'][number]
 
@@ -108,6 +108,7 @@ function testReorderTasksRpcSignature() {
     id: 'b5c65f21-7290-4e55-8d54-1b32f4c9c111',
     date: '2026-11-10',
     order_index: 0,
+    expected_version: 1,
     reminder_time: '2026-11-10T14:30:00+00:00',
   }
   assert(itemWithReminder.id === 'b5c65f21-7290-4e55-8d54-1b32f4c9c111', 'Valid item with reminder')
@@ -118,6 +119,7 @@ function testReorderTasksRpcSignature() {
     id: 'b5c65f21-7290-4e55-8d54-1b32f4c9c222',
     date: '2026-11-10',
     order_index: 1,
+    expected_version: 1,
   }
   assert(itemWithoutReminder.reminder_time === undefined, 'reminder_time is optional')
 
@@ -126,20 +128,21 @@ function testReorderTasksRpcSignature() {
     id: 'b5c65f21-7290-4e55-8d54-1b32f4c9c333',
     date: '2026-11-10',
     order_index: 2,
+    expected_version: 1,
     reminder_time: null,
   }
   assert(itemWithNullReminder.reminder_time === null, 'reminder_time accepts explicit null')
 
   // Runtime resilience: invocation of supabase.rpc returns a query builder (thenable)
   // without throwing synchronously, even in an unconfigured environment
-  const builderWithUpdates = supabase.rpc('reorder_tasks', {
+  const builderWithUpdates = supabase.rpc('reorder_tasks_occ', {
     p_updates: [itemWithReminder, itemWithoutReminder, itemWithNullReminder],
   })
   assert(typeof builderWithUpdates === 'object' && builderWithUpdates !== null, 'rpc returns builder object')
   assert(typeof builderWithUpdates.then === 'function', 'rpc builder is thenable (Promise-like)')
 
   // Runtime resilience: invocation with empty array is safe and valid
-  const emptyBuilder = supabase.rpc('reorder_tasks', {
+  const emptyBuilder = supabase.rpc('reorder_tasks_occ', {
     p_updates: [],
   })
   assert(typeof emptyBuilder === 'object' && emptyBuilder !== null, 'empty array rpc returns builder')
