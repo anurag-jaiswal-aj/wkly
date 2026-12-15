@@ -30,6 +30,7 @@ export default function TagPicker({
   const [selectedColor, setSelectedColor] = useState(TAG_COLORS[0].value)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
@@ -63,6 +64,7 @@ export default function TagPicker({
     setTagNameInput('')
     setSelectedColor(TAG_COLORS[0].value)
     setFormError(null)
+    setConfirmingDeleteId(null)
   }
 
   const extractErrorMessage = (err: unknown, fallback: string): string => {
@@ -119,6 +121,8 @@ export default function TagPicker({
       const result = await onTagDelete(tag.id)
       if (result && typeof result === 'object' && 'error' in result && result.error) {
         setFormError(extractErrorMessage(result.error, 'Failed to delete tag.'))
+      } else {
+        setConfirmingDeleteId(null)
       }
     } catch (err: unknown) {
       setFormError(extractErrorMessage(err, 'Failed to delete tag.'))
@@ -273,10 +277,37 @@ export default function TagPicker({
                                 </svg>
                               </button>
                             )}
-                            {onTagDelete && (
+                            {onTagDelete && confirmingDeleteId === tag.id ? (
+                              <div className="flex items-center gap-1" role="group" aria-label={`Confirm deletion of tag ${tag.name}`}>
+                                <span className="text-[11px] text-red-600 dark:text-red-400 font-medium px-1">
+                                  Delete?
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTag(tag)}
+                                  disabled={submitting}
+                                  aria-label={`Confirm delete tag ${tag.name}`}
+                                  className="px-1.5 py-0.5 text-[11px] font-medium rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmingDeleteId(null)}
+                                  disabled={submitting}
+                                  aria-label={`Cancel delete tag ${tag.name}`}
+                                  className="px-1.5 py-0.5 text-[11px] font-medium rounded text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : onTagDelete ? (
                               <button
                                 type="button"
-                                onClick={() => handleDeleteTag(tag)}
+                                onClick={() => {
+                                  setFormError(null)
+                                  setConfirmingDeleteId(tag.id)
+                                }}
                                 disabled={submitting}
                                 aria-label={`Delete tag ${tag.name}`}
                                 className="p-1.5 rounded text-gray-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
@@ -285,7 +316,7 @@ export default function TagPicker({
                                   <path d="M3 6h18M8 6V4h8v2m1 0v14a2 2 0 01-2 2H9a2 2 0 01-2-2V6h10z" />
                                 </svg>
                               </button>
-                            )}
+                            ) : null}
                           </div>
                         )}
                       </div>

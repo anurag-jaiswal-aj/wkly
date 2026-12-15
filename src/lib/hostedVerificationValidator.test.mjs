@@ -44,6 +44,7 @@ function createFixtureRepo() {
     'supabase/migrations/021_tags_realtime_and_task_version_sync.sql',
     'supabase/migrations/022_subtree_recurrence_detachment.sql',
     'supabase/migrations/023_recurrence_lifecycle_and_concurrency_hardening.sql',
+    'supabase/migrations/024_tag_name_validation.sql',
   ];
   for (const rel of files) {
     const dest = path.join(dir, rel);

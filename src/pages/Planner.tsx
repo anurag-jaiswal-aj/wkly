@@ -1190,13 +1190,18 @@ export default function Planner() {
               onClick={() => setSortByPriority(!sortByPriority)}
               aria-label={sortByPriority ? 'Disable priority sorting' : 'Sort tasks by priority'}
               aria-pressed={sortByPriority}
+              title={
+                sortByPriority
+                  ? 'Sorted by priority — intra-day manual order is locked; drag between days to reschedule'
+                  : 'Sort tasks by priority'
+              }
               className={`px-3 py-1.5 text-xs rounded transition-all flex items-center gap-1 ${
                 sortByPriority
                   ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black'
                   : 'bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800'
               }`}
             >
-              Sort: Priority
+              {sortByPriority ? 'Sorted: Priority' : 'Sort: Priority'}
             </button>
             <button
               onClick={() => {

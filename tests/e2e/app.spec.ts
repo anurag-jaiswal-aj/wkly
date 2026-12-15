@@ -1574,5 +1574,68 @@ test.describe('App smoke tests', () => {
     const totalCard = focusDialog.locator('div.card', { hasText: 'Total Tasks' })
     await expect(totalCard.locator('div').first()).toHaveText('1')
   })
+
+  test('TagPicker requires confirmation before deleting a tag', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const tagName = `ConfirmTag ${Date.now()}`
+    await page.getByRole('button', { name: 'New task' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('#tag-picker-trigger').click()
+    await dialog.getByRole('button', { name: 'Create new tag' }).click()
+    await dialog.getByPlaceholder('Tag name').fill(tagName)
+    await dialog.getByRole('button', { name: 'Create', exact: true }).first().click()
+    await expect(dialog.getByText(tagName)).toBeVisible()
+
+    // Re-open tag picker to delete the created tag
+    await dialog.locator('#tag-picker-trigger').click()
+    // Remove from selected first so it appears in the available list
+    await dialog.locator(`button[aria-label="Remove tag ${tagName}"]`).click()
+
+    await dialog.locator(`button[aria-label="Delete tag ${tagName}"]`).click()
+    await expect(dialog.locator(`button[aria-label="Confirm delete tag ${tagName}"]`)).toBeVisible()
+    await dialog.locator(`button[aria-label="Cancel delete tag ${tagName}"]`).click()
+    await expect(dialog.locator(`button[aria-label="Delete tag ${tagName}"]`)).toBeVisible()
+
+    // Confirm deletion
+    await dialog.locator(`button[aria-label="Delete tag ${tagName}"]`).click()
+    await dialog.locator(`button[aria-label="Confirm delete tag ${tagName}"]`).click()
+    await expect(dialog.locator(`button[aria-label="Delete tag ${tagName}"]`)).toHaveCount(0)
+  })
+
+  test('DayView timed task supports inline subtask toggle and Priority sort updates indicator', async ({ page }) => {
+    const utils = await import('./utils')
+    await utils.createAndSignInTestUser(page)
+    await page.goto('/planner')
+    await utils.dismissOverlays(page)
+
+    const taskTitle = `Timed Subtask ${Date.now()}`
+    const subTitle = `Timed Step ${Date.now()}`
+    await page.getByRole('button', { name: 'New task' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('#title').fill(taskTitle)
+    await dialog.locator('#reminder-time').fill('10:00')
+    await dialog.getByPlaceholder('Add a checklist item... (Press Enter)').fill(subTitle)
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await dialog.getByRole('button', { name: /^(Save|Create)$/i }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.locator('button[aria-label="Day view"]').click()
+    const expandBtn = page.locator(`button[aria-label="Expand subtasks for ${taskTitle}"]`)
+    await expect(expandBtn).toBeVisible()
+    await expandBtn.click()
+
+    const subCheckbox = page.locator(`button[role="checkbox"][aria-label="Complete subtask: ${subTitle}"]`)
+    await expect(subCheckbox).toBeVisible()
+    await subCheckbox.click()
+    await expect(page.locator(`button[role="checkbox"][aria-label="Reopen subtask: ${subTitle}"]`)).toBeVisible()
+
+    const sortBtn = page.getByRole('button', { name: 'Sort tasks by priority' })
+    await sortBtn.click()
+    await expect(page.getByRole('button', { name: 'Disable priority sorting' })).toHaveText('Sorted: Priority')
+  })
 })
 

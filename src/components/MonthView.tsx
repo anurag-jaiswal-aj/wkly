@@ -315,6 +315,11 @@ export default function MonthView({
       return
     }
 
+    if (sortByPriority && resolved.targetDate === currentTask.date) {
+      registerDragEnd(event, true)
+      return
+    }
+
     const targetOverId = resolved.overTaskId || (resolved.targetOrderIndex >= 0 ? resolved.overTaskId : resolved.targetDate) || resolved.targetDate
     if (isReorderNoop(tasks, taskId, targetOverId, resolved.targetDate, undefined)) {
       registerDragEnd(event, true)

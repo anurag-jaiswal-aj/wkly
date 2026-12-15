@@ -157,7 +157,7 @@ export function useReminderChecker(
               const hour = now.getHours()
               const minute = now.getMinutes()
 
-              if (hour === 9 && minute < 5) {
+              if (hour === 9 && minute < 30) {
                 const notifiedKey = `wkly_daily_${userId || 'anon'}_${task.id}-${task.date}`
                 deliverOnce(notifiedKey, task, false)
               }
@@ -171,12 +171,23 @@ export function useReminderChecker(
 
     // Check every minute
     const interval = setInterval(checkReminders, 60000)
-    
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkReminders()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+    window.addEventListener('focus', handleVisibilityOrFocus)
+
     // Check immediately on mount
     checkReminders()
 
     return () => {
       clearInterval(interval)
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+      window.removeEventListener('focus', handleVisibilityOrFocus)
       cleanupTimeouts.forEach(clearTimeout)
       cleanupTimeouts.clear()
     }

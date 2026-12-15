@@ -464,6 +464,7 @@ test.describe('Isolated Local Workspace Preview', () => {
     await page.getByLabel('Remove tag Deep Work').click()
     await page.locator('#tag-picker-trigger').click()
     await page.getByRole('button', { name: 'Delete tag Deep Work' }).click()
+    await page.getByRole('button', { name: 'Confirm delete tag Deep Work' }).click()
     await expect(page.getByText('No tags available')).toBeVisible()
     await page.getByLabel('Search tags').press('Escape')
     await page.locator('button[type="submit"]:has-text("Save")').click()
