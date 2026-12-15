@@ -178,6 +178,7 @@ export default function Planner() {
     hasInitialized,
     fetchError,
     searchTruncated,
+    rangeTruncated,
     realtimeTick,
     createTask,
     updateTask,
@@ -1417,6 +1418,15 @@ export default function Planner() {
             >
               Retry
             </button>
+          </div>
+        )}
+        {rangeTruncated && !loading && !fetchError && !searchQuery.trim() && !showOverdueOnly && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-4 md:mx-6 mt-2 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-200 flex-shrink-0"
+          >
+            Showing the first batch of tasks for this date range. Switch to a narrower view (e.g. Week or Day) to see all tasks.
           </div>
         )}
         {searchQuery.trim() ? (
