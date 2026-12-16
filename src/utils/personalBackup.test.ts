@@ -53,6 +53,19 @@ const storage = createMemoryStorage({
     { id: 's1', date: '2026-12-16', durationSeconds: 900, taskId: 't1', completedAtMs: 1000 },
   ]),
   'wkly_dismissed_calibrations_u1': JSON.stringify({ t1: 2 }),
+  'wkly_task_templates_u1': JSON.stringify({
+    version: 1,
+    templates: [
+      {
+        id: 'tpl-1',
+        name: 'Morning Routine',
+        description: null,
+        items: [{ title: 'Standup', priority: 'medium', order_index: 0, dayOffset: 0, subtasks: [] }],
+        createdAt: '2026-12-16T00:00:00Z',
+        updatedAt: '2026-12-16T00:00:00Z',
+      },
+    ],
+  }),
   // Secrets / unrelated / other-user keys that MUST NOT be exported
   'sb-xyz-auth-token': 'secret-token',
   'wkly_offline_queue_u1': '[]',
@@ -69,6 +82,7 @@ assertEqual(exported.counts?.taskEstimates, 2, '2 task estimates')
 assertEqual(exported.counts?.dailyCapacities, 1, '1 daily capacity')
 assertEqual(exported.counts?.focusHistory, 1, '1 focus session')
 assertEqual(exported.counts?.dismissedCalibrations, 1, '1 dismissed calibration')
+assertEqual(exported.counts?.taskTemplates, 1, '1 task template')
 const serialized = JSON.stringify(exported.backup)
 assert(!serialized.includes('secret-token'), 'Auth token excluded')
 assert(!serialized.includes('t99'), 'Other user data excluded')
@@ -161,4 +175,31 @@ assert(!Object.prototype.hasOwnProperty.call(advParsed.preview.backup.data.taskE
 assert(!Object.prototype.hasOwnProperty.call(advParsed.preview.backup.data.dismissedCalibrations, 'prototype'), 'prototype key rejected')
 console.log('[PASS] 6. Prototype-sensitive keys, invalid calendar dates, and negative timestamps rejected')
 
-console.log('\nAll 6 personal backup & restore tests passed!')
+// 7. Schema v1 backward compatibility preserves existing templates even on replace
+const v1Backup = {
+  format: BACKUP_FORMAT,
+  schemaVersion: 1,
+  app: 'wkly',
+  exportedAt: '2026-12-16T10:00:00Z',
+  sourceUserId: 'u1',
+  categories: ['personalPlans', 'taskEstimates', 'dailyCapacities', 'focusHistory', 'dismissedCalibrations'],
+  data: {
+    personalPlans: {},
+    taskEstimates: { t1: 20 },
+    dailyCapacities: {},
+    focusHistory: [],
+    dismissedCalibrations: {},
+  },
+}
+const v1Parsed = parseAndValidateBackup(JSON.stringify(v1Backup), 'u1')
+assert(v1Parsed.ok, 'v1 backup accepted')
+assertEqual(v1Parsed.preview.counts.taskTemplates, 0, 'v1 backup has 0 imported templates')
+const v1Storage = createMemoryStorage({
+  'wkly_task_templates_u1': storage.getItem('wkly_task_templates_u1')!,
+})
+const v1Applied = applyPersonalBackup(v1Storage, v1Parsed.preview.backup, 'u1', 'replace')
+assert(v1Applied.ok, 'v1 replace succeeds')
+assert(v1Storage.getItem('wkly_task_templates_u1') !== null, 'v1 replace preserves existing taskTemplates')
+console.log('[PASS] 7. Schema v1 backward compatibility preserves existing templates')
+
+console.log('\nAll 7 personal backup & restore tests passed!')

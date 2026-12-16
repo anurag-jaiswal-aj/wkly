@@ -56,7 +56,7 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
 
-    const summary = `Exported ${result.counts.focusHistory} focus sessions, ${result.counts.taskEstimates} estimates, ${result.counts.personalPlans} daily plans (${result.backup.exportedAt.slice(0, 10)}).`
+    const summary = `Exported ${result.counts.focusHistory} focus sessions, ${result.counts.taskEstimates} estimates, ${result.counts.personalPlans} daily plans, ${result.counts.taskTemplates} templates (${result.backup.exportedAt.slice(0, 10)}).`
     setLastExportMeta(summary)
     setStatusMessage('Personal backup exported.')
     toast.showSuccess('Personal backup downloaded.')
@@ -204,6 +204,7 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
             <span>Daily capacities: {preview.counts.dailyCapacities}</span>
             <span>Focus sessions: {preview.counts.focusHistory}</span>
             <span>Dismissed calibrations: {preview.counts.dismissedCalibrations}</span>
+            <span>Task templates: {preview.counts.taskTemplates}</span>
             {preview.invalidRecordCount > 0 && (
               <span className="text-amber-600 dark:text-amber-400">
                 Skipped invalid: {preview.invalidRecordCount}

@@ -41,7 +41,7 @@ test.describe('Personal Data Backup & Restore', () => {
     const parsed = JSON.parse(raw)
 
     expect(parsed.format).toBe('wkly-personal-backup')
-    expect(parsed.schemaVersion).toBe(1)
+    expect(parsed.schemaVersion).toBe(2)
     expect(parsed.sourceUserId).toBe(creds.userId)
     expect(parsed.data.taskEstimates).toEqual({ t1: 30 })
     expect(parsed.data.focusHistory).toHaveLength(1)
