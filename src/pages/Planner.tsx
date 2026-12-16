@@ -54,7 +54,7 @@ import { getViewDateRange } from '@/utils/calendarGrid'
 import { toSubtasksPayload } from '@/utils/subtaskUtils'
 import { reconcileFilterTag, syncTasksWithTags } from '@/lib/tagStore'
 import { PriorityFilter, matchesPriorityFilter, sortTasksByPriority } from '@/utils/priorityUtils'
-import { getFocusHistoryStorageKey } from '@/utils/focusTimer'
+import { getFocusHistoryStorageKey, loadFocusHistory, summarizeFocusHistory } from '@/utils/focusTimer'
 
 function timestampsEqual(a: string | null | undefined, b: string | null | undefined): boolean {
   if ((a ?? null) === (b ?? null)) return true
@@ -1468,6 +1468,16 @@ export default function Planner() {
             personalPlanIds={personalPlanIds}
             taskEstimates={taskEstimates}
             dailyCapacityMinutes={dailyCapacityMinutes}
+            focusedSecondsToday={
+              summarizeFocusHistory(
+                loadFocusHistory(
+                  typeof window !== 'undefined' ? window.localStorage : null,
+                  getFocusHistoryStorageKey(user?.id)
+                ),
+                todayStr,
+                taskEstimates
+              ).totalFocusedSecondsToday
+            }
             onSetTaskEstimate={(taskId, minutes) =>
               setTaskEstimates((prev) => setTaskEstimate(prev, taskId, minutes))
             }
@@ -1839,6 +1849,7 @@ export default function Planner() {
             onToggleSubtask={handleToggleSubtask}
             userId={user?.id}
             initialTaskId={focusTaskId}
+            estimates={taskEstimates}
             onClose={() => {
               setFocusMode(false)
               setFocusTaskId(null)

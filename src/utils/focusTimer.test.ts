@@ -16,6 +16,9 @@ import {
   recordCompletedFocusSession,
   saveFocusState,
   loadFocusState,
+  getActiveElapsedMs,
+  finishFocusSession,
+  summarizeFocusHistory,
   FocusDurations,
   type FocusTimerState,
 } from './focusTimer'
@@ -257,4 +260,48 @@ assertEqual(afterMidnightCompleteTick.state.pomodoroCount, 1, 'New day work comp
 assertEqual(afterMidnightCompleteTick.state.sessionDate, '2026-12-08', 'sessionDate updated to new day')
 console.log('[PASS] 18. Midnight rollover inside tickFocusTimer resets count safely')
 
-console.log('\nAll 18 focus timer & session accounting tests passed!')
+// 19. Timestamp-based active elapsed tracking across start/pause/resume and finishFocusSession
+const m121StartMs = new Date('2026-12-07T09:00:00Z').getTime()
+let tracked = startFocusTimer(createInitialFocusState(m121StartMs, durations), m121StartMs, durations)
+assertEqual(getActiveElapsedMs(tracked, m121StartMs + 12_000), 12_000, '12s elapsed while running')
+tracked = pauseFocusTimer(tracked, m121StartMs + 12_000)
+assertEqual(getActiveElapsedMs(tracked, m121StartMs + 60_000), 12_000, 'Paused time does not accumulate')
+tracked = startFocusTimer(tracked, m121StartMs + 60_000, durations)
+assertEqual(getActiveElapsedMs(tracked, m121StartMs + 75_000), 27_000, 'Resumed run adds to accumulated elapsed')
+
+const finished = finishFocusSession(tracked, m121StartMs + 75_000, durations)
+assertEqual(finished.recordedDurationSeconds, 27, 'finishFocusSession logs 27 actual seconds')
+assertEqual(finished.state.status, 'idle', 'finishFocusSession resets timer to idle')
+assertEqual(finished.state.pomodoroCount, 0, 'finishFocusSession does not increment pomodoroCount')
+assertEqual(getActiveElapsedMs(finished.state, m121StartMs + 80_000), 0, 'Elapsed resets to 0 after finish')
+console.log('[PASS] 19. Timestamp-based elapsed tracking & finishFocusSession')
+
+// 20. finishFocusSession ignores < 1s and break mode; reset/skip discard elapsed time
+const tooShort = startFocusTimer(createInitialFocusState(m121StartMs, durations), m121StartMs, durations)
+assertEqual(finishFocusSession(tooShort, m121StartMs + 500, durations).recordedDurationSeconds, null, '< 1s not logged')
+const resetDiscarded = resetFocusTimer(tracked, durations)
+assertEqual(getActiveElapsedMs(resetDiscarded, m121StartMs + 80_000), 0, 'resetFocusTimer discards elapsed time')
+const breakState = skipFocusPhase(tracked, durations)
+assertEqual(breakState.mode, 'break', 'skipFocusPhase switches to break')
+assertEqual(getActiveElapsedMs(breakState, m121StartMs + 80_000), 0, 'skipFocusPhase discards elapsed time')
+console.log('[PASS] 20. Sub-second guard and reset/skip discard')
+
+// 21. summarizeFocusHistory aggregates today totals and Estimate vs Actual
+const summary = summarizeFocusHistory(
+  [
+    { id: 's1', date: '2026-12-07', durationSeconds: 900, taskId: 't1', completedAtMs: m121StartMs + 1000 },
+    { id: 's2', date: '2026-12-07', durationSeconds: 600, taskId: 't1', completedAtMs: m121StartMs + 2000 },
+    { id: 's3', date: '2026-12-07', durationSeconds: 300, taskId: null, completedAtMs: m121StartMs + 3000 },
+    { id: 's4', date: '2026-12-06', durationSeconds: 1500, taskId: 't1', completedAtMs: m121StartMs - 86400_000 },
+  ],
+  '2026-12-07',
+  { t1: 30 }
+)
+assertEqual(summary.totalFocusedSecondsToday, 1800, 'Sums only today records')
+assertEqual(summary.sessionCountToday, 3, 'Counts 3 sessions today')
+assertEqual(summary.focusedSecondsByTask['t1'], 1500, 'Aggregates per-task seconds')
+assertEqual(summary.estimatedMinutesForFocusedTasks, 30, 'Sums estimates for focused tasks')
+assertEqual(summary.actualMinutesForFocusedTasks, 25, 'Rounds actual minutes for estimated tasks')
+console.log('[PASS] 21. summarizeFocusHistory & Estimate vs Actual')
+
+console.log('\nAll 21 focus timer & session accounting tests passed!')

@@ -6,12 +6,15 @@ import { sortTasksByPriority } from '@/utils/priorityUtils'
 import { motion } from 'framer-motion'
 import {
   DEFAULT_FOCUS_DURATIONS,
+  finishFocusSession,
   FocusDurations,
   FocusTimerState,
   formatFocusClock,
+  getActiveElapsedMs,
   getFocusHistoryStorageKey,
   getFocusProgressPercent,
   getFocusStorageKey,
+  loadFocusHistory,
   loadFocusState,
   pauseFocusTimer,
   reconcileFocusTask,
@@ -21,8 +24,10 @@ import {
   selectFocusTask,
   skipFocusPhase,
   startFocusTimer,
+  summarizeFocusHistory,
   tickFocusTimer,
 } from '@/utils/focusTimer'
+import { formatFocusedDuration } from '@/utils/statsUtils'
 
 interface FocusModeProps {
   tasks: Task[]
@@ -34,6 +39,7 @@ interface FocusModeProps {
   userId?: string | null
   initialTaskId?: string | null
   durations?: FocusDurations
+  estimates?: Record<string, number>
   onFocusSessionRecorded?: () => void
 }
 
@@ -47,6 +53,7 @@ export default function FocusMode({
   userId,
   initialTaskId,
   durations = DEFAULT_FOCUS_DURATIONS,
+  estimates = {},
   onFocusSessionRecorded,
 }: FocusModeProps) {
   const [retainedPinnedTask, setRetainedPinnedTask] = useState<Task | null>(pinnedTask)
@@ -208,11 +215,14 @@ export default function FocusMode({
     })
   }, [availableTasks, tasksLoading])
 
+  const [, setFocusHistoryTick] = useState(0)
+
   const [pendingCompletion, setPendingCompletion] = useState<{
     completedMode: 'work' | 'break'
     sessionId: string
     nowMs: number
     focusedTaskId: string | null
+    durationSeconds: number
   } | null>(null)
   const timerStateRef = useRef(timerState)
   timerStateRef.current = timerState
@@ -220,7 +230,11 @@ export default function FocusMode({
   const advanceTimer = useCallback(() => {
     const prev = timerStateRef.current
     const nowMs = Date.now()
-    const { state: next, completedMode } = tickFocusTimer(prev, nowMs, durations)
+    const {
+      state: next,
+      completedMode,
+      completedDurationSeconds,
+    } = tickFocusTimer(prev, nowMs, durations)
     if (next !== prev) {
       setTimerState(next)
     }
@@ -230,13 +244,14 @@ export default function FocusMode({
         sessionId: `focus-${prev.deadlineMs ?? nowMs}`,
         nowMs,
         focusedTaskId: prev.focusedTaskId,
+        durationSeconds: completedDurationSeconds ?? durations.workSeconds,
       })
     }
   }, [durations, setTimerState])
 
   useEffect(() => {
     if (!pendingCompletion) return
-    const { completedMode, sessionId, nowMs, focusedTaskId } = pendingCompletion
+    const { completedMode, sessionId, nowMs, focusedTaskId, durationSeconds } = pendingCompletion
     setPendingCompletion(null)
 
     if (completedMode === 'work') {
@@ -245,7 +260,7 @@ export default function FocusMode({
       recordCompletedFocusSession(storage, historyKey, {
         id: sessionId,
         date: format(new Date(nowMs), 'yyyy-MM-dd'),
-        durationSeconds: durations.workSeconds,
+        durationSeconds,
         taskId: focusedTaskId,
         completedAtMs: nowMs,
       })
@@ -258,6 +273,7 @@ export default function FocusMode({
           // Ignore BroadcastChannel errors
         }
       }
+      setFocusHistoryTick((t) => t + 1)
       onFocusSessionRecorded?.()
       playSound()
       setStatusAnnouncement('Work session completed. Ready for break.')
@@ -265,7 +281,7 @@ export default function FocusMode({
       playSound()
       setStatusAnnouncement('Break completed. Ready for next work session.')
     }
-  }, [pendingCompletion, durations.workSeconds, playSound, userId, onFocusSessionRecorded])
+  }, [pendingCompletion, playSound, userId, onFocusSessionRecorded])
 
   // Single interval only while running (no timeLeft dependency churn)
   useEffect(() => {
@@ -321,6 +337,55 @@ export default function FocusMode({
         : 'Break skipped. Switched to work session.'
     )
   }
+
+  const finishSession = () => {
+    const nowMs = Date.now()
+    const prev = timerStateRef.current
+    const { state: next, recordedDurationSeconds } = finishFocusSession(prev, nowMs, durations)
+    setTimerState(next)
+    if (recordedDurationSeconds !== null) {
+      const storage = typeof window !== 'undefined' ? window.localStorage : null
+      const historyKey = getFocusHistoryStorageKey(userId)
+      recordCompletedFocusSession(storage, historyKey, {
+        id: `focus-finish-${nowMs}`,
+        date: format(new Date(nowMs), 'yyyy-MM-dd'),
+        durationSeconds: recordedDurationSeconds,
+        taskId: prev.focusedTaskId,
+        completedAtMs: nowMs,
+      })
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          const ch = new BroadcastChannel('wkly-focus-sync')
+          ch.postMessage({ type: 'focus-history-updated', userId: userId ?? null })
+          ch.close()
+        } catch {
+          // Ignore BroadcastChannel errors
+        }
+      }
+      setFocusHistoryTick((t) => t + 1)
+      onFocusSessionRecorded?.()
+      setStatusAnnouncement(
+        `Focus session logged (${formatFocusedDuration(recordedDurationSeconds)}).`
+      )
+    } else {
+      setStatusAnnouncement('Focus session discarded.')
+    }
+  }
+
+  const todayStr = format(new Date(), 'yyyy-MM-dd')
+  const focusSummary = summarizeFocusHistory(
+    loadFocusHistory(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      getFocusHistoryStorageKey(userId)
+    ),
+    todayStr,
+    estimates
+  )
+
+  const canFinishAndLog =
+    timerState.mode === 'work' &&
+    timerState.status !== 'idle' &&
+    getActiveElapsedMs(timerState, Date.now()) >= 1000
 
   const progress = getFocusProgressPercent(timerState, durations)
   const isRunning = timerState.status === 'running'
@@ -444,6 +509,26 @@ export default function FocusMode({
             {timerState.pomodoroCount === 1 ? 'pomodoro' : 'pomodoros'} completed today
           </div>
 
+          {(focusSummary.totalFocusedSecondsToday > 0 ||
+            (focusedTask && typeof estimates[focusedTask.id] === 'number')) && (
+            <div
+              className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-400 mb-5 tabular-nums"
+              data-testid="focus-execution-summary"
+            >
+              {focusSummary.totalFocusedSecondsToday > 0 && (
+                <span>
+                  Focused today: {formatFocusedDuration(focusSummary.totalFocusedSecondsToday)}
+                </span>
+              )}
+              {focusedTask && typeof estimates[focusedTask.id] === 'number' && (
+                <span>
+                  Est: {formatFocusedDuration(estimates[focusedTask.id] * 60)} · Actual:{' '}
+                  {formatFocusedDuration(focusSummary.focusedSecondsByTask[focusedTask.id] ?? 0)}
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Progress Bar */}
           <div
             role="progressbar"
@@ -485,6 +570,15 @@ export default function FocusMode({
             >
               Skip
             </button>
+            {canFinishAndLog && (
+              <button
+                type="button"
+                onClick={finishSession}
+                className="px-4 sm:px-6 py-2.5 sm:py-3 rounded-lg border border-gray-900 dark:border-gray-100 text-gray-900 dark:text-gray-100 font-medium hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              >
+                Finish &amp; Log
+              </button>
+            )}
           </div>
         </div>
 
