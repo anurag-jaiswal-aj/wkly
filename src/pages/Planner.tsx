@@ -10,6 +10,8 @@ import { useNotifications, useReminderChecker } from '@/hooks/useNotifications'
 import { useToast } from '@/contexts/ToastContext'
 import { readPlannerViewPrefs, type PlannerViewMode } from '@/utils/plannerPrefs'
 import { mergeReminderTasks } from '@/utils/reminderUtils'
+import { buildDailyPlan } from '@/utils/dailyPlan'
+import DailyPlanBar from '@/components/DailyPlanBar'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
 import { analyzeUpdateConflict, formatConflictValue } from '@/utils/conflictDiff'
@@ -859,6 +861,11 @@ export default function Planner() {
     return sortByPriority ? sortTasksByPriority(result) : result
   }, [showOverdueOnly, showTodayOnly, primaryCoversToday, overdueTasksWithSyncedTags, todayTasksWithSyncedTags, tasksWithSyncedTags, searchQuery, applyFilters, sortByPriority])
 
+  const dailyPlan = useMemo(
+    () => buildDailyPlan(todayTasksWithSyncedTags, overdueTasksWithSyncedTags, todayStr),
+    [todayTasksWithSyncedTags, overdueTasksWithSyncedTags, todayStr]
+  )
+
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
     total: filteredTasks.length,
@@ -1367,6 +1374,16 @@ export default function Planner() {
 
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden focus:outline-none flex flex-col" role="main" aria-label="Task planner">
+        {!debouncedSearchQuery && !showOverdueOnly && (
+          <DailyPlanBar
+            plan={dailyPlan}
+            onFocusTask={(taskId) => {
+              setFocusTaskId(taskId)
+              setFocusMode(true)
+            }}
+            onToggleTask={toggleTaskComplete}
+          />
+        )}
         {hasInitialized && (loading || isSearchPending) && !fetchError && !searchQuery.trim() && (
           <div
             role="status"
