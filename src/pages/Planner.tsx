@@ -54,7 +54,17 @@ import { getViewDateRange } from '@/utils/calendarGrid'
 import { toSubtasksPayload } from '@/utils/subtaskUtils'
 import { reconcileFilterTag, syncTasksWithTags } from '@/lib/tagStore'
 import { PriorityFilter, matchesPriorityFilter, sortTasksByPriority } from '@/utils/priorityUtils'
-import { getFocusHistoryStorageKey, loadFocusHistory, summarizeFocusHistory } from '@/utils/focusTimer'
+import { getFocusHistoryStorageKey, loadFocusHistory } from '@/utils/focusTimer'
+import {
+  computeAllTaskEstimateAccuracies,
+  computeDailyExecutionSummary,
+  computeWeeklyExecutionSummary,
+  generatePlanningInsights,
+  getDismissedCalibrationKey,
+  loadDismissedCalibrations,
+  saveDismissedCalibrations,
+  type DismissedCalibrationMap,
+} from '@/utils/planningInsights'
 
 function timestampsEqual(a: string | null | undefined, b: string | null | undefined): boolean {
   if ((a ?? null) === (b ?? null)) return true
@@ -939,6 +949,40 @@ export default function Planner() {
     saveDailyCapacity(storage, dailyCapacityKey, dailyCapacityMinutes)
   }, [dailyCapacityKey, dailyCapacityMinutes])
 
+  const dismissedCalibrationKey = getDismissedCalibrationKey(user?.id)
+  const dismissedCalibrationHydratedRef = useRef<string | null>(null)
+  const [dismissedCalibrations, setDismissedCalibrations] = useState<DismissedCalibrationMap>(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    dismissedCalibrationHydratedRef.current = dismissedCalibrationKey
+    return loadDismissedCalibrations(storage, dismissedCalibrationKey)
+  })
+
+  useEffect(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    if (dismissedCalibrationHydratedRef.current !== dismissedCalibrationKey) {
+      dismissedCalibrationHydratedRef.current = dismissedCalibrationKey
+      setDismissedCalibrations(loadDismissedCalibrations(storage, dismissedCalibrationKey))
+      return
+    }
+    saveDismissedCalibrations(storage, dismissedCalibrationKey, dismissedCalibrations)
+  }, [dismissedCalibrationKey, dismissedCalibrations])
+
+  const planningInsightsData = (() => {
+    const storage = typeof window !== 'undefined' ? window.localStorage : null
+    const history = loadFocusHistory(storage, getFocusHistoryStorageKey(user?.id))
+    const daily = computeDailyExecutionSummary(history, todayStr, taskEstimates)
+    const weekly = computeWeeklyExecutionSummary(tasksWithSyncedTags, history, weekStart, taskEstimates)
+    const accuracies = computeAllTaskEstimateAccuracies(tasksWithSyncedTags, taskEstimates, history)
+    const calibrationSuggestions = accuracies.filter(
+      (a) =>
+        (a.status === 'too_low' || a.status === 'too_high') &&
+        a.suggestedMinutes !== null &&
+        (dismissedCalibrations[a.taskId] ?? 0) < a.sessionCount
+    )
+    const insights = generatePlanningInsights(daily, weekly, accuracies)
+    return { daily, weekly, calibrationSuggestions, insights }
+  })()
+
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
     total: filteredTasks.length,
@@ -1468,15 +1512,15 @@ export default function Planner() {
             personalPlanIds={personalPlanIds}
             taskEstimates={taskEstimates}
             dailyCapacityMinutes={dailyCapacityMinutes}
-            focusedSecondsToday={
-              summarizeFocusHistory(
-                loadFocusHistory(
-                  typeof window !== 'undefined' ? window.localStorage : null,
-                  getFocusHistoryStorageKey(user?.id)
-                ),
-                todayStr,
-                taskEstimates
-              ).totalFocusedSecondsToday
+            focusedSecondsToday={planningInsightsData.daily.totalFocusedSeconds}
+            insights={planningInsightsData.insights}
+            weeklySummary={planningInsightsData.weekly}
+            calibrationSuggestions={planningInsightsData.calibrationSuggestions}
+            onAcceptCalibration={(taskId, suggestedMinutes) =>
+              setTaskEstimates((prev) => setTaskEstimate(prev, taskId, suggestedMinutes))
+            }
+            onDismissCalibration={(taskId, sessionCount) =>
+              setDismissedCalibrations((prev) => ({ ...prev, [taskId]: sessionCount }))
             }
             onSetTaskEstimate={(taskId, minutes) =>
               setTaskEstimates((prev) => setTaskEstimate(prev, taskId, minutes))

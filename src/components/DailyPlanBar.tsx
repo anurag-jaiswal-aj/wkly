@@ -7,6 +7,11 @@ import {
   type TaskEstimateMap,
 } from '@/utils/timeBudget'
 import { formatFocusedDuration } from '@/utils/statsUtils'
+import type {
+  PlanningInsight,
+  TaskEstimateAccuracy,
+  WeeklyExecutionSummary,
+} from '@/utils/planningInsights'
 
 const DURATION_OPTIONS = [
   { label: 'Not estimated', value: '' },
@@ -36,6 +41,11 @@ interface DailyPlanBarProps {
   taskEstimates: TaskEstimateMap
   dailyCapacityMinutes: number | null
   focusedSecondsToday?: number
+  insights?: PlanningInsight[]
+  weeklySummary?: WeeklyExecutionSummary | null
+  calibrationSuggestions?: TaskEstimateAccuracy[]
+  onAcceptCalibration?: (taskId: string, suggestedMinutes: number) => void
+  onDismissCalibration?: (taskId: string, sessionCount: number) => void
   onSetTaskEstimate: (taskId: string, minutes: number | null) => void
   onSetDailyCapacity: (minutes: number | null) => void
   onAddToPlan: (taskId: string) => void
@@ -52,6 +62,11 @@ export default function DailyPlanBar({
   taskEstimates,
   dailyCapacityMinutes,
   focusedSecondsToday = 0,
+  insights = [],
+  weeklySummary = null,
+  calibrationSuggestions = [],
+  onAcceptCalibration,
+  onDismissCalibration,
   onSetTaskEstimate,
   onSetDailyCapacity,
   onAddToPlan,
@@ -62,6 +77,7 @@ export default function DailyPlanBar({
   onToggleTask,
 }: DailyPlanBarProps) {
   const [expanded, setExpanded] = useState(false)
+  const [insightsOpen, setInsightsOpen] = useState(false)
 
   if (plan.totalPendingCount === 0) {
     return null
@@ -329,6 +345,106 @@ export default function DailyPlanBar({
               </ul>
             </div>
           )}
+
+          <div className="pt-2 border-t border-gray-200 dark:border-gray-800">
+            <button
+              type="button"
+              onClick={() => setInsightsOpen((v) => !v)}
+              aria-expanded={insightsOpen}
+              aria-controls="daily-plan-insights"
+              className="flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:text-black dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded px-1 py-0.5"
+            >
+              <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                {insightsOpen ? 'expand_more' : 'chevron_right'}
+              </span>
+              <span>Planning Insights</span>
+              {calibrationSuggestions.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 text-[10px] tabular-nums">
+                  {calibrationSuggestions.length} calibration
+                </span>
+              )}
+            </button>
+
+            {insightsOpen && (
+              <div id="daily-plan-insights" className="mt-2 space-y-2 text-xs">
+                {weeklySummary && weeklySummary.sessionCount > 0 ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-400 tabular-nums">
+                    <span>
+                      This week: {formatFocusedDuration(weeklySummary.totalFocusedSeconds)} ({weeklySummary.sessionCount}{' '}
+                      {weeklySummary.sessionCount === 1 ? 'session' : 'sessions'})
+                    </span>
+                    {weeklySummary.activeDaysCount > 0 && (
+                      <span>
+                        Avg active day: {formatFocusedDuration(weeklySummary.avgDailyFocusedSeconds)}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-gray-500 dark:text-gray-400">
+                    No completed focus sessions recorded yet. Complete a Focus Mode session to unlock execution insights.
+                  </p>
+                )}
+
+                {insights.length > 0 && (
+                  <ul className="space-y-1 text-gray-700 dark:text-gray-300">
+                    {insights.map((insight) => (
+                      <li key={insight.id} className="flex items-start gap-1.5">
+                        <span className="text-gray-400" aria-hidden="true">•</span>
+                        <span>{insight.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {calibrationSuggestions.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                      Estimate Calibration
+                    </div>
+                    <ul className="space-y-1.5">
+                      {calibrationSuggestions.map((item) => (
+                        <li
+                          key={item.taskId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 dark:border-gray-800 px-2.5 py-1.5 bg-white dark:bg-gray-900"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-medium text-gray-900 dark:text-gray-100 truncate block">
+                              {item.taskTitle}
+                            </span>
+                            <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
+                              Est: {item.currentEstimateMinutes}m · Actual: {item.totalActualMinutes}m ({item.sessionCount} sessions)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            {item.suggestedMinutes !== null && onAcceptCalibration && (
+                              <button
+                                type="button"
+                                onClick={() => onAcceptCalibration(item.taskId, item.suggestedMinutes!)}
+                                className="px-2 py-0.5 rounded bg-black dark:bg-white text-white dark:text-black font-medium hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white tabular-nums"
+                                aria-label={`Accept suggested ${item.suggestedMinutes}m estimate for ${item.taskTitle}`}
+                              >
+                                Accept {item.suggestedMinutes}m
+                              </button>
+                            )}
+                            {onDismissCalibration && (
+                              <button
+                                type="button"
+                                onClick={() => onDismissCalibration(item.taskId, item.sessionCount)}
+                                className="px-2 py-0.5 rounded border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                                aria-label={`Keep current estimate for ${item.taskTitle}`}
+                              >
+                                Keep
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>
