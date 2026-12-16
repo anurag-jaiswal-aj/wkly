@@ -22,11 +22,14 @@ export interface FocusTimerState {
   pomodoroCount: number
   focusedTaskId: string | null
   sessionDate: string
+  activeRunStartedAtMs?: number | null
+  accumulatedElapsedMs?: number
 }
 
 export interface TickResult {
   state: FocusTimerState
   completedMode: TimerMode | null
+  completedDurationSeconds?: number
 }
 
 export function getModeDurationMs(
@@ -48,6 +51,8 @@ export function createInitialFocusState(
     pomodoroCount: 0,
     focusedTaskId: null,
     sessionDate: format(new Date(nowMs), 'yyyy-MM-dd'),
+    activeRunStartedAtMs: null,
+    accumulatedElapsedMs: 0,
   }
 }
 
@@ -70,6 +75,8 @@ export function startFocusTimer(
     status: 'running',
     remainingMs: safeRemaining,
     deadlineMs: nowMs + safeRemaining,
+    activeRunStartedAtMs: nowMs,
+    accumulatedElapsedMs: state.accumulatedElapsedMs ?? 0,
   }
 }
 
@@ -81,11 +88,17 @@ export function pauseFocusTimer(state: FocusTimerState, nowMs: number): FocusTim
     return state
   }
   const remainingMs = Math.max(0, state.deadlineMs - nowMs)
+  const runElapsedMs =
+    typeof state.activeRunStartedAtMs === 'number'
+      ? Math.max(0, nowMs - state.activeRunStartedAtMs)
+      : 0
   return {
     ...state,
     status: 'paused',
     remainingMs,
     deadlineMs: null,
+    activeRunStartedAtMs: null,
+    accumulatedElapsedMs: (state.accumulatedElapsedMs ?? 0) + runElapsedMs,
   }
 }
 
@@ -101,6 +114,8 @@ export function resetFocusTimer(
     status: 'idle',
     remainingMs: getModeDurationMs(state.mode, durations),
     deadlineMs: null,
+    activeRunStartedAtMs: null,
+    accumulatedElapsedMs: 0,
   }
 }
 
@@ -119,6 +134,46 @@ export function skipFocusPhase(
     status: 'idle',
     remainingMs: getModeDurationMs(nextMode, durations),
     deadlineMs: null,
+    activeRunStartedAtMs: null,
+    accumulatedElapsedMs: 0,
+  }
+}
+
+/**
+ * Computes total active elapsed milliseconds for the current session using wall-clock timestamps.
+ */
+export function getActiveElapsedMs(state: FocusTimerState, nowMs: number): number {
+  const base = state.accumulatedElapsedMs ?? 0
+  if (state.status === 'running' && typeof state.activeRunStartedAtMs === 'number') {
+    return base + Math.max(0, nowMs - state.activeRunStartedAtMs)
+  }
+  return base
+}
+
+/**
+ * Finishes an active/paused work session early and returns the actual elapsed seconds to log
+ * (or null if < 1 second elapsed or not in work mode), without incrementing pomodoroCount.
+ */
+export function finishFocusSession(
+  state: FocusTimerState,
+  nowMs: number,
+  durations: FocusDurations = DEFAULT_FOCUS_DURATIONS
+): { state: FocusTimerState; recordedDurationSeconds: number | null } {
+  const elapsedMs = getActiveElapsedMs(state, nowMs)
+  const recordedDurationSeconds =
+    state.mode === 'work' && elapsedMs >= 1000 ? Math.max(1, Math.round(elapsedMs / 1000)) : null
+
+  return {
+    state: {
+      ...state,
+      mode: 'work',
+      status: 'idle',
+      remainingMs: getModeDurationMs('work', durations),
+      deadlineMs: null,
+      activeRunStartedAtMs: null,
+      accumulatedElapsedMs: 0,
+    },
+    recordedDurationSeconds,
   }
 }
 
@@ -169,6 +224,12 @@ export function tickFocusTimer(
   const nextMode: TimerMode = completedMode === 'work' ? 'break' : 'work'
   const nextPomodoroCount =
     completedMode === 'work' ? basePomodoroCount + 1 : basePomodoroCount
+  const runElapsedAtDeadlineMs =
+    typeof state.activeRunStartedAtMs === 'number'
+      ? Math.max(0, state.deadlineMs - state.activeRunStartedAtMs)
+      : getModeDurationMs(completedMode, durations)
+  const totalElapsedMs = (state.accumulatedElapsedMs ?? 0) + runElapsedAtDeadlineMs
+  const completedDurationSeconds = Math.max(1, Math.round(totalElapsedMs / 1000))
 
   return {
     state: {
@@ -179,8 +240,11 @@ export function tickFocusTimer(
       deadlineMs: null,
       pomodoroCount: nextPomodoroCount,
       sessionDate: currentDate,
+      activeRunStartedAtMs: null,
+      accumulatedElapsedMs: 0,
     },
     completedMode,
+    completedDurationSeconds,
   }
 }
 
@@ -295,6 +359,56 @@ export function recordCompletedFocusSession(
   return next
 }
 
+export interface FocusHistorySummary {
+  totalFocusedSecondsToday: number
+  sessionCountToday: number
+  focusedSecondsByTask: Record<string, number>
+  estimatedMinutesForFocusedTasks: number
+  actualMinutesForFocusedTasks: number
+}
+
+/**
+ * Summarizes today's recorded focus sessions and compares actual focused time
+ * against M120 task duration estimates for tasks with both estimates and focus time.
+ */
+export function summarizeFocusHistory(
+  records: FocusSessionRecord[],
+  todayStr: string,
+  estimates: Record<string, number> = {}
+): FocusHistorySummary {
+  let totalFocusedSecondsToday = 0
+  let sessionCountToday = 0
+  const focusedSecondsByTask: Record<string, number> = {}
+
+  for (const record of records) {
+    if (record.date !== todayStr || record.durationSeconds <= 0) continue
+    totalFocusedSecondsToday += record.durationSeconds
+    sessionCountToday += 1
+    if (record.taskId) {
+      focusedSecondsByTask[record.taskId] =
+        (focusedSecondsByTask[record.taskId] ?? 0) + record.durationSeconds
+    }
+  }
+
+  let estimatedMinutesForFocusedTasks = 0
+  let actualSecondsForEstimatedTasks = 0
+  for (const [taskId, seconds] of Object.entries(focusedSecondsByTask)) {
+    const est = estimates[taskId]
+    if (typeof est === 'number' && est > 0) {
+      estimatedMinutesForFocusedTasks += est
+      actualSecondsForEstimatedTasks += seconds
+    }
+  }
+
+  return {
+    totalFocusedSecondsToday,
+    sessionCountToday,
+    focusedSecondsByTask,
+    estimatedMinutesForFocusedTasks,
+    actualMinutesForFocusedTasks: Math.round(actualSecondsForEstimatedTasks / 60),
+  }
+}
+
 export function saveFocusState(
   storage: Pick<Storage, 'setItem'> | null | undefined,
   key: string,
@@ -344,6 +458,12 @@ export function loadFocusState(
           pomodoroCount: 0,
           focusedTaskId,
           sessionDate: today,
+          activeRunStartedAtMs:
+            typeof parsed.activeRunStartedAtMs === 'number' ? parsed.activeRunStartedAtMs : null,
+          accumulatedElapsedMs:
+            typeof parsed.accumulatedElapsedMs === 'number' && parsed.accumulatedElapsedMs >= 0
+              ? parsed.accumulatedElapsedMs
+              : 0,
         }
         return tickFocusTimer(hydrated, nowMs, durations)
       }
@@ -381,6 +501,14 @@ export function loadFocusState(
       pomodoroCount,
       focusedTaskId,
       sessionDate: today,
+      activeRunStartedAtMs:
+        status === 'running' && typeof parsed.activeRunStartedAtMs === 'number'
+          ? parsed.activeRunStartedAtMs
+          : null,
+      accumulatedElapsedMs:
+        typeof parsed.accumulatedElapsedMs === 'number' && parsed.accumulatedElapsedMs >= 0
+          ? parsed.accumulatedElapsedMs
+          : 0,
     }
 
     if (hydrated.status === 'running') {

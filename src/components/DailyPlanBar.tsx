@@ -6,6 +6,7 @@ import {
   formatMinutes,
   type TaskEstimateMap,
 } from '@/utils/timeBudget'
+import { formatFocusedDuration } from '@/utils/statsUtils'
 
 const DURATION_OPTIONS = [
   { label: 'Not estimated', value: '' },
@@ -34,6 +35,7 @@ interface DailyPlanBarProps {
   personalPlanIds: string[]
   taskEstimates: TaskEstimateMap
   dailyCapacityMinutes: number | null
+  focusedSecondsToday?: number
   onSetTaskEstimate: (taskId: string, minutes: number | null) => void
   onSetDailyCapacity: (minutes: number | null) => void
   onAddToPlan: (taskId: string) => void
@@ -49,6 +51,7 @@ export default function DailyPlanBar({
   personalPlanIds,
   taskEstimates,
   dailyCapacityMinutes,
+  focusedSecondsToday = 0,
   onSetTaskEstimate,
   onSetDailyCapacity,
   onAddToPlan,
@@ -120,6 +123,15 @@ export default function DailyPlanBar({
                   : ` / ${formatMinutes(budget.capacityMinutes)} (${formatMinutes(budget.remainingMinutes ?? 0)} left)`
                 : ' · Capacity not set'}
               {budget.unestimatedCount > 0 ? ` · ${budget.unestimatedCount} unestimated` : ''}
+            </span>
+          )}
+
+          {focusedSecondsToday > 0 && (
+            <span
+              className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 font-medium tabular-nums"
+              data-testid="daily-plan-focused-today"
+            >
+              Focused: {formatFocusedDuration(focusedSecondsToday)}
             </span>
           )}
 
