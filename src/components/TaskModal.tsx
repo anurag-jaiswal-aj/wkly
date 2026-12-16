@@ -538,8 +538,8 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                       tags: selectedTags,
                     })
                   }
-                  aria-label="Save task as template"
-                  title="Save as template"
+                  aria-label="Create template from task"
+                  title="Create template from task"
                   className="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 transition-colors disabled:opacity-50"
                 >
                   <span className="material-symbols-outlined text-xl" aria-hidden="true">bookmark_add</span>
