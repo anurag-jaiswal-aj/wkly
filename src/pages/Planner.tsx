@@ -10,6 +10,8 @@ import { useNotifications, useReminderChecker } from '@/hooks/useNotifications'
 import { useToast } from '@/contexts/ToastContext'
 import { readPlannerViewPrefs, type PlannerViewMode } from '@/utils/plannerPrefs'
 import { mergeReminderTasks } from '@/utils/reminderUtils'
+import { buildDailyPlan } from '@/utils/dailyPlan'
+import DailyPlanBar from '@/components/DailyPlanBar'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
 import { analyzeUpdateConflict, formatConflictValue } from '@/utils/conflictDiff'
@@ -310,6 +312,7 @@ export default function Planner() {
   const [showOverdueOnly, setShowOverdueOnly] = useState(false)
   const [reschedulingTaskIds, setReschedulingTaskIds] = useState<Set<string>>(() => new Set())
   const [statsOpen, setStatsOpen] = useState(false)
+  const [dailyPlanOpen, setDailyPlanOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
 
   const {
@@ -859,6 +862,11 @@ export default function Planner() {
     return sortByPriority ? sortTasksByPriority(result) : result
   }, [showOverdueOnly, showTodayOnly, primaryCoversToday, overdueTasksWithSyncedTags, todayTasksWithSyncedTags, tasksWithSyncedTags, searchQuery, applyFilters, sortByPriority])
 
+  const dailyPlan = useMemo(
+    () => buildDailyPlan(todayTasksWithSyncedTags, overdueTasksWithSyncedTags, todayStr),
+    [todayTasksWithSyncedTags, overdueTasksWithSyncedTags, todayStr]
+  )
+
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
     total: filteredTasks.length,
@@ -1075,6 +1083,21 @@ export default function Planner() {
               data-tour="theme-toggle"
             >
               <span className="material-symbols-outlined text-xl" aria-hidden="true">{isDark ? 'light_mode' : 'dark_mode'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDailyPlanOpen((prev) => !prev)}
+              aria-expanded={dailyPlanOpen}
+              aria-label="Toggle Daily Plan"
+              title="Daily Plan"
+              className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
+                dailyPlanOpen
+                  ? 'bg-black text-white dark:bg-white dark:text-black'
+                  : 'bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
+              }`}
+            >
+              Plan{dailyPlan.totalPendingCount > 0 ? ` (${dailyPlan.totalPendingCount})` : ''}
             </button>
 
             <button
@@ -1367,6 +1390,16 @@ export default function Planner() {
 
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden focus:outline-none flex flex-col" role="main" aria-label="Task planner">
+        {dailyPlanOpen && !debouncedSearchQuery && !showOverdueOnly && (
+          <DailyPlanBar
+            plan={dailyPlan}
+            onFocusTask={(taskId) => {
+              setFocusTaskId(taskId)
+              setFocusMode(true)
+            }}
+            onToggleTask={toggleTaskComplete}
+          />
+        )}
         {hasInitialized && (loading || isSearchPending) && !fetchError && !searchQuery.trim() && (
           <div
             role="status"
