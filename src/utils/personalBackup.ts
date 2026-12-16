@@ -27,6 +27,13 @@ import {
   TASK_TEMPLATES_SCHEMA_VERSION,
   TaskTemplate,
 } from './taskTemplates'
+import {
+  getTimeBlocksStorageKey,
+  loadTimeBlocks,
+  sanitizeTimeBlock,
+  TIME_BLOCKS_SCHEMA_VERSION,
+  TimeBlock,
+} from './timeBlocks'
 
 export const BACKUP_FORMAT = 'wkly-personal-backup' as const
 export const BACKUP_SCHEMA_VERSION = 2 as const
@@ -40,6 +47,7 @@ export type BackupCategory =
   | 'focusHistory'
   | 'dismissedCalibrations'
   | 'taskTemplates'
+  | 'timeBlocks'
 
 export type ImportStrategy = 'merge' | 'replace'
 
@@ -57,6 +65,7 @@ export interface PersonalBackupV1 {
     focusHistory: FocusSessionRecord[]
     dismissedCalibrations: DismissedCalibrationMap
     taskTemplates?: TaskTemplate[]
+    timeBlocks?: TimeBlock[]
   }
 }
 
@@ -67,6 +76,7 @@ export interface BackupCategoryCounts {
   focusHistory: number
   dismissedCalibrations: number
   taskTemplates: number
+  timeBlocks: number
 }
 
 export interface BackupPreview {
@@ -165,6 +175,7 @@ export function exportPersonalBackup(
       getDismissedCalibrationKey(userId)
     )
     const taskTemplates = loadTaskTemplates(storage, getTaskTemplatesStorageKey(userId))
+    const timeBlocks = loadTimeBlocks(storage, getTimeBlocksStorageKey(userId))
 
     const backup: PersonalBackupV1 = {
       format: BACKUP_FORMAT,
@@ -179,6 +190,7 @@ export function exportPersonalBackup(
         'focusHistory',
         'dismissedCalibrations',
         'taskTemplates',
+        'timeBlocks',
       ],
       data: {
         personalPlans,
@@ -187,6 +199,7 @@ export function exportPersonalBackup(
         focusHistory,
         dismissedCalibrations,
         taskTemplates,
+        timeBlocks,
       },
     }
 
@@ -202,6 +215,7 @@ export function exportPersonalBackup(
         focusHistory: focusHistory.length,
         dismissedCalibrations: Object.keys(dismissedCalibrations).length,
         taskTemplates: taskTemplates.length,
+        timeBlocks: timeBlocks.length,
       },
     }
   } catch {
@@ -401,6 +415,26 @@ export function parseAndValidateBackup(
     taskTemplates = validTemplates
   }
 
+  // 7. timeBlocks (optional)
+  let timeBlocks: TimeBlock[] | undefined
+  if (rawData.timeBlocks !== undefined) {
+    if (!Array.isArray(rawData.timeBlocks)) {
+      return { ok: false, error: 'Invalid timeBlocks structure.' }
+    }
+    const validBlocks: TimeBlock[] = []
+    const seenBlockIds = new Set<string>()
+    for (const rawBlk of rawData.timeBlocks) {
+      const sanitized = sanitizeTimeBlock(rawBlk)
+      if (sanitized && !seenBlockIds.has(sanitized.id)) {
+        seenBlockIds.add(sanitized.id)
+        validBlocks.push(sanitized)
+      } else {
+        invalidRecordCount++
+      }
+    }
+    timeBlocks = validBlocks
+  }
+
   const categories: BackupCategory[] = [
     'personalPlans',
     'taskEstimates',
@@ -410,6 +444,9 @@ export function parseAndValidateBackup(
   ]
   if (taskTemplates !== undefined) {
     categories.push('taskTemplates')
+  }
+  if (timeBlocks !== undefined) {
+    categories.push('timeBlocks')
   }
 
   const backup: PersonalBackupV1 = {
@@ -426,6 +463,7 @@ export function parseAndValidateBackup(
       focusHistory,
       dismissedCalibrations,
       ...(taskTemplates !== undefined ? { taskTemplates } : {}),
+      ...(timeBlocks !== undefined ? { timeBlocks } : {}),
     },
   }
 
@@ -444,6 +482,7 @@ export function parseAndValidateBackup(
         focusHistory: focusHistory.length,
         dismissedCalibrations: Object.keys(dismissedCalibrations).length,
         taskTemplates: taskTemplates?.length ?? 0,
+        timeBlocks: timeBlocks?.length ?? 0,
       },
       invalidRecordCount,
       crossAccountMismatch: backup.sourceUserId !== activeUid,
@@ -477,9 +516,10 @@ export function applyPersonalBackup(
   const historyKey = getFocusHistoryStorageKey(activeUserId)
   const dismissedKey = getDismissedCalibrationKey(activeUserId)
   const templatesKey = getTaskTemplatesStorageKey(activeUserId)
+  const timeBlocksKey = getTimeBlocksStorageKey(activeUserId)
 
   // Snapshot all keys that may be touched for atomic rollback
-  const keysToSnapshot = new Set<string>([estimatesKey, historyKey, dismissedKey, templatesKey])
+  const keysToSnapshot = new Set<string>([estimatesKey, historyKey, dismissedKey, templatesKey, timeBlocksKey])
   for (const k of allKeys) {
     if (k.startsWith(planPrefix) || k.startsWith(capacityPrefix)) {
       keysToSnapshot.add(k)
@@ -519,6 +559,15 @@ export function applyPersonalBackup(
           JSON.stringify({
             version: TASK_TEMPLATES_SCHEMA_VERSION,
             templates: backup.data.taskTemplates,
+          })
+        )
+      }
+      if (backup.data.timeBlocks !== undefined) {
+        storage.setItem(
+          timeBlocksKey,
+          JSON.stringify({
+            version: TIME_BLOCKS_SCHEMA_VERSION,
+            blocks: backup.data.timeBlocks,
           })
         )
       }
@@ -601,6 +650,25 @@ export function applyPersonalBackup(
           })
         )
       }
+
+      if (backup.data.timeBlocks !== undefined) {
+        const existingBlocks = loadTimeBlocks(storage, timeBlocksKey)
+        const seenBlockIds = new Set(existingBlocks.map((b) => b.id))
+        const mergedBlocks = [...existingBlocks]
+        for (const blk of backup.data.timeBlocks) {
+          if (!seenBlockIds.has(blk.id)) {
+            seenBlockIds.add(blk.id)
+            mergedBlocks.push(blk)
+          }
+        }
+        storage.setItem(
+          timeBlocksKey,
+          JSON.stringify({
+            version: TIME_BLOCKS_SCHEMA_VERSION,
+            blocks: mergedBlocks,
+          })
+        )
+      }
     }
 
     return {
@@ -612,6 +680,7 @@ export function applyPersonalBackup(
         focusHistory: backup.data.focusHistory.length,
         dismissedCalibrations: Object.keys(backup.data.dismissedCalibrations).length,
         taskTemplates: backup.data.taskTemplates?.length ?? 0,
+        timeBlocks: backup.data.timeBlocks?.length ?? 0,
       },
     }
   } catch {

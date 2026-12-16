@@ -56,6 +56,15 @@ import { reconcileFilterTag, syncTasksWithTags } from '@/lib/tagStore'
 import { PriorityFilter, matchesPriorityFilter, sortTasksByPriority } from '@/utils/priorityUtils'
 import { getFocusHistoryStorageKey, loadFocusHistory } from '@/utils/focusTimer'
 import {
+  createTimeBlock,
+  deleteTimeBlock,
+  getTimeBlocksStorageKey,
+  loadTimeBlocks,
+  saveTimeBlocks,
+  updateTimeBlock,
+  type TimeBlock,
+} from '@/utils/timeBlocks'
+import {
   buildTemplateInstantiationPlan,
   createTemplateFromTask,
   deleteTaskTemplate,
@@ -119,6 +128,7 @@ function hasNonCompletionFieldChanges(original: Task, patch: Partial<Task>): boo
 const TaskModal = lazy(() => import('@/components/TaskModal'))
 const StatsPanel = lazy(() => import('@/components/StatsPanel'))
 const TemplateLibraryModal = lazy(() => import('@/components/TemplateLibraryModal'))
+const TimeBlockedTimeline = lazy(() => import('@/components/TimeBlockedTimeline'))
 const FocusMode = lazy(() => import('@/components/FocusMode'))
 const KeyboardShortcutsModal = lazy(() => import('@/components/KeyboardShortcutsModal'))
 const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
@@ -1013,6 +1023,25 @@ export default function Planner() {
     saveTaskTemplates(storage, taskTemplatesKey, taskTemplates)
   }, [taskTemplatesKey, taskTemplates])
 
+  const [timelineOpen, setTimelineOpen] = useState(false)
+  const timeBlocksKey = getTimeBlocksStorageKey(user?.id)
+  const timeBlocksHydratedKeyRef = useRef<string | null>(null)
+  const [timeBlocks, setTimeBlocks] = useState<TimeBlock[]>(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    timeBlocksHydratedKeyRef.current = timeBlocksKey
+    return loadTimeBlocks(storage, timeBlocksKey)
+  })
+
+  useEffect(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    if (timeBlocksHydratedKeyRef.current !== timeBlocksKey) {
+      timeBlocksHydratedKeyRef.current = timeBlocksKey
+      setTimeBlocks(loadTimeBlocks(storage, timeBlocksKey))
+      return
+    }
+    saveTimeBlocks(storage, timeBlocksKey, timeBlocks)
+  }, [timeBlocksKey, timeBlocks])
+
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
     total: filteredTasks.length,
@@ -1244,6 +1273,18 @@ export default function Planner() {
               }`}
             >
               Plan{dailyPlan.totalPendingCount > 0 ? ` (${dailyPlan.totalPendingCount})` : ''}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTimelineOpen(true)}
+              aria-label="Open daily time-blocked schedule"
+              aria-expanded={timelineOpen}
+              aria-haspopup="dialog"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
+              title="Time-Blocked Schedule"
+            >
+              <span className="material-symbols-outlined text-xl" aria-hidden="true">schedule</span>
             </button>
 
             <button
@@ -1926,6 +1967,32 @@ export default function Planner() {
           existingSubtasks={taskSubtasks}
         />
       </Suspense>
+
+      {/* Time-Blocked Daily Schedule Modal */}
+      {timelineOpen && (
+        <Suspense fallback={null}>
+          <TimeBlockedTimeline
+            defaultDate={todayStr}
+            blocks={timeBlocks}
+            tasks={tasksWithSyncedTags}
+            unscheduledCandidates={dailyPlan.recommendations.map((r) => r.task)}
+            estimates={taskEstimates}
+            capacityMinutes={dailyCapacityMinutes}
+            focusHistory={loadFocusHistory(
+              typeof window !== 'undefined' ? window.localStorage : null,
+              getFocusHistoryStorageKey(user?.id)
+            )}
+            onCreateBlock={(input) => setTimeBlocks((prev) => [...prev, createTimeBlock(input)])}
+            onUpdateBlock={(id, patch) => setTimeBlocks((prev) => updateTimeBlock(prev, id, patch))}
+            onDeleteBlock={(id) => setTimeBlocks((prev) => deleteTimeBlock(prev, id))}
+            onFocusTask={(taskId) => {
+              setFocusTaskId(taskId)
+              setFocusMode(true)
+            }}
+            onClose={() => setTimelineOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Template Library Modal */}
       {templatesOpen && (
