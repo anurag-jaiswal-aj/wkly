@@ -1423,7 +1423,10 @@ export default function Planner() {
             onAddToPlan={(taskId) => setPersonalPlanIds((prev) => addToPersonalPlan(prev, taskId))}
             onRemoveFromPlan={(taskId) => setPersonalPlanIds((prev) => removeFromPersonalPlan(prev, taskId))}
             onMovePlanItem={(index, direction) =>
-              setPersonalPlanIds((prev) => movePersonalPlanItem(prev, index, direction))
+              setPersonalPlanIds((prev) => {
+                const activeIds = new Set(dailyPlan.recommendations.map((r) => r.task.id))
+                return movePersonalPlanItem(prev.filter((id) => activeIds.has(id)), index, direction)
+              })
             }
             onResetPlan={() => setPersonalPlanIds([])}
             onFocusTask={(taskId) => {
