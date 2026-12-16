@@ -312,6 +312,7 @@ export default function Planner() {
   const [showOverdueOnly, setShowOverdueOnly] = useState(false)
   const [reschedulingTaskIds, setReschedulingTaskIds] = useState<Set<string>>(() => new Set())
   const [statsOpen, setStatsOpen] = useState(false)
+  const [dailyPlanOpen, setDailyPlanOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
 
   const {
@@ -1086,6 +1087,21 @@ export default function Planner() {
 
             <button
               type="button"
+              onClick={() => setDailyPlanOpen((prev) => !prev)}
+              aria-expanded={dailyPlanOpen}
+              aria-label="Toggle Daily Plan"
+              title="Daily Plan"
+              className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
+                dailyPlanOpen
+                  ? 'bg-black text-white dark:bg-white dark:text-black'
+                  : 'bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
+              }`}
+            >
+              Plan{dailyPlan.totalPendingCount > 0 ? ` (${dailyPlan.totalPendingCount})` : ''}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setStatsOpen(!statsOpen)}
               aria-label="View weekly statistics"
               aria-expanded={statsOpen}
@@ -1374,7 +1390,7 @@ export default function Planner() {
 
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-hidden focus:outline-none flex flex-col" role="main" aria-label="Task planner">
-        {!debouncedSearchQuery && !showOverdueOnly && (
+        {dailyPlanOpen && !debouncedSearchQuery && !showOverdueOnly && (
           <DailyPlanBar
             plan={dailyPlan}
             onFocusTask={(taskId) => {
