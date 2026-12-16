@@ -11,6 +11,14 @@ import { useToast } from '@/contexts/ToastContext'
 import { readPlannerViewPrefs, type PlannerViewMode } from '@/utils/plannerPrefs'
 import { mergeReminderTasks } from '@/utils/reminderUtils'
 import { buildDailyPlan } from '@/utils/dailyPlan'
+import {
+  addToPersonalPlan,
+  getPersonalPlanStorageKey,
+  loadPersonalPlanIds,
+  movePersonalPlanItem,
+  removeFromPersonalPlan,
+  savePersonalPlanIds,
+} from '@/utils/personalPlan'
 import DailyPlanBar from '@/components/DailyPlanBar'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
@@ -867,6 +875,24 @@ export default function Planner() {
     [todayTasksWithSyncedTags, overdueTasksWithSyncedTags, todayStr]
   )
 
+  const personalPlanKey = getPersonalPlanStorageKey(user?.id, todayStr)
+  const personalPlanHydratedKeyRef = useRef<string | null>(null)
+  const [personalPlanIds, setPersonalPlanIds] = useState<string[]>(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    personalPlanHydratedKeyRef.current = personalPlanKey
+    return loadPersonalPlanIds(storage, personalPlanKey)
+  })
+
+  useEffect(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    if (personalPlanHydratedKeyRef.current !== personalPlanKey) {
+      personalPlanHydratedKeyRef.current = personalPlanKey
+      setPersonalPlanIds(loadPersonalPlanIds(storage, personalPlanKey))
+      return
+    }
+    savePersonalPlanIds(storage, personalPlanKey, personalPlanIds)
+  }, [personalPlanKey, personalPlanIds])
+
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
     total: filteredTasks.length,
@@ -1393,6 +1419,13 @@ export default function Planner() {
         {dailyPlanOpen && !debouncedSearchQuery && !showOverdueOnly && (
           <DailyPlanBar
             plan={dailyPlan}
+            personalPlanIds={personalPlanIds}
+            onAddToPlan={(taskId) => setPersonalPlanIds((prev) => addToPersonalPlan(prev, taskId))}
+            onRemoveFromPlan={(taskId) => setPersonalPlanIds((prev) => removeFromPersonalPlan(prev, taskId))}
+            onMovePlanItem={(index, direction) =>
+              setPersonalPlanIds((prev) => movePersonalPlanItem(prev, index, direction))
+            }
+            onResetPlan={() => setPersonalPlanIds([])}
             onFocusTask={(taskId) => {
               setFocusTaskId(taskId)
               setFocusMode(true)
