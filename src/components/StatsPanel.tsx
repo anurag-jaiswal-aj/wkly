@@ -91,6 +91,9 @@ export default function StatsPanel({
                         <div className="text-2xl font-light tabular-nums">{taskStats.completionRate}%</div>
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                           {taskStats.completedWeekTasks} of {taskStats.totalWeekTasks} tasks
+                          {taskStats.highPriorityTotal > 0 && (
+                            <span> · {taskStats.highPriorityCompleted}/{taskStats.highPriorityTotal} high</span>
+                          )}
                         </div>
                       </div>
 
@@ -101,8 +104,8 @@ export default function StatsPanel({
                         </div>
                         <div className="text-2xl font-light tabular-nums">{taskStats.avgTasksPerDay}</div>
                         <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                          {taskStats.recurringCompletedCount > 0
-                            ? `${taskStats.recurringCompletedCount} recurring done`
+                          {taskStats.recurringTotalCount > 0
+                            ? `${taskStats.recurringCompletedCount}/${taskStats.recurringTotalCount} recurring`
                             : 'this week'}
                         </div>
                       </div>

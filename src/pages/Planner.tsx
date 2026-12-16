@@ -1640,6 +1640,10 @@ export default function Planner() {
             onTaskEdit={handleTaskEdit}
             onTaskToggle={toggleTaskComplete}
             onToggleSubtask={handleToggleSubtask}
+            onFocusTask={(taskId) => {
+              setFocusTaskId(taskId)
+              setFocusMode(true)
+            }}
             onTaskDelete={deleteTask}
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}

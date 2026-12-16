@@ -43,9 +43,9 @@ console.log('=== Statistics & Focus Aggregation Unit Tests ===')
 // 1. Weekly task stats: completed vs incomplete, rate, avg, recurring
 const weekStart = new Date(2026, 11, 2) // Wed Dec 2, 2026 -> week Mon Nov 30 .. Sun Dec 6
 const tasks: Task[] = [
-  makeTask('1', '2026-11-30', true, 'weekly'),
-  makeTask('2', '2026-12-01', true),
-  makeTask('3', '2026-12-02', false),
+  { ...makeTask('1', '2026-11-30', true, 'weekly'), priority: 'high' },
+  { ...makeTask('2', '2026-12-01', true), priority: 'low' },
+  { ...makeTask('3', '2026-12-02', false, 'daily'), priority: 'high' },
   makeTask('4', '2026-12-05', true),
   makeTask('5', '2026-12-07', true), // Next week, excluded
 ]
@@ -56,6 +56,9 @@ assertEqual(stats.completedWeekTasks, 3, 'Completed week tasks')
 assertEqual(stats.completionRate, 75, 'Completion rate 75%')
 assertEqual(stats.avgTasksPerDay, '0.6', 'Avg tasks per day')
 assertEqual(stats.recurringCompletedCount, 1, '1 recurring completed')
+assertEqual(stats.recurringTotalCount, 2, '2 recurring total')
+assertEqual(stats.highPriorityTotal, 2, '2 high priority total')
+assertEqual(stats.highPriorityCompleted, 1, '1 high priority completed')
 console.log('[PASS] 1. Weekly task aggregation & recurring completion count')
 
 // 2. Daily bar heights avoid double-scaling bug
