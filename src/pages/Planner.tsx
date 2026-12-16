@@ -301,7 +301,7 @@ export default function Planner() {
   const [defaultTime, setDefaultTime] = useState<string | undefined>(undefined)
   const [filterPriority, setFilterPriority] = useState<PriorityFilter>('all')
   const [sortByPriority, setSortByPriority] = useState(false)
-  useReminderChecker(tasks, handleTaskReminder, user?.id)
+
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'completed'>('all')
   const [filterTag, setFilterTag] = useState<string | null>(null)
   const [showCompleted, setShowCompleted] = useState(true)
@@ -337,6 +337,20 @@ export default function Planner() {
     realtimeTick,
     externalSliceRef: extraSliceTasksRef,
   })
+
+  const reminderTasks = useMemo(() => {
+    if (todayTasks.length === 0) return tasks
+    const seen = new Set(tasks.map(t => t.id))
+    const merged = [...tasks]
+    for (const t of todayTasks) {
+      if (!seen.has(t.id)) {
+        merged.push(t)
+      }
+    }
+    return merged
+  }, [tasks, todayTasks])
+
+  useReminderChecker(reminderTasks, handleTaskReminder, user?.id)
   sliceCallbacksRef.current = {
     onSliceTaskPatch: applySlicePatch,
     onSliceTaskUpsert: upsertSliceTask,
