@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { Task } from '@/types'
 import { format, isToday, parseISO } from 'date-fns'
+import { sortTasksByPriority } from '@/utils/priorityUtils'
 import { motion } from 'framer-motion'
 import {
   DEFAULT_FOCUS_DURATIONS,
@@ -563,8 +564,19 @@ export default function FocusMode({
                                 prev && prev.id === task.id ? { ...prev, completed: true } : prev
                               )
                               if (isFocused) {
-                                setTimerState((prev) => ({ ...prev, focusedTaskId: null }))
-                                setStatusAnnouncement(`Completed "${task.title}". Focus cleared.`)
+                                const remainingPending = sortTasksByPriority(
+                                  pendingTasks.filter((t) => t.id !== task.id)
+                                )
+                                const nextTask = remainingPending[0] || null
+                                setTimerState((prev) => ({
+                                  ...prev,
+                                  focusedTaskId: nextTask ? nextTask.id : null,
+                                }))
+                                setStatusAnnouncement(
+                                  nextTask
+                                    ? `Completed "${task.title}". Focusing next on "${nextTask.title}".`
+                                    : `Completed "${task.title}". All tasks complete.`
+                                )
                               }
                             }}
                             aria-label={`Mark "${task.title}" as complete`}

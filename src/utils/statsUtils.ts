@@ -25,6 +25,9 @@ export interface WeeklyTaskStats {
   tasksByDay: DailyTaskSummary[]
   streak: number
   recurringCompletedCount: number
+  recurringTotalCount: number
+  highPriorityTotal: number
+  highPriorityCompleted: number
 }
 
 export interface WeeklyFocusStats {
@@ -57,6 +60,9 @@ export function computeWeeklyTaskStats(
   let totalWeekTasks = 0
   let completedWeekTasks = 0
   let recurringCompletedCount = 0
+  let recurringTotalCount = 0
+  let highPriorityTotal = 0
+  let highPriorityCompleted = 0
 
   for (const task of tasks) {
     const taskDate = parseISO(task.date)
@@ -67,10 +73,16 @@ export function computeWeeklyTaskStats(
     }
     if (taskDate >= weekStartBound && taskDate <= weekEndBound) {
       totalWeekTasks += 1
+      const isRecurring = Boolean(task.recurrence && task.recurrence !== 'none')
+      if (isRecurring) recurringTotalCount += 1
+      if (task.priority === 'high') highPriorityTotal += 1
       if (task.completed) {
         completedWeekTasks += 1
-        if (task.recurrence && task.recurrence !== 'none') {
+        if (isRecurring) {
           recurringCompletedCount += 1
+        }
+        if (task.priority === 'high') {
+          highPriorityCompleted += 1
         }
       }
       const bucket = dayBuckets.get(dateKey) ?? { total: 0, completed: 0 }
@@ -109,6 +121,9 @@ export function computeWeeklyTaskStats(
     tasksByDay,
     streak,
     recurringCompletedCount,
+    recurringTotalCount,
+    highPriorityTotal,
+    highPriorityCompleted,
   }
 }
 

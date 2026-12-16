@@ -15,11 +15,12 @@ interface TaskCardProps {
   onToggle: (id: string, completed: boolean) => void
   onDelete: (id: string) => void
   onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
+  onFocusTask?: (taskId: string) => void
   showDate?: boolean
 }
 
 // Memoize TaskCard to prevent unnecessary re-renders
-const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onToggleSubtask, showDate }: TaskCardProps) {
+const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onToggleSubtask, onFocusTask, showDate }: TaskCardProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [subtasksExpanded, setSubtasksExpanded] = useState(false)
   const [togglingSubtaskId, setTogglingSubtaskId] = useState<string | null>(null)
@@ -230,6 +231,21 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
           >
             <span className="material-symbols-outlined text-xl" aria-hidden="true">close</span>
           </button>
+          {onFocusTask && !task.completed && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onFocusTask(task.id)
+              }}
+              className="sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-gray-600 dark:text-gray-400 hover:text-gray-900
+                         dark:hover:text-gray-100 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              aria-label={`Focus on task: ${task.title}`}
+              title="Focus on task"
+            >
+              <span className="material-symbols-outlined text-lg" aria-hidden="true">center_focus_strong</span>
+            </button>
+          )}
         </div>
       </div>
 
