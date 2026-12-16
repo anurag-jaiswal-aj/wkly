@@ -5,6 +5,7 @@ import { useToast } from '@/contexts/ToastContext'
 import { supabase } from '@/lib/supabase'
 import { Link, useNavigate } from 'react-router-dom'
 import { isDemoUser } from '@/lib/demoMode'
+import BackupRestoreSection from '@/components/BackupRestoreSection'
 import { useTheme } from '@/hooks/useTheme'
 
 const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
@@ -279,6 +280,8 @@ export default function Settings() {
                 </button>
               </form>
             </section>
+
+            <BackupRestoreSection userId={user?.id} />
 
             {/* Session */}
             <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex flex-wrap items-center justify-between gap-4">

@@ -1,0 +1,141 @@
+import {
+  applyPersonalBackup,
+  BACKUP_FORMAT,
+  BACKUP_SCHEMA_VERSION,
+  exportPersonalBackup,
+  parseAndValidateBackup,
+} from './personalBackup'
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) {
+    throw new Error(`Assertion failed: ${message}`)
+  }
+}
+
+function assertEqual<T>(actual: T, expected: T, message: string) {
+  if (actual !== expected) {
+    throw new Error(`Assertion failed: ${message}. Expected ${String(expected)}, got ${String(actual)}`)
+  }
+}
+
+function createMemoryStorage(initial: Record<string, string> = {}, failOnKey?: string) {
+  const map = new Map<string, string>(Object.entries(initial))
+  return {
+    get length() {
+      return map.size
+    },
+    key(index: number) {
+      return Array.from(map.keys())[index] ?? null
+    },
+    getItem(k: string) {
+      return map.get(k) ?? null
+    },
+    setItem(k: string, v: string) {
+      if (failOnKey && k === failOnKey) {
+        throw new Error('QuotaExceededError')
+      }
+      map.set(k, v)
+    },
+    removeItem(k: string) {
+      map.delete(k)
+    },
+  }
+}
+
+console.log('=== Personal Backup & Restore Unit Tests ===')
+
+// 1. Export serialization, category completeness, and exclusion of secrets/unrelated keys
+const storage = createMemoryStorage({
+  'wkly_personal_plan_u1_2026-12-16': JSON.stringify(['t1', 't2']),
+  'wkly_task_estimates_u1': JSON.stringify({ t1: 30, t2: 45 }),
+  'wkly_daily_capacity_u1_2026-12-16': '180',
+  'wkly_focus_history_u1': JSON.stringify([
+    { id: 's1', date: '2026-12-16', durationSeconds: 900, taskId: 't1', completedAtMs: 1000 },
+  ]),
+  'wkly_dismissed_calibrations_u1': JSON.stringify({ t1: 2 }),
+  // Secrets / unrelated / other-user keys that MUST NOT be exported
+  'sb-xyz-auth-token': 'secret-token',
+  'wkly_offline_queue_u1': '[]',
+  'wkly_task_estimates_u2': JSON.stringify({ t99: 60 }),
+})
+
+const exported = exportPersonalBackup(storage, 'u1', new Date('2026-12-16T10:00:00Z'))
+assert(exported.ok && exported.backup, 'Export succeeds')
+assertEqual(exported.backup.format, BACKUP_FORMAT, 'Format matches')
+assertEqual(exported.backup.schemaVersion, BACKUP_SCHEMA_VERSION, 'Schema version is 1')
+assertEqual(exported.filename, 'wkly-backup-2026-12-16.json', 'Filename includes date')
+assertEqual(exported.counts?.personalPlans, 1, '1 personal plan')
+assertEqual(exported.counts?.taskEstimates, 2, '2 task estimates')
+assertEqual(exported.counts?.dailyCapacities, 1, '1 daily capacity')
+assertEqual(exported.counts?.focusHistory, 1, '1 focus session')
+assertEqual(exported.counts?.dismissedCalibrations, 1, '1 dismissed calibration')
+const serialized = JSON.stringify(exported.backup)
+assert(!serialized.includes('secret-token'), 'Auth token excluded')
+assert(!serialized.includes('t99'), 'Other user data excluded')
+console.log('[PASS] 1. Export serialization, completeness, and secret/user isolation')
+
+// 2. Malformed, unsupported version, and invalid records
+assert(!parseAndValidateBackup('{bad', 'u1').ok, 'Malformed JSON rejected')
+assert(
+  !parseAndValidateBackup(JSON.stringify({ ...exported.backup, schemaVersion: 99 }), 'u1').ok,
+  'Unsupported schema version rejected'
+)
+const withInvalid = {
+  ...exported.backup,
+  data: {
+    ...exported.backup.data,
+    taskEstimates: { t1: 30, bad: -5 },
+    focusHistory: [
+      { id: 's1', date: '2026-12-16', durationSeconds: 900, taskId: 't1', completedAtMs: 1000 },
+      { id: 's1', date: '2026-12-16', durationSeconds: 900, taskId: 't1', completedAtMs: 1000 },
+      { id: 'bad', date: 'not-a-date', durationSeconds: 0, taskId: null, completedAtMs: 1 },
+    ],
+  },
+}
+const validated = parseAndValidateBackup(JSON.stringify(withInvalid), 'u1')
+assert(validated.ok, 'Validates with invalid records filtered')
+assertEqual(validated.preview.invalidRecordCount, 3, 'Counts 3 invalid/duplicate records')
+assertEqual(validated.preview.backup.data.focusHistory.length, 1, 'Deduplicates focusHistory')
+console.log('[PASS] 2. Validation rejects malformed/unsupported and filters invalid records')
+
+// 3. Cross-account prevention & anonymous backup
+const crossPreview = parseAndValidateBackup(serialized, 'u2')
+assert(crossPreview.ok && crossPreview.preview.crossAccountMismatch, 'Detects cross-account mismatch')
+const blocked = applyPersonalBackup(storage, exported.backup, 'u2', 'merge')
+assert(!blocked.ok, 'Blocks silent cross-account import')
+console.log('[PASS] 3. Cross-account import prevention')
+
+// 4. Merge & Replace strategies preserve unrelated storage
+const targetStorage = createMemoryStorage({
+  'sb-xyz-auth-token': 'keep-me',
+  'wkly_task_estimates_u1': JSON.stringify({ t1: 15, t3: 20 }),
+  'wkly_focus_history_u1': JSON.stringify([
+    { id: 's1', date: '2026-12-16', durationSeconds: 900, taskId: 't1', completedAtMs: 1000 },
+  ]),
+})
+const merged = applyPersonalBackup(targetStorage, exported.backup, 'u1', 'merge')
+assert(merged.ok, 'Merge succeeds')
+assertEqual(JSON.parse(targetStorage.getItem('wkly_task_estimates_u1')!).t1, 15, 'Merge preserves existing estimate')
+assertEqual(JSON.parse(targetStorage.getItem('wkly_task_estimates_u1')!).t2, 45, 'Merge adds missing estimate')
+assertEqual(JSON.parse(targetStorage.getItem('wkly_focus_history_u1')!).length, 1, 'Merge never duplicates focus session')
+assertEqual(targetStorage.getItem('sb-xyz-auth-token'), 'keep-me', 'Preserves auth token')
+
+const replaced = applyPersonalBackup(targetStorage, exported.backup, 'u1', 'replace')
+assert(replaced.ok, 'Replace succeeds')
+assertEqual(JSON.parse(targetStorage.getItem('wkly_task_estimates_u1')!).t1, 30, 'Replace overwrites estimate')
+assertEqual(JSON.parse(targetStorage.getItem('wkly_task_estimates_u1')!).t3, undefined, 'Replace removes old estimate')
+assertEqual(targetStorage.getItem('sb-xyz-auth-token'), 'keep-me', 'Replace preserves auth token')
+console.log('[PASS] 4. Merge & Replace strategies and unrelated storage preservation')
+
+// 5. Atomic rollback on quota failure & unavailable storage
+const quotaStorage = createMemoryStorage(
+  { 'wkly_task_estimates_u1': JSON.stringify({ t1: 15 }) },
+  'wkly_focus_history_u1'
+)
+const failed = applyPersonalBackup(quotaStorage, exported.backup, 'u1', 'replace')
+assert(!failed.ok && failed.rolledBack, 'Quota failure triggers rollback')
+assertEqual(JSON.parse(quotaStorage.getItem('wkly_task_estimates_u1')!).t1, 15, 'Rolled back estimate to original')
+assert(!exportPersonalBackup(null, 'u1').ok, 'Unavailable storage handled safely')
+console.log('[PASS] 5. Atomic rollback on quota failure & unavailable storage')
+
+console.log('\nAll 5 personal backup & restore tests passed!')
