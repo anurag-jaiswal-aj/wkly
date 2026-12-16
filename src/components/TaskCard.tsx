@@ -219,6 +219,18 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
               </span>
             </button>
           )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              setShowDeleteConfirm(true)
+            }}
+            className="sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-gray-600 dark:text-gray-400 hover:text-gray-900
+                       dark:hover:text-gray-100 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            aria-label={`Delete task: ${task.title}`}
+            title="Delete task"
+          >
+            <span className="material-symbols-outlined text-xl" aria-hidden="true">close</span>
+          </button>
           {onFocusTask && !task.completed && (
             <button
               type="button"
@@ -234,18 +246,6 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
               <span className="material-symbols-outlined text-lg" aria-hidden="true">center_focus_strong</span>
             </button>
           )}
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              setShowDeleteConfirm(true)
-            }}
-            className="sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-gray-600 dark:text-gray-400 hover:text-gray-900
-                       dark:hover:text-gray-100 p-1 rounded transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-            aria-label={`Delete task: ${task.title}`}
-            title="Delete task"
-          >
-            <span className="material-symbols-outlined text-xl" aria-hidden="true">close</span>
-          </button>
         </div>
       </div>
 
