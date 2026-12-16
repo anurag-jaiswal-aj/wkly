@@ -138,4 +138,27 @@ assertEqual(JSON.parse(quotaStorage.getItem('wkly_task_estimates_u1')!).t1, 15, 
 assert(!exportPersonalBackup(null, 'u1').ok, 'Unavailable storage handled safely')
 console.log('[PASS] 5. Atomic rollback on quota failure & unavailable storage')
 
-console.log('\nAll 5 personal backup & restore tests passed!')
+// 6. Prototype-sensitive keys, invalid calendar dates, and negative timestamps
+const adversarialBackup = {
+  ...exported.backup,
+  data: {
+    personalPlans: { '2026-02-31': ['t1'], '2026-12-16': ['t1'] },
+    taskEstimates: { constructor: 30, __proto__: 15, t1: 25 },
+    dailyCapacities: { '2026-13-45': 120 },
+    focusHistory: [
+      { id: 's-neg', date: '2026-12-16', durationSeconds: 600, taskId: 't1', completedAtMs: -5 },
+      { id: 's-bad-date', date: '2026-02-30', durationSeconds: 600, taskId: 't1', completedAtMs: 1000 },
+    ],
+    dismissedCalibrations: { prototype: 2, t1: 3 },
+  },
+}
+const advParsed = parseAndValidateBackup(JSON.stringify(adversarialBackup), 'u1')
+assert(advParsed.ok, 'Adversarial backup parsed with invalid records filtered')
+assertEqual(Object.keys(advParsed.preview.backup.data.personalPlans).length, 1, 'Invalid calendar date 2026-02-31 rejected')
+assertEqual(Object.keys(advParsed.preview.backup.data.dailyCapacities).length, 0, 'Invalid calendar date 2026-13-45 rejected')
+assertEqual(advParsed.preview.backup.data.focusHistory.length, 0, 'Negative completedAtMs and invalid date rejected')
+assert(!Object.prototype.hasOwnProperty.call(advParsed.preview.backup.data.taskEstimates, 'constructor'), 'constructor key rejected')
+assert(!Object.prototype.hasOwnProperty.call(advParsed.preview.backup.data.dismissedCalibrations, 'prototype'), 'prototype key rejected')
+console.log('[PASS] 6. Prototype-sensitive keys, invalid calendar dates, and negative timestamps rejected')
+
+console.log('\nAll 6 personal backup & restore tests passed!')

@@ -57,7 +57,7 @@ assertEqual(acc1.sessionCount, 3, 'Deduplicates s3 and excludes 0s')
 assertEqual(acc1.totalActualMinutes, 95, 'Total actual 95m')
 assertEqual(acc1.activeDaysCount, 3, '3 active days')
 assertEqual(acc1.status, 'too_low', '60m est vs 95m actual is too_low')
-assertEqual(acc1.suggestedMinutes, 90, 'Median 30m * 3 = 90m suggested')
+assertEqual(acc1.suggestedMinutes, 95, 'Total actual 95m suggested')
 console.log('[PASS] 1. Task-level estimate accuracy & deduplication')
 
 // 2. Minimum sample requirement & missing estimate
@@ -68,12 +68,13 @@ assertEqual(acc2.suggestedMinutes, null, 'No suggestion when insufficient')
 assertEqual(computeTaskEstimateAccuracy('t1', 'No est', null, records), null, 'Missing estimate returns null')
 console.log('[PASS] 2. Minimum sample requirement & missing estimate')
 
-// 3. Outlier-resistant median suggestion
+// 3. Variable session lengths: suggestedMinutes aligns with totalActualMinutes
 const acc3 = computeTaskEstimateAccuracy('t3', 'Debug sync', 45, records)
 assert(acc3 !== null, 't3 accuracy computed')
-assertEqual(acc3.medianSessionSeconds, 1200, 'Median ignores 7200s outlier')
-assertEqual(acc3.suggestedMinutes, 60, 'Median 20m * 3 = 60m instead of 160m mean')
-console.log('[PASS] 3. Outlier-resistant median suggestion')
+assertEqual(acc3.medianSessionSeconds, 1200, 'Median session duration is 20m')
+assertEqual(acc3.totalActualMinutes, 160, 'Total actual is 160m')
+assertEqual(acc3.suggestedMinutes, 160, 'Suggested estimate aligns with totalActualMinutes (160m)')
+console.log('[PASS] 3. Variable session lengths & totalActualMinutes calibration')
 
 // 4. Deleted task handling
 const allAcc = computeAllTaskEstimateAccuracies([], { t1: 60 }, records)

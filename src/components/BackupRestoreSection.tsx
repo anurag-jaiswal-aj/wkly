@@ -1,4 +1,4 @@
-import { useRef, useState, lazy, Suspense } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useToast } from '@/contexts/ToastContext'
 import {
   applyPersonalBackup,
@@ -25,6 +25,14 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
   const [showReplaceConfirm, setShowReplaceConfirm] = useState(false)
   const [importing, setImporting] = useState(false)
   const [statusMessage, setStatusMessage] = useState('')
+
+  useEffect(() => {
+    setPreview(null)
+    setParseError(null)
+    setConfirmCrossAccount(false)
+    setShowReplaceConfirm(false)
+    setStrategy('merge')
+  }, [userId])
 
   const handleExport = () => {
     const storage = typeof window !== 'undefined' ? window.localStorage : null
@@ -105,6 +113,7 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
     setStatusMessage('Backup restored successfully.')
     setPreview(null)
     setConfirmCrossAccount(false)
+    setStrategy('merge')
   }
 
   const handleRestoreClick = () => {
@@ -155,6 +164,7 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
           type="file"
           accept=".json,application/json"
           onChange={handleFileChange}
+          tabIndex={-1}
           className="sr-only"
           aria-label="Select backup JSON file"
         />
@@ -215,7 +225,8 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
             </label>
           )}
 
-          <div className="flex flex-wrap items-center gap-4 pt-1">
+          <fieldset className="flex flex-wrap items-center gap-4 pt-1">
+            <legend className="sr-only">Restore strategy</legend>
             <label className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
               <input
                 type="radio"
@@ -223,6 +234,7 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
                 value="merge"
                 checked={strategy === 'merge'}
                 onChange={() => setStrategy('merge')}
+                className="focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               />
               <span>Merge (preserve existing, add missing)</span>
             </label>
@@ -233,17 +245,18 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
                 value="replace"
                 checked={strategy === 'replace'}
                 onChange={() => setStrategy('replace')}
+                className="focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               />
               <span>Replace (overwrite supported categories)</span>
             </label>
-          </div>
+          </fieldset>
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="button"
               onClick={handleRestoreClick}
               disabled={importing || (preview.crossAccountMismatch && !confirmCrossAccount)}
-              className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50"
+              className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               {importing ? 'Restoring...' : 'Confirm Restore'}
             </button>
@@ -253,8 +266,9 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
                 setPreview(null)
                 setParseError(null)
                 setConfirmCrossAccount(false)
+                setStrategy('merge')
               }}
-              className="btn-secondary text-xs px-3 py-1.5"
+              className="btn-secondary text-xs px-3 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               Cancel
             </button>
