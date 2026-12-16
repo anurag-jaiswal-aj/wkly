@@ -84,6 +84,18 @@ export interface ImportResult {
 }
 
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function isSafeKey(key: string): boolean {
+  return key.length > 0 && !UNSAFE_KEYS.has(key)
+}
+
+function isValidCalendarDate(dateStr: string): boolean {
+  if (!DATE_KEY_REGEX.test(dateStr)) return false
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+}
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val)
@@ -235,7 +247,7 @@ export function parseAndValidateBackup(
       return { ok: false, error: 'Invalid personalPlans structure.' }
     }
     for (const [dateStr, ids] of Object.entries(rawData.personalPlans)) {
-      if (!DATE_KEY_REGEX.test(dateStr) || !Array.isArray(ids)) {
+      if (!isValidCalendarDate(dateStr) || !Array.isArray(ids)) {
         invalidRecordCount++
         continue
       }
@@ -261,7 +273,7 @@ export function parseAndValidateBackup(
     }
     for (const [taskId, mins] of Object.entries(rawData.taskEstimates)) {
       if (
-        taskId.length > 0 &&
+        isSafeKey(taskId) &&
         typeof mins === 'number' &&
         Number.isFinite(mins) &&
         mins > 0
@@ -281,7 +293,7 @@ export function parseAndValidateBackup(
     }
     for (const [dateStr, mins] of Object.entries(rawData.dailyCapacities)) {
       if (
-        DATE_KEY_REGEX.test(dateStr) &&
+        isValidCalendarDate(dateStr) &&
         typeof mins === 'number' &&
         Number.isFinite(mins) &&
         mins > 0
@@ -306,13 +318,14 @@ export function parseAndValidateBackup(
         typeof item.id === 'string' &&
         item.id.length > 0 &&
         typeof item.date === 'string' &&
-        DATE_KEY_REGEX.test(item.date) &&
+        isValidCalendarDate(item.date) &&
         typeof item.durationSeconds === 'number' &&
         Number.isFinite(item.durationSeconds) &&
         item.durationSeconds > 0 &&
-        (item.taskId === null || typeof item.taskId === 'string') &&
+        (item.taskId === null || (typeof item.taskId === 'string' && item.taskId.length > 0)) &&
         typeof item.completedAtMs === 'number' &&
-        Number.isFinite(item.completedAtMs)
+        Number.isFinite(item.completedAtMs) &&
+        item.completedAtMs >= 0
       ) {
         if (!seenSessionIds.has(item.id)) {
           seenSessionIds.add(item.id)
@@ -340,7 +353,7 @@ export function parseAndValidateBackup(
     }
     for (const [taskId, count] of Object.entries(rawData.dismissedCalibrations)) {
       if (
-        taskId.length > 0 &&
+        isSafeKey(taskId) &&
         typeof count === 'number' &&
         Number.isFinite(count) &&
         count > 0
@@ -514,22 +527,29 @@ export function applyPersonalBackup(
       },
     }
   } catch {
-    // Atomic rollback
+    // Atomic rollback: remove newly-added keys first to free quota before restoring prior values
     for (const [k, prev] of snapshot.entries()) {
-      try {
-        if (prev === null) {
+      if (prev === null) {
+        try {
           storage.removeItem(k)
-        } else {
-          storage.setItem(k, prev)
+        } catch {
+          // Best-effort rollback
         }
-      } catch {
-        // Best-effort rollback
+      }
+    }
+    for (const [k, prev] of snapshot.entries()) {
+      if (prev !== null) {
+        try {
+          storage.setItem(k, prev)
+        } catch {
+          // Best-effort rollback
+        }
       }
     }
     return {
       ok: false,
       rolledBack: true,
-      error: 'Failed to write backup data (storage quota exceeded). All changes were rolled back.',
+      error: 'Failed to write backup data. All changes were rolled back.',
     }
   }
 }

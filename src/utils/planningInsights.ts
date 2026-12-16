@@ -157,8 +157,7 @@ export function computeTaskEstimateAccuracy(
 
   let suggestedMinutes: number | null = null
   if (status === 'too_low' || status === 'too_high') {
-    const outlierResistantMinutes = (medianSessionSeconds * sessionCount) / 60
-    const rounded = roundToPracticalMinutes(outlierResistantMinutes)
+    const rounded = roundToPracticalMinutes(totalActualSeconds / 60)
     if (rounded !== currentEstimateMinutes) {
       suggestedMinutes = rounded
     }
