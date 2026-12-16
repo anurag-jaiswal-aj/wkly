@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { addDays, format, parseISO } from 'date-fns'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { format, parseISO } from 'date-fns'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { Task } from '@/types'
 import { FocusSessionRecord } from '@/utils/focusTimer'
@@ -8,12 +8,14 @@ import {
   computeScheduleExecutionSummary,
   computeWeeklyScheduleSummary,
   detectTimeBlockConflicts,
+  findNextFreeSlot,
   formatMinutesOfDay,
   getWeekDayStrings,
+  stepCalendarDate,
   TimeBlock,
 } from '@/utils/timeBlocks'
 
-const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120, 180]
+const BASE_DURATION_OPTIONS = [15, 30, 45, 60, 90, 120, 180]
 
 interface TimeBlockedTimelineProps {
   defaultDate: string
@@ -26,14 +28,24 @@ interface TimeBlockedTimelineProps {
   onCreateBlock: (input: { taskId: string; date: string; startMinutes: number; durationMinutes: number }) => void
   onUpdateBlock: (blockId: string, patch: Partial<Pick<TimeBlock, 'date' | 'startMinutes' | 'durationMinutes'>>) => void
   onDeleteBlock: (blockId: string) => void
+  onToggleTask?: (taskId: string) => void
   onFocusTask: (taskId: string) => void
   onClose: () => void
 }
 
-function parseTimeToMinutes(timeStr: string): number {
+function parseTimeToMinutes(timeStr: string): number | null {
+  if (!timeStr || !timeStr.includes(':')) return null
   const [hh, mm] = timeStr.split(':').map(Number)
-  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 9 * 60
-  return Math.max(0, Math.min(1439, hh * 60 + mm))
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null
+  return hh * 60 + mm
+}
+
+function getDurationOptions(currentDuration: number): number[] {
+  if (BASE_DURATION_OPTIONS.includes(currentDuration)) {
+    return BASE_DURATION_OPTIONS
+  }
+  return [...BASE_DURATION_OPTIONS, currentDuration].sort((a, b) => a - b)
 }
 
 export default function TimeBlockedTimeline({
@@ -47,56 +59,125 @@ export default function TimeBlockedTimeline({
   onCreateBlock,
   onUpdateBlock,
   onDeleteBlock,
+  onToggleTask,
   onFocusTask,
   onClose,
 }: TimeBlockedTimelineProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
   useModalFocusTrap(true, dialogRef, onClose, closeBtnRef)
 
   const [viewMode, setViewMode] = useState<'day' | 'week'>('day')
   const [selectedDate, setSelectedDate] = useState(defaultDate)
   const [newStartTime, setNewStartTime] = useState('09:00')
+  const [statusAnnouncement, setStatusAnnouncement] = useState('')
+  const [nowDate, setNowDate] = useState(() => new Date())
+  const [retainedTasks, setRetainedTasks] = useState<Record<string, Task>>({})
 
-  const weekDays = getWeekDayStrings(selectedDate, 1)
-  const weekRangeLabel = `${format(parseISO(weekDays[0]), 'MMM d')} – ${format(parseISO(weekDays[6]), 'MMM d, yyyy')}`
+  // Keep current-time indicator and past-block detection fresh every minute
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowDate(new Date())
+    }, 60_000)
+    return () => window.clearInterval(id)
+  }, [])
 
-  const tasksById = new Map(tasks.map((t) => [t.id, t]))
-  const blocksForDate = blocks
-    .filter((b) => b.date === selectedDate)
-    .sort((a, b) => a.startMinutes - b.startMinutes)
+  const weekDays = useMemo(() => getWeekDayStrings(selectedDate, 1), [selectedDate])
+  const weekRangeLabel = useMemo(
+    () => `${format(parseISO(weekDays[0]), 'MMM d')} – ${format(parseISO(weekDays[6]), 'MMM d, yyyy')}`,
+    [weekDays]
+  )
+  const isCurrentWeek = weekDays.includes(defaultDate)
+  const isToday = selectedDate === defaultDate
 
-  const weeklySummary = computeWeeklyScheduleSummary(
-    weekDays,
-    blocks,
-    tasksById,
-    unscheduledCandidates,
-    focusHistory,
-    estimates,
-    capacityMinutes
+  const tasksById = useMemo(() => {
+    const map = new Map<string, Task>()
+    for (const t of Object.values(retainedTasks)) {
+      map.set(t.id, t)
+    }
+    for (const t of tasks) {
+      map.set(t.id, t)
+    }
+    return map
+  }, [tasks, retainedTasks])
+
+  const blocksForDate = useMemo(
+    () => blocks.filter((b) => b.date === selectedDate).sort((a, b) => a.startMinutes - b.startMinutes),
+    [blocks, selectedDate]
   )
 
-  const scheduledTaskIds = new Set(
-    viewMode === 'week'
-      ? weeklySummary.days.flatMap((d) => d.blocks.map((b) => b.taskId))
-      : blocksForDate.map((b) => b.taskId)
-  )
-  const unscheduledTasks = unscheduledCandidates.filter(
-    (t) => !t.completed && !scheduledTaskIds.has(t.id)
-  )
-
-  const conflicts = detectTimeBlockConflicts(blocksForDate, tasksById, capacityMinutes)
-  const summary = computeScheduleExecutionSummary(
-    blocksForDate,
-    tasksById,
-    unscheduledTasks,
-    focusHistory,
-    estimates,
-    selectedDate
+  const weeklySummary = useMemo(
+    () =>
+      viewMode === 'week'
+        ? computeWeeklyScheduleSummary(
+            weekDays,
+            blocks,
+            tasksById,
+            unscheduledCandidates,
+            focusHistory,
+            estimates,
+            capacityMinutes,
+            nowDate
+          )
+        : null,
+    [viewMode, weekDays, blocks, tasksById, unscheduledCandidates, focusHistory, estimates, capacityMinutes, nowDate]
   )
 
-  const now = new Date()
-  const currentTimeLabel = formatMinutesOfDay(now.getHours() * 60 + now.getMinutes())
+  const scheduledTaskIds = useMemo(
+    () =>
+      new Set(
+        viewMode === 'week' && weeklySummary
+          ? weeklySummary.days.flatMap((d) => d.blocks.map((b) => b.taskId))
+          : blocksForDate.map((b) => b.taskId)
+      ),
+    [viewMode, weeklySummary, blocksForDate]
+  )
+
+  const unscheduledTasks = useMemo(
+    () => unscheduledCandidates.filter((t) => !t.completed && !scheduledTaskIds.has(t.id)),
+    [unscheduledCandidates, scheduledTaskIds]
+  )
+
+  const conflicts = useMemo(
+    () =>
+      viewMode === 'day'
+        ? detectTimeBlockConflicts(blocksForDate, tasksById, capacityMinutes, nowDate)
+        : null,
+    [viewMode, blocksForDate, tasksById, capacityMinutes, nowDate]
+  )
+
+  const summary = useMemo(
+    () =>
+      viewMode === 'day'
+        ? computeScheduleExecutionSummary(
+            blocksForDate,
+            tasksById,
+            unscheduledTasks,
+            focusHistory,
+            estimates,
+            selectedDate
+          )
+        : null,
+    [viewMode, blocksForDate, tasksById, unscheduledTasks, focusHistory, estimates, selectedDate]
+  )
+
+  const currentTimeLabel = formatMinutesOfDay(nowDate.getHours() * 60 + nowDate.getMinutes())
+
+  const announce = (msg: string) => {
+    setStatusAnnouncement(msg)
+  }
+
+  const handleStepDate = (deltaDays: number, label: string) => {
+    const next = stepCalendarDate(selectedDate, deltaDays)
+    setSelectedDate(next)
+    announce(`Showing ${label}: ${format(parseISO(next), 'EEE, MMM d, yyyy')}`)
+  }
+
+  const handleJumpToday = () => {
+    setSelectedDate(defaultDate)
+    announce(`Jumped to ${viewMode === 'week' ? 'current week' : 'today'}`)
+  }
 
   return (
     <div
@@ -104,32 +185,52 @@ export default function TimeBlockedTimeline({
       role="dialog"
       aria-modal="true"
       aria-labelledby="time-blocked-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose()
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto"
     >
       <div
         className={`w-full ${
           viewMode === 'week' ? 'max-w-6xl' : 'max-w-4xl'
-        } bg-white dark:bg-gray-950 border border-gray-200 dark:border-gray-800 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]`}
+        } rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]`}
       >
+        {/* Persistent screen-reader live region */}
+        <div role="status" aria-live="polite" className="sr-only">
+          {statusAnnouncement}
+        </div>
+
+        {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-gray-200 dark:border-gray-800">
           <div>
-            <h2 id="time-blocked-title" className="text-base font-semibold text-gray-900 dark:text-white">
+            <h2
+              ref={titleRef}
+              tabIndex={-1}
+              id="time-blocked-title"
+              className="text-lg font-semibold text-gray-900 dark:text-gray-100 focus:outline-none"
+            >
               {viewMode === 'week' ? 'Weekly Time-Blocked Schedule' : 'Daily Time-Blocked Schedule'}
             </h2>
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Time blocks are saved locally in this browser for your account. Now: {currentTimeLabel}
+              Schedule tasks into time slots, track planned vs actual, and spot conflicts. Now: {currentTimeLabel}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="Schedule view" className="inline-flex rounded-lg border border-gray-300 dark:border-gray-700 overflow-hidden text-xs">
+            {/* Day / Week toggle */}
+            <div className="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 p-0.5">
               <button
                 type="button"
                 aria-pressed={viewMode === 'day'}
-                onClick={() => setViewMode('day')}
-                className={`px-2.5 py-1 font-medium ${
+                onClick={() => {
+                  setViewMode('day')
+                  announce('Switched to Day view')
+                }}
+                className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
                   viewMode === 'day'
-                    ? 'bg-black text-white dark:bg-white dark:text-black'
-                    : 'bg-white text-gray-700 dark:bg-gray-900 dark:text-gray-300'
+                    ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-sm'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
                 }`}
               >
                 Day
@@ -137,11 +238,14 @@ export default function TimeBlockedTimeline({
               <button
                 type="button"
                 aria-pressed={viewMode === 'week'}
-                onClick={() => setViewMode('week')}
-                className={`px-2.5 py-1 font-medium ${
+                onClick={() => {
+                  setViewMode('week')
+                  announce('Switched to Week view')
+                }}
+                className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
                   viewMode === 'week'
-                    ? 'bg-black text-white dark:bg-white dark:text-black'
-                    : 'bg-white text-gray-700 dark:bg-gray-900 dark:text-gray-300'
+                    ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-sm'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
                 }`}
               >
                 Week
@@ -149,37 +253,74 @@ export default function TimeBlockedTimeline({
             </div>
 
             {viewMode === 'week' ? (
-              <div role="group" aria-label="Week navigation" className="flex items-center gap-1 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   aria-label="Previous week"
-                  onClick={() => setSelectedDate(format(addDays(parseISO(selectedDate), -7), 'yyyy-MM-dd'))}
-                  className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  onClick={() => handleStepDate(-7, 'previous week')}
+                  className="min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
                 >
                   Prev
                 </button>
                 <button
                   type="button"
                   aria-label="Jump to current week"
-                  onClick={() => setSelectedDate(defaultDate)}
-                  className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  aria-current={isCurrentWeek ? 'date' : undefined}
+                  onClick={handleJumpToday}
+                  className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border ${
+                    isCurrentWeek
+                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 font-medium'
+                      : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'
+                  }`}
                 >
                   Today
                 </button>
                 <button
                   type="button"
                   aria-label="Next week"
-                  onClick={() => setSelectedDate(format(addDays(parseISO(selectedDate), 7), 'yyyy-MM-dd'))}
-                  className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  onClick={() => handleStepDate(7, 'next week')}
+                  className="min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
                 >
                   Next
                 </button>
-                <span aria-live="polite" className="ml-1 font-medium text-gray-700 dark:text-gray-300 tabular-nums">
+                <span
+                  aria-live="polite"
+                  className="ml-1 text-xs font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap"
+                >
                   {weekRangeLabel}
                 </span>
               </div>
             ) : (
-              <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Previous day"
+                  onClick={() => handleStepDate(-1, 'previous day')}
+                  className="min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  aria-label="Jump to today"
+                  aria-current={isToday ? 'date' : undefined}
+                  onClick={handleJumpToday}
+                  className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border ${
+                    isToday
+                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 font-medium'
+                      : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next day"
+                  onClick={() => handleStepDate(1, 'next day')}
+                  className="min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
+                >
+                  Next
+                </button>
                 <label htmlFor="timeline-date" className="sr-only">
                   Schedule date
                 </label>
@@ -187,315 +328,518 @@ export default function TimeBlockedTimeline({
                   id="timeline-date"
                   type="date"
                   value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2.5 py-1 text-xs text-gray-900 dark:text-white"
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setSelectedDate(e.target.value)
+                      announce(`Showing ${format(parseISO(e.target.value), 'EEE, MMM d, yyyy')}`)
+                    }
+                  }}
+                  aria-label="Schedule date"
+                  className="min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"
                 />
-              </>
+              </div>
             )}
+
             <button
               ref={closeBtnRef}
               type="button"
               onClick={onClose}
               aria-label="Close time-blocked schedule"
-              className="p-1.5 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              className="min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
             >
-              <span className="material-symbols-outlined text-lg" aria-hidden="true">
-                close
-              </span>
+              <span className="material-symbols-outlined text-[20px]">close</span>
             </button>
           </div>
         </div>
 
-        {/* Planned vs Actual Summary */}
-        <div className="px-5 py-2.5 border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/50 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
-          <span className="text-gray-700 dark:text-gray-300">
-            Scheduled: <strong>{viewMode === 'week' ? weeklySummary.totalScheduledMinutes : summary.totalScheduledMinutes}m</strong>
-          </span>
-          <span className="text-gray-700 dark:text-gray-300">
-            Completed: <strong>{viewMode === 'week' ? weeklySummary.completedScheduledMinutes : summary.completedScheduledMinutes}m</strong>
-          </span>
-          <span className="text-gray-700 dark:text-gray-300">
-            Actual focus: <strong>{viewMode === 'week' ? weeklySummary.actualFocusMinutes : summary.actualFocusMinutes}m</strong>
-          </span>
-          <span className="text-gray-500 dark:text-gray-400">
-            Unscheduled est: {viewMode === 'week' ? weeklySummary.unscheduledEstimatedMinutes : summary.unscheduledEstimatedMinutes}m
-          </span>
-          {viewMode === 'week' && weeklySummary.totalCapacityMinutes !== null && (
-            <span className="text-gray-600 dark:text-gray-400">
-              Capacity: {weeklySummary.totalCapacityMinutes}m · Overloaded days: {weeklySummary.overloadedDaysCount} · Underutilized: {weeklySummary.underutilizedDaysCount}
-            </span>
-          )}
-          {viewMode === 'day' && conflicts.overCapacity && capacityMinutes !== null && (
-            <span
-              role="status"
-              className="px-2 py-0.5 rounded bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 font-medium"
-            >
-              Over capacity ({summary.totalScheduledMinutes}m / {capacityMinutes}m)
-            </span>
-          )}
+        {/* Summary Bar */}
+        <div className="flex flex-wrap items-center gap-3 px-5 py-2.5 bg-gray-50 dark:bg-gray-800/50 border-b border-gray-200 dark:border-gray-800 text-xs">
+          {viewMode === 'day' && summary && conflicts ? (
+            <>
+              <span className="text-gray-700 dark:text-gray-300">
+                Scheduled: <strong className="font-semibold">{summary.totalScheduledMinutes}m</strong>
+              </span>
+              <span className="text-gray-700 dark:text-gray-300">
+                Completed: <strong className="font-semibold">{summary.completedScheduledMinutes}m</strong>
+              </span>
+              <span className="text-gray-700 dark:text-gray-300">
+                Actual focus: <strong className="font-semibold">{summary.actualFocusMinutes}m</strong>
+              </span>
+              <span className="text-gray-700 dark:text-gray-300">
+                Unscheduled est: <strong className="font-semibold">{summary.unscheduledEstimatedMinutes}m</strong>
+              </span>
+              {conflicts.overCapacity && (
+                <span
+                  role="status"
+                  className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 font-medium"
+                >
+                  Over capacity ({conflicts.totalScheduledMinutes}m / {capacityMinutes}m)
+                </span>
+              )}
+            </>
+          ) : weeklySummary ? (
+            <>
+              <span className="text-gray-700 dark:text-gray-300">
+                Scheduled: <strong className="font-semibold">{weeklySummary.totalScheduledMinutes}m</strong>
+              </span>
+              <span className="text-gray-700 dark:text-gray-300">
+                Completed: <strong className="font-semibold">{weeklySummary.completedScheduledMinutes}m</strong>
+              </span>
+              <span className="text-gray-700 dark:text-gray-300">
+                Actual focus: <strong className="font-semibold">{weeklySummary.actualFocusMinutes}m</strong>
+              </span>
+              <span className="text-gray-700 dark:text-gray-300">
+                Unscheduled est: <strong className="font-semibold">{weeklySummary.unscheduledEstimatedMinutes}m</strong>
+              </span>
+              {weeklySummary.totalCapacityMinutes !== null && (
+                <span className="text-gray-700 dark:text-gray-300">
+                  Capacity: <strong className="font-semibold">{weeklySummary.totalCapacityMinutes}m</strong>
+                </span>
+              )}
+              {weeklySummary.overloadedDaysCount > 0 && (
+                <span
+                  role="status"
+                  className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 font-medium"
+                >
+                  Overloaded days: {weeklySummary.overloadedDaysCount}
+                </span>
+              )}
+              {weeklySummary.underutilizedDaysCount > 0 && (
+                <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 font-medium">
+                  Underutilized: {weeklySummary.underutilizedDaysCount}
+                </span>
+              )}
+            </>
+          ) : null}
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-gray-200 dark:divide-gray-800">
-          {/* Left: Scheduled Timeline */}
-          <div className="lg:col-span-7 p-4 space-y-2 overflow-y-auto">
-            {viewMode === 'week' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-7 gap-2">
-                {weeklySummary.days.map((day) => (
-                  <section
-                    key={day.date}
-                    aria-label={`Schedule for ${day.date}`}
-                    className="rounded-lg border border-gray-200 dark:border-gray-800 p-2 bg-gray-50/50 dark:bg-gray-900/30 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-1 text-[11px]">
-                      <span className="font-semibold text-gray-900 dark:text-gray-100">
-                        {format(parseISO(day.date), 'EEE d')}
-                      </span>
-                      <span className="text-gray-500 dark:text-gray-400 tabular-nums">
-                        {day.scheduledMinutes}m
-                      </span>
-                    </div>
-                    {day.conflicts.overCapacity && (
-                      <div className="text-[10px] px-1.5 py-0.5 rounded bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 font-medium">
-                        Overload
-                      </div>
-                    )}
-                    {day.blocks.length === 0 ? (
-                      <p className="text-[10px] text-gray-400 py-2">No blocks</p>
-                    ) : (
-                      <ul className="space-y-1.5">
-                        {day.blocks.map((block) => {
-                          const task = tasksById.get(block.taskId)
-                          const hasOverlap = day.conflicts.overlappingBlockIds.has(block.id)
-                          return (
-                            <li
-                              key={block.id}
-                              className={`rounded border p-1.5 text-[11px] space-y-1 bg-white dark:bg-gray-900 ${
-                                hasOverlap ? 'border-amber-400 dark:border-amber-600' : 'border-gray-200 dark:border-gray-800'
-                              }`}
-                            >
-                              <div className="font-medium text-gray-900 dark:text-gray-100 truncate">
-                                {task ? task.title : 'Deleted task'}
-                              </div>
-                              <div className="text-[10px] text-gray-500 dark:text-gray-400 tabular-nums">
-                                {formatMinutesOfDay(block.startMinutes)} ({block.durationMinutes}m)
-                              </div>
-                              <select
-                                aria-label={`Move ${task?.title ?? 'block'} to day`}
-                                value={block.date}
-                                onChange={(e) => onUpdateBlock(block.id, { date: e.target.value })}
-                                className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-1 py-0.5 text-[10px]"
-                              >
-                                {weekDays.map((d) => (
-                                  <option key={d} value={d}>
-                                    {format(parseISO(d), 'EEE M/d')}
-                                  </option>
-                                ))}
-                              </select>
-                              <div className="flex items-center gap-1">
-                                {task && !task.completed && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onFocusTask(task.id)
-                                      onClose()
-                                    }}
-                                    className="px-1.5 py-0.5 rounded bg-black dark:bg-white text-white dark:text-black text-[10px]"
-                                  >
-                                    Focus
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => onDeleteBlock(block.id)}
-                                  aria-label={`Remove ${task?.title ?? 'block'}`}
-                                  className="px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-700 text-[10px]"
-                                >
-                                  Remove
-                                </button>
-                              </div>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    )}
-                  </section>
-                ))}
-              </div>
-            ) : (
-              <>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              Scheduled Blocks ({blocksForDate.length})
-            </h3>
-            {blocksForDate.length === 0 ? (
-              <p className="text-xs text-gray-500 dark:text-gray-400 py-8 text-center">
-                No time blocks scheduled for {selectedDate}. Schedule a task from the right panel.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {blocksForDate.map((block) => {
-                  const task = tasksById.get(block.taskId)
-                  const hasOverlap = conflicts.overlappingBlockIds.has(block.id)
-                  const isPast = conflicts.pastBlockIds.has(block.id)
-                  const isDeleted = conflicts.deletedTaskBlockIds.has(block.id)
-                  const isCompleted = conflicts.completedTaskBlockIds.has(block.id)
-                  const endStr = formatMinutesOfDay(block.startMinutes + block.durationMinutes)
-
+        {/* Body */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 p-5 overflow-y-auto flex-1">
+          {viewMode === 'week' && weeklySummary ? (
+            <div className="lg:col-span-12 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
+                {weeklySummary.days.map((day) => {
+                  const dayLabel = format(parseISO(day.date), 'EEE d')
+                  const fullDayLabel = format(parseISO(day.date), 'EEEE, MMM d')
+                  const isSelectedDay = day.date === selectedDate
                   return (
-                    <li
-                      key={block.id}
-                      className={`rounded-lg border p-3 text-xs space-y-2 ${
-                        hasOverlap
-                          ? 'border-amber-400 dark:border-amber-600 bg-amber-50/50 dark:bg-amber-950/20'
-                          : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900'
+                    <section
+                      key={day.date}
+                      aria-label={`Schedule for ${fullDayLabel}`}
+                      className={`rounded-lg border p-2.5 flex flex-col gap-2 min-h-[150px] ${
+                        day.conflicts.overCapacity
+                          ? 'border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-900/10'
+                          : isSelectedDay
+                          ? 'border-blue-400 dark:border-blue-600 bg-blue-50/30 dark:bg-blue-900/10'
+                          : 'border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30'
                       }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-medium text-gray-900 dark:text-gray-100 truncate">
-                            {task ? task.title : 'Deleted task'}
-                          </div>
-                          <div className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
-                            {formatMinutesOfDay(block.startMinutes)} – {endStr} ({block.durationMinutes}m)
-                            {task?.priority ? ` · ${task.priority}` : ''}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1">
-                          {hasOverlap && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 text-[10px] font-medium">
-                              Overlap
-                            </span>
-                          )}
-                          {isCompleted && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 text-[10px] font-medium">
-                              Completed
-                            </span>
-                          )}
-                          {isDeleted && (
-                            <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 text-[10px] font-medium">
-                              Deleted task
-                            </span>
-                          )}
-                          {isPast && !isCompleted && (
-                            <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 text-[10px]">
-                              Past
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <input
-                          type="time"
-                          aria-label={`Start time for ${task?.title ?? 'block'}`}
-                          value={formatMinutesOfDay(block.startMinutes)}
-                          onChange={(e) =>
-                            onUpdateBlock(block.id, {
-                              startMinutes: parseTimeToMinutes(e.target.value),
-                            })
-                          }
-                          className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-2 py-0.5 text-[11px]"
-                        />
-                        <select
-                          aria-label={`Duration for ${task?.title ?? 'block'}`}
-                          value={block.durationMinutes}
-                          onChange={(e) =>
-                            onUpdateBlock(block.id, {
-                              durationMinutes: Number(e.target.value),
-                            })
-                          }
-                          className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-2 py-0.5 text-[11px]"
-                        >
-                          {DURATION_OPTIONS.map((m) => (
-                            <option key={m} value={m}>
-                              {m}m
-                            </option>
-                          ))}
-                        </select>
-                        {task && !task.completed && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onFocusTask(task.id)
-                              onClose()
-                            }}
-                            className="px-2 py-0.5 rounded bg-black dark:bg-white text-white dark:text-black font-medium hover:opacity-90"
-                          >
-                            Focus
-                          </button>
-                        )}
+                      <div className="flex items-center justify-between gap-1 border-b border-gray-200 dark:border-gray-800 pb-1.5">
                         <button
                           type="button"
-                          onClick={() => onDeleteBlock(block.id)}
-                          aria-label={`Remove block for ${task?.title ?? 'task'}`}
-                          className="px-2 py-0.5 rounded border border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:text-red-600"
+                          onClick={() => {
+                            setSelectedDate(day.date)
+                            announce(`Selected ${fullDayLabel}`)
+                          }}
+                          className={`min-h-[28px] px-1 text-xs font-semibold text-left hover:underline ${
+                            isSelectedDay ? 'text-blue-700 dark:text-blue-300' : 'text-gray-800 dark:text-gray-200'
+                          }`}
                         >
-                          Remove
+                          {dayLabel}
                         </button>
+                        <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                          {day.scheduledMinutes}m
+                        </span>
                       </div>
-                    </li>
+                      {day.conflicts.overCapacity && (
+                        <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                          Overload
+                        </span>
+                      )}
+                      {day.blocks.length === 0 ? (
+                        <p className="text-[11px] text-gray-400 dark:text-gray-500 italic">No blocks</p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {day.blocks.map((block) => {
+                            const task = tasksById.get(block.taskId)
+                            const isOverlap = day.conflicts.overlappingBlockIds.has(block.id)
+                            const isCompleted = day.conflicts.completedTaskBlockIds.has(block.id)
+                            const isDeleted = day.conflicts.deletedTaskBlockIds.has(block.id)
+                            const isPast = day.conflicts.pastBlockIds.has(block.id)
+                            const taskTitle = task ? task.title : 'Deleted task'
+                            return (
+                              <li
+                                key={block.id}
+                                className={`rounded border p-2 text-xs space-y-1 ${
+                                  isOverlap
+                                    ? 'border-amber-400 bg-amber-50 dark:bg-amber-900/20'
+                                    : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900'
+                                } ${isCompleted ? 'opacity-65' : ''}`}
+                              >
+                                <div
+                                  className={`font-medium truncate ${
+                                    isCompleted
+                                      ? 'line-through text-gray-500 dark:text-gray-400'
+                                      : 'text-gray-900 dark:text-gray-100'
+                                  }`}
+                                >
+                                  {taskTitle}
+                                </div>
+                                <div className="text-[11px] text-gray-500 dark:text-gray-400">
+                                  {formatMinutesOfDay(block.startMinutes)} ({block.durationMinutes}m)
+                                </div>
+                                {(isOverlap || isCompleted || isDeleted || isPast) && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {isOverlap && (
+                                      <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 text-[10px] font-medium">
+                                        Overlap
+                                      </span>
+                                    )}
+                                    {isCompleted && (
+                                      <span className="px-1 py-0.5 rounded bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200 text-[10px] font-medium">
+                                        Done
+                                      </span>
+                                    )}
+                                    {isDeleted && (
+                                      <span className="px-1 py-0.5 rounded bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200 text-[10px] font-medium">
+                                        Deleted
+                                      </span>
+                                    )}
+                                    {isPast && !isCompleted && (
+                                      <span className="px-1 py-0.5 rounded bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 text-[10px]">
+                                        Past
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                <select
+                                  aria-label={`Move ${taskTitle} to day`}
+                                  value={block.date}
+                                  onChange={(e) => {
+                                    onUpdateBlock(block.id, { date: e.target.value })
+                                    announce(`Moved ${taskTitle} to ${format(parseISO(e.target.value), 'EEE, MMM d')}`)
+                                    titleRef.current?.focus()
+                                  }}
+                                  className="w-full min-h-[32px] px-1.5 py-1 text-[11px] rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
+                                >
+                                  {weekDays.map((d) => (
+                                    <option key={d} value={d}>
+                                      {format(parseISO(d), 'EEE M/d')}
+                                    </option>
+                                  ))}
+                                </select>
+                                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                  {task && !task.completed && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Focus on ${task.title}`}
+                                      onClick={() => {
+                                        onFocusTask(task.id)
+                                        onClose()
+                                      }}
+                                      className="min-h-[30px] px-2 py-0.5 text-[11px] rounded bg-blue-600 text-white hover:bg-blue-700"
+                                    >
+                                      Focus
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove block for ${taskTitle}`}
+                                    onClick={() => {
+                                      onDeleteBlock(block.id)
+                                      announce(`Removed ${taskTitle} from schedule`)
+                                      titleRef.current?.focus()
+                                    }}
+                                    className="min-h-[30px] px-2 py-0.5 text-[11px] rounded border border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                    </section>
                   )
                 })}
-              </ul>
-            )}
-              </>
-            )}
-          </div>
+              </div>
+            </div>
+          ) : (
+            /* Daily Timeline Column */
+            <div className="lg:col-span-7 space-y-2.5 overflow-y-auto pr-1">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                Scheduled Blocks ({blocksForDate.length})
+              </h3>
+              {blocksForDate.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 p-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                  No time blocks scheduled for {format(parseISO(selectedDate), 'EEE, MMM d')}. Pick a task on the right to schedule it.
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {blocksForDate.map((block) => {
+                    const task = tasksById.get(block.taskId)
+                    const isOverlap = conflicts?.overlappingBlockIds.has(block.id) ?? false
+                    const isCompleted = conflicts?.completedTaskBlockIds.has(block.id) ?? false
+                    const isDeleted = conflicts?.deletedTaskBlockIds.has(block.id) ?? false
+                    const isPast = conflicts?.pastBlockIds.has(block.id) ?? false
+                    const endMinutes = block.startMinutes + block.durationMinutes
+                    const endLabel =
+                      endMinutes >= 1440 ? '24:00' : formatMinutesOfDay(endMinutes)
+                    const taskTitle = task ? task.title : 'Deleted task'
+                    const durationOptions = getDurationOptions(block.durationMinutes)
 
-          {/* Right: Unscheduled Tasks */}
-          <div className="lg:col-span-5 p-4 space-y-3 overflow-y-auto">
+                    return (
+                      <li
+                        key={block.id}
+                        className={`rounded-lg border p-3 transition-colors ${
+                          isOverlap
+                            ? 'border-amber-400 bg-amber-50/70 dark:bg-amber-900/20'
+                            : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/60'
+                        } ${isCompleted ? 'opacity-65' : ''}`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              {task && onToggleTask && (
+                                <span className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={task.completed}
+                                    onChange={() => {
+                                    setRetainedTasks((prev) => ({
+                                      ...prev,
+                                      [task.id]: { ...task, completed: !task.completed },
+                                    }))
+                                    onToggleTask(task.id)
+                                  }}
+                                    aria-label={`Mark ${task.title} ${task.completed ? 'incomplete' : 'complete'}`}
+                                    className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                  />
+                                </span>
+                              )}
+                              <span
+                                className={`text-sm font-medium truncate ${
+                                  isCompleted
+                                    ? 'line-through text-gray-500 dark:text-gray-400'
+                                    : 'text-gray-900 dark:text-gray-100'
+                                }`}
+                              >
+                                {taskTitle}
+                              </span>
+                            </div>
+                            <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                              {formatMinutesOfDay(block.startMinutes)} – {endLabel} ({block.durationMinutes}m)
+                              {task ? ` • ${task.priority}` : ''}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isOverlap && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 text-[11px] font-medium">
+                                Overlap
+                              </span>
+                            )}
+                            {isCompleted && (
+                              <span className="px-1.5 py-0.5 rounded bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200 text-[11px] font-medium">
+                                Completed
+                              </span>
+                            )}
+                            {isDeleted && (
+                              <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200 text-[11px] font-medium">
+                                Deleted task
+                              </span>
+                            )}
+                            {isPast && !isCompleted && (
+                              <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 text-[11px]">
+                                Past
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-700/60">
+                          <label className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                            Start
+                            <input
+                              type="time"
+                              value={formatMinutesOfDay(block.startMinutes)}
+                              onChange={(e) => {
+                                const parsed = parseTimeToMinutes(e.target.value)
+                                if (parsed !== null) {
+                                  onUpdateBlock(block.id, { startMinutes: parsed })
+                                }
+                              }}
+                              aria-label={`Start time for ${taskTitle}`}
+                              className="min-h-[32px] px-1.5 py-0.5 text-xs rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100"
+                            />
+                          </label>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Move ${taskTitle} 15 minutes earlier`}
+                              onClick={() =>
+                                onUpdateBlock(block.id, { startMinutes: Math.max(0, block.startMinutes - 15) })
+                              }
+                              className="min-h-[32px] px-2 py-0.5 text-[11px] rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                            >
+                              -15m
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Move ${taskTitle} 15 minutes later`}
+                              onClick={() =>
+                                onUpdateBlock(block.id, { startMinutes: Math.min(1439, block.startMinutes + 15) })
+                              }
+                              className="min-h-[32px] px-2 py-0.5 text-[11px] rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                            >
+                              +15m
+                            </button>
+                          </div>
+                          <label className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                            Duration
+                            <select
+                              value={block.durationMinutes}
+                              onChange={(e) => onUpdateBlock(block.id, { durationMinutes: Number(e.target.value) })}
+                              aria-label={`Duration for ${taskTitle}`}
+                              className="min-h-[32px] px-1.5 py-0.5 text-xs rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100"
+                            >
+                              {durationOptions.map((mins) => (
+                                <option key={mins} value={mins}>
+                                  {mins}m
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          {isOverlap && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextFree = findNextFreeSlot(
+                                  blocks,
+                                  block.date,
+                                  block.durationMinutes,
+                                  block.startMinutes,
+                                  block.id
+                                )
+                                onUpdateBlock(block.id, { startMinutes: nextFree })
+                                announce(`Moved ${taskTitle} to ${formatMinutesOfDay(nextFree)}`)
+                                titleRef.current?.focus()
+                              }}
+                              className="min-h-[32px] px-2.5 py-1 text-xs font-medium rounded border border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                            >
+                              Next free slot
+                            </button>
+                          )}
+
+                          <div className="ml-auto flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label={`Move ${taskTitle} to tomorrow`}
+                              onClick={() => {
+                                const tomorrow = stepCalendarDate(block.date, 1)
+                                onUpdateBlock(block.id, { date: tomorrow })
+                                announce(`Moved ${taskTitle} to ${format(parseISO(tomorrow), 'EEE, MMM d')}`)
+                                titleRef.current?.focus()
+                              }}
+                              className="min-h-[32px] px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                            >
+                              +1d
+                            </button>
+                            {task && !task.completed && (
+                              <button
+                                type="button"
+                                aria-label={`Focus on ${task.title}`}
+                                onClick={() => {
+                                  onFocusTask(task.id)
+                                  onClose()
+                                }}
+                                className="min-h-[32px] px-2.5 py-1 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700"
+                              >
+                                Focus
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Remove block for ${taskTitle}`}
+                              onClick={() => {
+                                onDeleteBlock(block.id)
+                                announce(`Removed ${taskTitle} from schedule`)
+                                titleRef.current?.focus()
+                              }}
+                              className="min-h-[32px] px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Unscheduled Tasks Column */}
+          <div className={`${viewMode === 'week' ? 'lg:col-span-12' : 'lg:col-span-5'} space-y-2.5 overflow-y-auto`}>
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 Unscheduled Tasks ({unscheduledTasks.length})
               </h3>
-              <div className="flex items-center gap-1.5 text-xs">
-                <label htmlFor="new-block-start" className="text-gray-500 dark:text-gray-400">
-                  Start:
-                </label>
+              <label className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                Start:
                 <input
                   id="new-block-start"
                   type="time"
                   value={newStartTime}
-                  onChange={(e) => setNewStartTime(e.target.value)}
-                  className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-0.5 text-[11px]"
+                  onChange={(e) => {
+                    if (e.target.value) setNewStartTime(e.target.value)
+                  }}
+                  aria-label="Default start time for new blocks"
+                  className="min-h-[32px] px-1.5 py-0.5 text-xs rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"
                 />
-              </div>
+              </label>
             </div>
-
             {unscheduledTasks.length === 0 ? (
-              <p className="text-xs text-gray-500 dark:text-gray-400 py-6 text-center">
-                All eligible tasks are scheduled.
+              <p className="text-xs text-gray-500 dark:text-gray-400 py-4">
+                All suggested tasks are scheduled for {viewMode === 'week' ? 'this week' : 'this date'}.
               </p>
             ) : (
-              <ul className="space-y-1.5">
+              <ul className={`space-y-1.5 ${viewMode === 'week' ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 space-y-0' : ''}`}>
                 {unscheduledTasks.map((task) => {
                   const est = estimates[task.id]
-                  const initialDuration = typeof est === 'number' && est > 0 ? Math.min(480, Math.max(5, est)) : 30
+                  const initialDuration =
+                    typeof est === 'number' && est > 0 ? Math.min(480, Math.max(5, est)) : 30
                   return (
                     <li
                       key={task.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2 text-xs bg-white dark:bg-gray-900"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-gray-800 p-2.5 bg-white dark:bg-gray-900"
                     >
-                      <div className="min-w-0">
-                        <div className="font-medium text-gray-900 dark:text-gray-100 truncate">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-medium text-gray-900 dark:text-gray-100 truncate">
                           {task.title}
                         </div>
-                        <div className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
-                          {initialDuration}m{task.priority ? ` · ${task.priority}` : ''}
+                        <div className="text-[11px] text-gray-500 dark:text-gray-400">
+                          {task.priority}
+                          {typeof est === 'number' && est > 0 ? ` • est ${est}m` : ' • 30m default'}
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const startMins = parseTimeToMinutes(newStartTime) ?? 9 * 60
                           onCreateBlock({
                             taskId: task.id,
                             date: selectedDate,
-                            startMinutes: parseTimeToMinutes(newStartTime),
+                            startMinutes: startMins,
                             durationMinutes: initialDuration,
                           })
-                        }
+                          announce(`Scheduled ${task.title} at ${formatMinutesOfDay(startMins)}`)
+                          titleRef.current?.focus()
+                        }}
                         aria-label={`Schedule ${task.title}`}
-                        className="px-2.5 py-1 rounded border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 font-medium flex-shrink-0"
+                        className="shrink-0 min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:opacity-90"
                       >
                         Schedule
                       </button>

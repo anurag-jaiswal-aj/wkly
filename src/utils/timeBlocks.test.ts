@@ -4,12 +4,14 @@ import {
   createTimeBlock,
   deleteTimeBlock,
   detectTimeBlockConflicts,
+  findNextFreeSlot,
   formatMinutesOfDay,
   getTimeBlocksStorageKey,
   getWeekDayStrings,
   loadTimeBlocks,
   saveTimeBlocks,
   sanitizeTimeBlock,
+  stepCalendarDate,
   updateTimeBlock,
 } from './timeBlocks'
 
@@ -115,4 +117,55 @@ assertEqual(wSummary.underutilizedDaysCount, 6, '6 underutilized days')
 assertEqual(wSummary.actualFocusMinutes, 25, 'Weekly actual focus 25m')
 console.log('[PASS] 5. Week day strings & weekly schedule summary')
 
-console.log('\nAll 5 time blocks tests passed!')
+// 6. Date navigation & week boundaries
+{
+  assertEqual(stepCalendarDate('2026-12-31', 1), '2027-01-01', 'stepCalendarDate crosses year boundary')
+  assertEqual(stepCalendarDate('2024-02-28', 1), '2024-02-29', 'stepCalendarDate handles leap day')
+  assertEqual(stepCalendarDate('2026-12-16', -7), '2026-12-09', 'stepCalendarDate steps back 1 week')
+  const fallback = stepCalendarDate('invalid', 0)
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(fallback), 'stepCalendarDate falls back to valid date')
+  console.log('[PASS] 6. stepCalendarDate handles month/year/leap-day boundaries and invalid input')
+}
+
+// 7. findNextFreeSlot & conflict boundaries
+{
+  const b1 = createTimeBlock({ taskId: 't1', date: '2026-12-16', startMinutes: 540, durationMinutes: 60 })
+  const b2 = createTimeBlock({ taskId: 't2', date: '2026-12-16', startMinutes: 600, durationMinutes: 30 })
+  const nextSlot = findNextFreeSlot([b1, b2], '2026-12-16', 30, 540)
+  assertEqual(nextSlot, 630, 'findNextFreeSlot skips occupied 09:00-10:30 to 10:30')
+
+  const tasksMap = new Map([
+    ['t1', { id: 't1', completed: false }],
+    ['t2', { id: 't2', completed: false }],
+  ])
+  const touchingConflicts = detectTimeBlockConflicts(
+    [b1, b2],
+    tasksMap,
+    90,
+    new Date(2026, 11, 16, 10, 15, 0)
+  )
+  assertEqual(touchingConflicts.overlappingBlockIds.size, 0, 'Touching blocks do not overlap')
+  assertEqual(touchingConflicts.overCapacity, false, 'Exact capacity is not overCapacity')
+  assert(touchingConflicts.pastBlockIds.has(b1.id), 'Ended block is marked past')
+  assert(!touchingConflicts.pastBlockIds.has(b2.id), 'In-progress block is not marked past')
+  console.log('[PASS] 7. findNextFreeSlot & detectTimeBlockConflicts handle touching, capacity, and past blocks')
+}
+
+// 8. Invalid date fallback & account-scoped storage isolation
+{
+  const created = createTimeBlock({ taskId: 't1', date: '', startMinutes: -10, durationMinutes: 999 })
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(created.date), 'createTimeBlock normalizes empty date')
+  assertEqual(created.startMinutes, 0, 'createTimeBlock clamps negative startMinutes')
+  assertEqual(created.durationMinutes, 480, 'createTimeBlock clamps excessive durationMinutes')
+
+  const storage = createMemoryStorage()
+  const keyA = getTimeBlocksStorageKey('user-a')
+  const keyB = getTimeBlocksStorageKey('user-b')
+  assert(keyA !== keyB, 'Storage keys are isolated per user')
+  assertEqual(getTimeBlocksStorageKey(null), 'wkly_time_blocks_anon', 'Logged-out key uses anon')
+  saveTimeBlocks(storage, keyA, [created])
+  assertEqual(loadTimeBlocks(storage, keyB).length, 0, 'User B does not see User A blocks')
+  console.log('[PASS] 8. Invalid date recovery & account-scoped storage isolation')
+}
+
+console.log('\nAll 8 time blocks tests passed!')

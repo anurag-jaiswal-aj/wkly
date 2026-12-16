@@ -342,6 +342,7 @@ export default function Planner() {
       setSortByPriority(false)
       setShowShortcuts(false)
       setShowSignOutConfirm(false)
+      setTimelineOpen(false)
     }
   }, [user?.id])
   const { isDark, toggleTheme } = useTheme()
@@ -415,6 +416,11 @@ export default function Planner() {
         remapTaskId(oldId, { ...existing, id: newId })
       }
       setFocusTaskId((prev) => (prev === oldId ? newId : prev))
+      setTimeBlocks((prev) =>
+        prev.some((b) => b.taskId === oldId)
+          ? prev.map((b) => (b.taskId === oldId ? { ...b, taskId: newId } : b))
+          : prev
+      )
     }
   }
   const [confirmingBulkMove, setConfirmingBulkMove] = useState(false)
@@ -1974,7 +1980,14 @@ export default function Planner() {
           <TimeBlockedTimeline
             defaultDate={todayStr}
             blocks={timeBlocks}
-            tasks={tasksWithSyncedTags}
+            tasks={Array.from(
+              new Map(
+                [...tasksWithSyncedTags, ...overdueTasksWithSyncedTags, ...todayTasksWithSyncedTags].map((t) => [
+                  t.id,
+                  t,
+                ])
+              ).values()
+            )}
             unscheduledCandidates={dailyPlan.recommendations.map((r) => r.task)}
             estimates={taskEstimates}
             capacityMinutes={dailyCapacityMinutes}
@@ -1985,6 +1998,15 @@ export default function Planner() {
             onCreateBlock={(input) => setTimeBlocks((prev) => [...prev, createTimeBlock(input)])}
             onUpdateBlock={(id, patch) => setTimeBlocks((prev) => updateTimeBlock(prev, id, patch))}
             onDeleteBlock={(id) => setTimeBlocks((prev) => deleteTimeBlock(prev, id))}
+            onToggleTask={(taskId) => {
+              const target =
+                tasksWithSyncedTags.find((t) => t.id === taskId) ??
+                overdueTasksWithSyncedTags.find((t) => t.id === taskId) ??
+                todayTasksWithSyncedTags.find((t) => t.id === taskId)
+              if (target) {
+                void toggleTaskComplete(target.id, !target.completed, { expectedVersion: target.version })
+              }
+            }}
             onFocusTask={(taskId) => {
               setFocusTaskId(taskId)
               setFocusMode(true)
