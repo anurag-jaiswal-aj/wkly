@@ -347,9 +347,9 @@ export function useTaskSlices({
     })
   }, [externalSliceRef])
 
-  // Fetch todayTasks only when FocusMode is open and primary range does not cover today
+  // Fetch todayTasks whenever primary range does not cover today (needed for FocusMode, Today filter, and reminders)
   useEffect(() => {
-    if (!userId || !focusMode || primaryCoversToday) {
+    if (!userId || primaryCoversToday) {
       setFetchingToday(false)
       return
     }

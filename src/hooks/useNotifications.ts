@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Task } from '@/types'
 import { parseISO, isToday, format } from 'date-fns'
-import { parseTaskReminderDateTime } from '../utils/reminderUtils'
+import {
+  buildReminderNotifiedKey,
+  isTaskReminderDue,
+  parseTaskReminderDateTime,
+} from '../utils/reminderUtils'
 
 export { parseTaskReminderDateTime }
 
@@ -134,19 +138,10 @@ export function useReminderChecker(
         // Skip completed tasks
         if (task.completed) return
 
-        // Check if task has an enabled reminder time set
-        if (task.reminder_time && task.reminder_enabled !== false) {
-          const taskDateTime = parseTaskReminderDateTime(task.date, task.reminder_time)
-          
-          if (taskDateTime) {
-            // Check if reminder is due (within the last minute)
-            const diffMs = now.getTime() - taskDateTime.getTime()
-
-            if (diffMs >= 0 && diffMs < 60000) { // Within last minute
-              const notifiedKey = `wkly_notified_${userId || 'anon'}_${task.id}-${task.date}-${task.reminder_time}`
-              deliverOnce(notifiedKey, task, true)
-            }
-          }
+        // Check if task has an enabled reminder time due within the last minute
+        if (isTaskReminderDue(task, now)) {
+          const notifiedKey = buildReminderNotifiedKey(userId, task)
+          deliverOnce(notifiedKey, task, true)
         }
 
         // Daily reminder for due tasks (at 9 AM)
