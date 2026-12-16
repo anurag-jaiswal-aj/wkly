@@ -104,6 +104,25 @@ function sanitizeItems(raw: unknown): TemplateTaskItem[] {
   return result
 }
 
+export function sanitizeTaskTemplate(raw: unknown): TaskTemplate | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const t = raw as Partial<TaskTemplate>
+  const id = typeof t.id === 'string' ? t.id.trim() : ''
+  const name = typeof t.name === 'string' ? t.name.trim() : ''
+  if (!id || !name) return null
+  const items = sanitizeItems(t.items)
+  if (items.length === 0) return null
+
+  return {
+    id,
+    name,
+    description: typeof t.description === 'string' && t.description.trim() ? t.description.trim() : null,
+    items,
+    createdAt: typeof t.createdAt === 'string' ? t.createdAt : new Date().toISOString(),
+    updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : new Date().toISOString(),
+  }
+}
+
 export function loadTaskTemplates(
   storage: Pick<Storage, 'getItem'> | null | undefined,
   key: string
@@ -124,23 +143,11 @@ export function loadTaskTemplates(
 
     const valid: TaskTemplate[] = []
     const seenIds = new Set<string>()
-    for (const t of parsed.templates) {
-      if (!t || typeof t !== 'object') continue
-      const id = typeof t.id === 'string' ? t.id.trim() : ''
-      const name = typeof t.name === 'string' ? t.name.trim() : ''
-      if (!id || !name || seenIds.has(id)) continue
-      const items = sanitizeItems(t.items)
-      if (items.length === 0) continue
-
-      seenIds.add(id)
-      valid.push({
-        id,
-        name,
-        description: typeof t.description === 'string' && t.description.trim() ? t.description.trim() : null,
-        items,
-        createdAt: typeof t.createdAt === 'string' ? t.createdAt : new Date().toISOString(),
-        updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : new Date().toISOString(),
-      })
+    for (const rawTpl of parsed.templates) {
+      const sanitized = sanitizeTaskTemplate(rawTpl)
+      if (!sanitized || seenIds.has(sanitized.id)) continue
+      seenIds.add(sanitized.id)
+      valid.push(sanitized)
     }
     return valid
   } catch {

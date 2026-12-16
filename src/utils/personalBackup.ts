@@ -19,9 +19,17 @@ import {
   loadTaskEstimates,
   TaskEstimateMap,
 } from './timeBudget'
+import {
+  generateTemplateId,
+  getTaskTemplatesStorageKey,
+  loadTaskTemplates,
+  sanitizeTaskTemplate,
+  TASK_TEMPLATES_SCHEMA_VERSION,
+  TaskTemplate,
+} from './taskTemplates'
 
 export const BACKUP_FORMAT = 'wkly-personal-backup' as const
-export const BACKUP_SCHEMA_VERSION = 1 as const
+export const BACKUP_SCHEMA_VERSION = 2 as const
 export const BACKUP_APP_ID = 'wkly' as const
 export const MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MB
 
@@ -31,12 +39,13 @@ export type BackupCategory =
   | 'dailyCapacities'
   | 'focusHistory'
   | 'dismissedCalibrations'
+  | 'taskTemplates'
 
 export type ImportStrategy = 'merge' | 'replace'
 
 export interface PersonalBackupV1 {
   format: typeof BACKUP_FORMAT
-  schemaVersion: typeof BACKUP_SCHEMA_VERSION
+  schemaVersion: 1 | 2
   app: typeof BACKUP_APP_ID
   exportedAt: string
   sourceUserId: string
@@ -47,6 +56,7 @@ export interface PersonalBackupV1 {
     dailyCapacities: Record<string, number>
     focusHistory: FocusSessionRecord[]
     dismissedCalibrations: DismissedCalibrationMap
+    taskTemplates?: TaskTemplate[]
   }
 }
 
@@ -56,6 +66,7 @@ export interface BackupCategoryCounts {
   dailyCapacities: number
   focusHistory: number
   dismissedCalibrations: number
+  taskTemplates: number
 }
 
 export interface BackupPreview {
@@ -153,6 +164,7 @@ export function exportPersonalBackup(
       storage,
       getDismissedCalibrationKey(userId)
     )
+    const taskTemplates = loadTaskTemplates(storage, getTaskTemplatesStorageKey(userId))
 
     const backup: PersonalBackupV1 = {
       format: BACKUP_FORMAT,
@@ -166,6 +178,7 @@ export function exportPersonalBackup(
         'dailyCapacities',
         'focusHistory',
         'dismissedCalibrations',
+        'taskTemplates',
       ],
       data: {
         personalPlans,
@@ -173,6 +186,7 @@ export function exportPersonalBackup(
         dailyCapacities,
         focusHistory,
         dismissedCalibrations,
+        taskTemplates,
       },
     }
 
@@ -187,6 +201,7 @@ export function exportPersonalBackup(
         dailyCapacities: Object.keys(dailyCapacities).length,
         focusHistory: focusHistory.length,
         dismissedCalibrations: Object.keys(dismissedCalibrations).length,
+        taskTemplates: taskTemplates.length,
       },
     }
   } catch {
@@ -218,7 +233,7 @@ export function parseAndValidateBackup(
   if (parsed.format !== BACKUP_FORMAT) {
     return { ok: false, error: 'Unsupported backup format.' }
   }
-  if (parsed.schemaVersion !== BACKUP_SCHEMA_VERSION) {
+  if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== BACKUP_SCHEMA_VERSION) {
     return {
       ok: false,
       error: `Unsupported backup schema version: ${String(parsed.schemaVersion)}.`,
@@ -365,25 +380,52 @@ export function parseAndValidateBackup(
     }
   }
 
+  // 6. taskTemplates (optional in v1, present in v2)
+  let taskTemplates: TaskTemplate[] | undefined =
+    parsed.schemaVersion === 2 ? [] : undefined
+  if (rawData.taskTemplates !== undefined) {
+    if (!Array.isArray(rawData.taskTemplates)) {
+      return { ok: false, error: 'Invalid taskTemplates structure.' }
+    }
+    const validTemplates: TaskTemplate[] = []
+    const seenTemplateIds = new Set<string>()
+    for (const rawTpl of rawData.taskTemplates) {
+      const sanitized = sanitizeTaskTemplate(rawTpl)
+      if (sanitized && !seenTemplateIds.has(sanitized.id)) {
+        seenTemplateIds.add(sanitized.id)
+        validTemplates.push(sanitized)
+      } else {
+        invalidRecordCount++
+      }
+    }
+    taskTemplates = validTemplates
+  }
+
+  const categories: BackupCategory[] = [
+    'personalPlans',
+    'taskEstimates',
+    'dailyCapacities',
+    'focusHistory',
+    'dismissedCalibrations',
+  ]
+  if (taskTemplates !== undefined) {
+    categories.push('taskTemplates')
+  }
+
   const backup: PersonalBackupV1 = {
     format: BACKUP_FORMAT,
-    schemaVersion: BACKUP_SCHEMA_VERSION,
+    schemaVersion: parsed.schemaVersion,
     app: BACKUP_APP_ID,
     exportedAt: parsed.exportedAt,
     sourceUserId: parsed.sourceUserId,
-    categories: [
-      'personalPlans',
-      'taskEstimates',
-      'dailyCapacities',
-      'focusHistory',
-      'dismissedCalibrations',
-    ],
+    categories,
     data: {
       personalPlans,
       taskEstimates,
       dailyCapacities,
       focusHistory,
       dismissedCalibrations,
+      ...(taskTemplates !== undefined ? { taskTemplates } : {}),
     },
   }
 
@@ -401,6 +443,7 @@ export function parseAndValidateBackup(
         dailyCapacities: Object.keys(dailyCapacities).length,
         focusHistory: focusHistory.length,
         dismissedCalibrations: Object.keys(dismissedCalibrations).length,
+        taskTemplates: taskTemplates?.length ?? 0,
       },
       invalidRecordCount,
       crossAccountMismatch: backup.sourceUserId !== activeUid,
@@ -433,9 +476,10 @@ export function applyPersonalBackup(
   const estimatesKey = getTaskEstimatesStorageKey(activeUserId)
   const historyKey = getFocusHistoryStorageKey(activeUserId)
   const dismissedKey = getDismissedCalibrationKey(activeUserId)
+  const templatesKey = getTaskTemplatesStorageKey(activeUserId)
 
   // Snapshot all keys that may be touched for atomic rollback
-  const keysToSnapshot = new Set<string>([estimatesKey, historyKey, dismissedKey])
+  const keysToSnapshot = new Set<string>([estimatesKey, historyKey, dismissedKey, templatesKey])
   for (const k of allKeys) {
     if (k.startsWith(planPrefix) || k.startsWith(capacityPrefix)) {
       keysToSnapshot.add(k)
@@ -469,6 +513,15 @@ export function applyPersonalBackup(
       storage.setItem(estimatesKey, JSON.stringify(backup.data.taskEstimates))
       storage.setItem(historyKey, JSON.stringify(backup.data.focusHistory))
       storage.setItem(dismissedKey, JSON.stringify(backup.data.dismissedCalibrations))
+      if (backup.data.taskTemplates !== undefined) {
+        storage.setItem(
+          templatesKey,
+          JSON.stringify({
+            version: TASK_TEMPLATES_SCHEMA_VERSION,
+            templates: backup.data.taskTemplates,
+          })
+        )
+      }
     } else {
       // Merge strategy
       for (const [dateStr, importedIds] of Object.entries(backup.data.personalPlans)) {
@@ -514,6 +567,40 @@ export function applyPersonalBackup(
         mergedDismissed[taskId] = Math.max(mergedDismissed[taskId] ?? 0, count)
       }
       storage.setItem(dismissedKey, JSON.stringify(mergedDismissed))
+
+      if (backup.data.taskTemplates !== undefined) {
+        const existingTemplates = loadTaskTemplates(storage, templatesKey)
+        const existingById = new Map(existingTemplates.map((t) => [t.id, t]))
+        const mergedTemplates = [...existingTemplates]
+        const usedIds = new Set(existingTemplates.map((t) => t.id))
+
+        for (const imported of backup.data.taskTemplates) {
+          const existing = existingById.get(imported.id)
+          if (!existing) {
+            mergedTemplates.push(imported)
+            usedIds.add(imported.id)
+          } else {
+            const sameContent =
+              existing.name === imported.name &&
+              JSON.stringify(existing.items) === JSON.stringify(imported.items)
+            if (!sameContent) {
+              let newId = generateTemplateId()
+              while (usedIds.has(newId)) {
+                newId = generateTemplateId()
+              }
+              mergedTemplates.push({ ...imported, id: newId })
+              usedIds.add(newId)
+            }
+          }
+        }
+        storage.setItem(
+          templatesKey,
+          JSON.stringify({
+            version: TASK_TEMPLATES_SCHEMA_VERSION,
+            templates: mergedTemplates,
+          })
+        )
+      }
     }
 
     return {
@@ -524,6 +611,7 @@ export function applyPersonalBackup(
         dailyCapacities: Object.keys(backup.data.dailyCapacities).length,
         focusHistory: backup.data.focusHistory.length,
         dismissedCalibrations: Object.keys(backup.data.dismissedCalibrations).length,
+        taskTemplates: backup.data.taskTemplates?.length ?? 0,
       },
     }
   } catch {

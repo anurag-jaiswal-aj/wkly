@@ -15,7 +15,11 @@ interface TemplateLibraryModalProps {
   availableTags: Tag[]
   onSaveTemplate: (template: TaskTemplate) => void
   onDeleteTemplate: (templateId: string) => void
-  onInstantiate: (template: TaskTemplate, targetDate: string) => Promise<{ ok: boolean; error?: string }>
+  onInstantiate: (
+    template: TaskTemplate,
+    targetDate: string,
+    onlyIndices?: number[]
+  ) => Promise<{ ok: boolean; error?: string; failedIndices?: number[] }>
   onClose: () => void
 }
 
@@ -38,6 +42,7 @@ export default function TemplateLibraryModal({
   const [editing, setEditing] = useState<TaskTemplate | null>(null)
   const [instantiating, setInstantiating] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [failedIndices, setFailedIndices] = useState<number[] | null>(null)
 
   const selectedTemplate = templates.find((t) => t.id === selectedId) ?? templates[0] ?? null
   const previewItems = selectedTemplate
@@ -93,12 +98,14 @@ export default function TemplateLibraryModal({
     if (!selectedTemplate || instantiating) return
     setInstantiating(true)
     setErrorMsg(null)
-    const res = await onInstantiate(selectedTemplate, targetDate)
+    const res = await onInstantiate(selectedTemplate, targetDate, failedIndices ?? undefined)
     setInstantiating(false)
     if (!res.ok) {
       setErrorMsg(res.error ?? 'Failed to instantiate template.')
+      setFailedIndices(res.failedIndices ?? null)
       return
     }
+    setFailedIndices(null)
     onClose()
   }
 
@@ -178,6 +185,7 @@ export default function TemplateLibraryModal({
                           setEditing(null)
                           setSelectedId(tpl.id)
                           setErrorMsg(null)
+                          setFailedIndices(null)
                         }}
                         className={`w-full text-left rounded-lg px-3 py-2 border text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
                           isSelected
@@ -425,7 +433,11 @@ export default function TemplateLibraryModal({
                   onClick={handleUseTemplate}
                   className="btn-primary text-xs px-4 py-2 disabled:opacity-50"
                 >
-                  {instantiating ? 'Creating tasks...' : 'Use Template'}
+                  {instantiating
+                    ? 'Creating tasks...'
+                    : failedIndices && failedIndices.length > 0
+                    ? `Retry Failed (${failedIndices.length})`
+                    : 'Use Template'}
                 </button>
               </div>
             ) : (

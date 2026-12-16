@@ -1937,11 +1937,15 @@ export default function Planner() {
             availableTags={[]}
             onSaveTemplate={(tpl) => setTaskTemplates((prev) => upsertTaskTemplate(prev, tpl))}
             onDeleteTemplate={(id) => setTaskTemplates((prev) => deleteTaskTemplate(prev, id))}
-            onInstantiate={async (tpl, targetDate) => {
+            onInstantiate={async (tpl, targetDate, onlyIndices) => {
               const planItems = buildTemplateInstantiationPlan(tpl, targetDate, tasks, [])
+              const indicesToRun =
+                onlyIndices ?? planItems.map((_, idx) => idx)
               let createdCount = 0
-              let failedCount = 0
-              for (const item of planItems) {
+              const failedIndices: number[] = []
+              for (const idx of indicesToRun) {
+                const item = planItems[idx]
+                if (!item) continue
                 const res = await createTask(
                   item.taskPayload,
                   item.subtasksPayload,
@@ -1949,7 +1953,7 @@ export default function Planner() {
                   item.optimisticTags
                 )
                 if (res.error || !res.data?.id) {
-                  failedCount++
+                  failedIndices.push(idx)
                 } else {
                   createdCount++
                   if (item.estimatedMinutes && item.estimatedMinutes > 0) {
@@ -1959,13 +1963,13 @@ export default function Planner() {
                   }
                 }
               }
-              if (failedCount > 0) {
+              if (failedIndices.length > 0) {
                 const msg =
                   createdCount > 0
-                    ? `Created ${createdCount} of ${planItems.length} tasks (${failedCount} failed).`
+                    ? `Created ${createdCount} of ${indicesToRun.length} tasks (${failedIndices.length} failed).`
                     : 'Failed to create tasks from template.'
                 toast.showError(msg)
-                return { ok: false, error: msg }
+                return { ok: false, error: msg, failedIndices }
               }
               toast.showSuccess(`Created ${createdCount} ${createdCount === 1 ? 'task' : 'tasks'} from "${tpl.name}".`)
               return { ok: true }
