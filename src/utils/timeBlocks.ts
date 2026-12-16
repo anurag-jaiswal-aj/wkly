@@ -1,4 +1,4 @@
-import { format } from 'date-fns'
+import { addDays, format, parseISO, startOfWeek } from 'date-fns'
 import { Task } from '@/types'
 import { FocusSessionRecord } from './focusTimer'
 import { TaskEstimateMap } from './timeBudget'
@@ -277,6 +277,109 @@ export function computeScheduleExecutionSummary(
 
   return {
     totalScheduledMinutes,
+    completedScheduledMinutes,
+    actualFocusMinutes: Math.round(actualSeconds / 60),
+    unscheduledEstimatedMinutes,
+  }
+}
+
+export interface WeeklyDaySummary {
+  date: string
+  blocks: TimeBlock[]
+  scheduledMinutes: number
+  conflicts: TimeBlockConflicts
+}
+
+export interface WeeklyScheduleSummary {
+  days: WeeklyDaySummary[]
+  totalScheduledMinutes: number
+  totalCapacityMinutes: number | null
+  overloadedDaysCount: number
+  underutilizedDaysCount: number
+  completedScheduledMinutes: number
+  actualFocusMinutes: number
+  unscheduledEstimatedMinutes: number
+}
+
+export function getWeekDayStrings(
+  anchorDateStr: string,
+  weekStartsOn: 0 | 1 = 1
+): string[] {
+  const anchor = isValidCalendarDate(anchorDateStr) ? parseISO(anchorDateStr) : new Date()
+  const start = startOfWeek(anchor, { weekStartsOn })
+  const days: string[] = []
+  for (let i = 0; i < 7; i++) {
+    days.push(format(addDays(start, i), 'yyyy-MM-dd'))
+  }
+  return days
+}
+
+export function computeWeeklyScheduleSummary(
+  weekDays: string[],
+  allBlocks: TimeBlock[],
+  tasksById: Map<string, Pick<Task, 'id' | 'completed'>>,
+  unscheduledCandidates: Pick<Task, 'id' | 'completed'>[],
+  focusHistory: FocusSessionRecord[],
+  estimates: TaskEstimateMap,
+  dailyCapacityMinutes: number | null,
+  nowDate: Date = new Date()
+): WeeklyScheduleSummary {
+  const weekSet = new Set(weekDays)
+  const scheduledInWeekTaskIds = new Set<string>()
+  let totalScheduledMinutes = 0
+  let completedScheduledMinutes = 0
+  let overloadedDaysCount = 0
+  let underutilizedDaysCount = 0
+
+  const days: WeeklyDaySummary[] = weekDays.map((date) => {
+    const dayBlocks = allBlocks
+      .filter((b) => b.date === date)
+      .sort((a, b) => a.startMinutes - b.startMinutes)
+    const conflicts = detectTimeBlockConflicts(dayBlocks, tasksById, dailyCapacityMinutes, nowDate)
+    const scheduledMinutes = conflicts.totalScheduledMinutes
+
+    totalScheduledMinutes += scheduledMinutes
+    for (const b of dayBlocks) {
+      scheduledInWeekTaskIds.add(b.taskId)
+      if (tasksById.get(b.taskId)?.completed) {
+        completedScheduledMinutes += b.durationMinutes
+      }
+    }
+
+    if (dailyCapacityMinutes !== null) {
+      if (scheduledMinutes > dailyCapacityMinutes) {
+        overloadedDaysCount++
+      } else if (scheduledMinutes < dailyCapacityMinutes) {
+        underutilizedDaysCount++
+      }
+    }
+
+    return { date, blocks: dayBlocks, scheduledMinutes, conflicts }
+  })
+
+  let actualSeconds = 0
+  for (const rec of focusHistory) {
+    if (weekSet.has(rec.date) && rec.durationSeconds > 0) {
+      actualSeconds += rec.durationSeconds
+    }
+  }
+
+  let unscheduledEstimatedMinutes = 0
+  for (const t of unscheduledCandidates) {
+    if (!t.completed && !scheduledInWeekTaskIds.has(t.id)) {
+      const est = estimates[t.id]
+      if (typeof est === 'number' && est > 0) {
+        unscheduledEstimatedMinutes += est
+      }
+    }
+  }
+
+  return {
+    days,
+    totalScheduledMinutes,
+    totalCapacityMinutes: dailyCapacityMinutes !== null ? dailyCapacityMinutes * weekDays.length : null,
+    overloadedDaysCount,
+    underutilizedDaysCount,
     completedScheduledMinutes,
     actualFocusMinutes: Math.round(actualSeconds / 60),
     unscheduledEstimatedMinutes,
