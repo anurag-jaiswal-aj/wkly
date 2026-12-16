@@ -134,8 +134,8 @@ export function useReminderChecker(
         // Skip completed tasks
         if (task.completed) return
 
-        // Check if task has a reminder time set
-        if (task.reminder_time) {
+        // Check if task has an enabled reminder time set
+        if (task.reminder_time && task.reminder_enabled !== false) {
           const taskDateTime = parseTaskReminderDateTime(task.date, task.reminder_time)
           
           if (taskDateTime) {

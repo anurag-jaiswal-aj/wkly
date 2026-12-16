@@ -270,24 +270,26 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
         </ul>
       )}
 
-      <Suspense fallback={null}>
-        <ConfirmDialog
-          isOpen={showDeleteConfirm}
-          onClose={() => setShowDeleteConfirm(false)}
-          onConfirm={() => {
-            setShowDeleteConfirm(false)
-            onDelete(task.id)
-          }}
-          title={task.recurrence && task.recurrence !== 'none' ? 'Delete Recurring Occurrence' : 'Delete Task'}
-          message={
-            task.recurrence && task.recurrence !== 'none'
-              ? 'This is a recurring task. Deleting it removes only this occurrence and stops future occurrences from being generated from it.'
-              : 'Are you sure you want to delete this task? This action cannot be undone.'
-          }
-          confirmText="Delete"
-          cancelText="Cancel"
-        />
-      </Suspense>
+      {showDeleteConfirm && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            isOpen={showDeleteConfirm}
+            onClose={() => setShowDeleteConfirm(false)}
+            onConfirm={() => {
+              setShowDeleteConfirm(false)
+              onDelete(task.id)
+            }}
+            title={task.recurrence && task.recurrence !== 'none' ? 'Delete Recurring Occurrence' : 'Delete Task'}
+            message={
+              task.recurrence && task.recurrence !== 'none'
+                ? 'This is a recurring task. Deleting it removes only this occurrence and stops future occurrences from being generated from it.'
+                : 'Are you sure you want to delete this task? This action cannot be undone.'
+            }
+            confirmText="Delete"
+            cancelText="Cancel"
+          />
+        </Suspense>
+      )}
     </motion.div>
   )
 })

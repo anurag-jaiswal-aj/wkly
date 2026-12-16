@@ -570,11 +570,11 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
                 onChange={(e) => {
                   const value = e.target.value
                   setTitle(value)
+                  if (saveError) setSaveError(null)
                   if (titleError && value.trim()) {
                     setTitleError(null)
-        setSaveError(null)
-        setConfirmingDelete(false)
-        setDeleting(false)
+                    setConfirmingDelete(false)
+                    setDeleting(false)
                   }
                   
                   // Auto-parse natural language if creating new task
