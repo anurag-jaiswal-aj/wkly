@@ -19,6 +19,16 @@ import {
   removeFromPersonalPlan,
   savePersonalPlanIds,
 } from '@/utils/personalPlan'
+import {
+  getDailyCapacityStorageKey,
+  getTaskEstimatesStorageKey,
+  loadDailyCapacity,
+  loadTaskEstimates,
+  saveDailyCapacity,
+  saveTaskEstimates,
+  setTaskEstimate,
+  type TaskEstimateMap,
+} from '@/utils/timeBudget'
 import DailyPlanBar from '@/components/DailyPlanBar'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
@@ -893,6 +903,42 @@ export default function Planner() {
     savePersonalPlanIds(storage, personalPlanKey, personalPlanIds)
   }, [personalPlanKey, personalPlanIds])
 
+  const taskEstimatesKey = getTaskEstimatesStorageKey(user?.id)
+  const taskEstimatesHydratedKeyRef = useRef<string | null>(null)
+  const [taskEstimates, setTaskEstimates] = useState<TaskEstimateMap>(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    taskEstimatesHydratedKeyRef.current = taskEstimatesKey
+    return loadTaskEstimates(storage, taskEstimatesKey)
+  })
+
+  useEffect(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    if (taskEstimatesHydratedKeyRef.current !== taskEstimatesKey) {
+      taskEstimatesHydratedKeyRef.current = taskEstimatesKey
+      setTaskEstimates(loadTaskEstimates(storage, taskEstimatesKey))
+      return
+    }
+    saveTaskEstimates(storage, taskEstimatesKey, taskEstimates)
+  }, [taskEstimatesKey, taskEstimates])
+
+  const dailyCapacityKey = getDailyCapacityStorageKey(user?.id, todayStr)
+  const dailyCapacityHydratedKeyRef = useRef<string | null>(null)
+  const [dailyCapacityMinutes, setDailyCapacityMinutes] = useState<number | null>(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    dailyCapacityHydratedKeyRef.current = dailyCapacityKey
+    return loadDailyCapacity(storage, dailyCapacityKey)
+  })
+
+  useEffect(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    if (dailyCapacityHydratedKeyRef.current !== dailyCapacityKey) {
+      dailyCapacityHydratedKeyRef.current = dailyCapacityKey
+      setDailyCapacityMinutes(loadDailyCapacity(storage, dailyCapacityKey))
+      return
+    }
+    saveDailyCapacity(storage, dailyCapacityKey, dailyCapacityMinutes)
+  }, [dailyCapacityKey, dailyCapacityMinutes])
+
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
     total: filteredTasks.length,
@@ -1420,6 +1466,12 @@ export default function Planner() {
           <DailyPlanBar
             plan={dailyPlan}
             personalPlanIds={personalPlanIds}
+            taskEstimates={taskEstimates}
+            dailyCapacityMinutes={dailyCapacityMinutes}
+            onSetTaskEstimate={(taskId, minutes) =>
+              setTaskEstimates((prev) => setTaskEstimate(prev, taskId, minutes))
+            }
+            onSetDailyCapacity={setDailyCapacityMinutes}
             onAddToPlan={(taskId) => setPersonalPlanIds((prev) => addToPersonalPlan(prev, taskId))}
             onRemoveFromPlan={(taskId) => setPersonalPlanIds((prev) => removeFromPersonalPlan(prev, taskId))}
             onMovePlanItem={(index, direction) =>
