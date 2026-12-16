@@ -144,10 +144,40 @@ export function createTimeBlock(input: {
   return {
     id: generateTimeBlockId(),
     taskId: input.taskId,
-    date: input.date,
+    date: isValidCalendarDate(input.date) ? input.date : format(new Date(), 'yyyy-MM-dd'),
     startMinutes: Math.max(0, Math.min(1439, Math.round(input.startMinutes))),
     durationMinutes: Math.max(5, Math.min(480, Math.round(input.durationMinutes))),
   }
+}
+
+export function stepCalendarDate(dateStr: string, deltaDays: number): string {
+  const base = isValidCalendarDate(dateStr) ? parseISO(dateStr) : new Date()
+  return format(addDays(base, deltaDays), 'yyyy-MM-dd')
+}
+
+export function findNextFreeSlot(
+  blocks: TimeBlock[],
+  date: string,
+  durationMinutes: number,
+  preferredStartMinutes = 540,
+  excludeBlockId?: string
+): number {
+  const dur = Math.max(5, Math.min(480, Math.round(durationMinutes)))
+  const dayBlocks = blocks
+    .filter((b) => b.date === date && b.id !== excludeBlockId)
+    .sort((a, b) => a.startMinutes - b.startMinutes)
+
+  let candidate = Math.max(0, Math.min(1439 - dur, Math.round(preferredStartMinutes)))
+  for (const b of dayBlocks) {
+    const bEnd = b.startMinutes + b.durationMinutes
+    if (candidate + dur <= b.startMinutes) {
+      break
+    }
+    if (candidate < bEnd) {
+      candidate = bEnd
+    }
+  }
+  return Math.max(0, Math.min(1439, candidate))
 }
 
 export function updateTimeBlock(
