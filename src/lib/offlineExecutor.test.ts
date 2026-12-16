@@ -247,7 +247,39 @@ async function runTests() {
   )
   console.log('[PASS] 14. Mid-sequence transient failure advances remaining versions safely across invocations')
 
-  console.log('All 14 offline executor & lifecycle unit tests passed!')
+  // 15. Mixed update + toggle_task_complete on same task advances p_expected_version sequentially
+  const mixedVersions: Array<{ rpc: string; v: unknown }> = []
+  const mixedExec = async (item: OfflineQueueItem) => {
+    const d = item.data as Record<string, unknown>
+    mixedVersions.push({ rpc: String(d.rpc), v: d.p_expected_version })
+  }
+  const mixedQueue: OfflineQueueItem[] = [
+    {
+      id: 'mix-upd',
+      action: 'update',
+      table: 'tasks',
+      timestamp: Date.now(),
+      data: { rpc: 'update_task', p_id: 'task-mix', p_expected_version: 3, p_patch: { title: 'Updated' } },
+      retryCount: 0,
+    },
+    {
+      id: 'mix-tog',
+      action: 'update',
+      table: 'tasks',
+      timestamp: Date.now() + 1,
+      data: { rpc: 'toggle_task_complete', p_id: 'task-mix', p_expected_version: 3, p_completed: true },
+      retryCount: 0,
+    },
+  ]
+  const mixedRes = await replayOfflineQueue(mixedQueue, mixedExec)
+  assert(mixedRes.remaining.length === 0 && mixedRes.succeededIds.join(',') === 'mix-upd,mix-tog', 'Expected mixed update + toggle to succeed')
+  assert(
+    mixedVersions.map((x) => `${x.rpc}:${x.v}`).join(',') === 'update_task:3,toggle_task_complete:4',
+    `Expected update_task:3,toggle_task_complete:4, got ${JSON.stringify(mixedVersions)}`
+  )
+  console.log('[PASS] 15. Mixed update + toggle_task_complete advances p_expected_version sequentially')
+
+  console.log('All 15 offline executor & lifecycle unit tests passed!')
 }
 
 runTests().catch((err) => {

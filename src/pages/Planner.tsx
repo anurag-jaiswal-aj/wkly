@@ -8,6 +8,7 @@ import { useTags } from '@/hooks/useTags'
 import { useTheme } from '@/hooks/useTheme'
 import { useNotifications, useReminderChecker } from '@/hooks/useNotifications'
 import { useToast } from '@/contexts/ToastContext'
+import { readPlannerViewPrefs, type PlannerViewMode } from '@/utils/plannerPrefs'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
 import { analyzeUpdateConflict, formatConflictValue } from '@/utils/conflictDiff'
@@ -97,25 +98,12 @@ export default function Planner() {
   const dateStorageKey = `wkly_planner_date_${user?.id || 'anon'}`
 
   const [weekStart, setWeekStart] = useState<Date>(() => {
-    try {
-      const saved = sessionStorage.getItem(dateStorageKey)
-      if (saved) {
-        const parsed = parseISO(saved)
-        if (!isNaN(parsed.getTime())) return parsed
-      }
-    } catch {
-      // Ignore storage failures
-    }
-    return new Date()
+    const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null
+    return readPlannerViewPrefs(storage, viewStorageKey, dateStorageKey).weekStart
   })
-  const [viewMode, setViewMode] = useState<'week' | 'month' | 'day'>(() => {
-    try {
-      const saved = sessionStorage.getItem(viewStorageKey)
-      if (saved === 'week' || saved === 'month' || saved === 'day') return saved
-    } catch {
-      // Ignore storage failures
-    }
-    return 'week'
+  const [viewMode, setViewMode] = useState<PlannerViewMode>(() => {
+    const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null
+    return readPlannerViewPrefs(storage, viewStorageKey, dateStorageKey).viewMode
   })
 
   const prevStorageKeyRef = useRef<string>(viewStorageKey)
@@ -123,19 +111,10 @@ export default function Planner() {
   useEffect(() => {
     if (prevStorageKeyRef.current !== viewStorageKey) {
       prevStorageKeyRef.current = viewStorageKey
-      try {
-        const savedView = sessionStorage.getItem(viewStorageKey)
-        if (savedView === 'week' || savedView === 'month' || savedView === 'day') {
-          setViewMode(savedView)
-        }
-        const savedDate = sessionStorage.getItem(dateStorageKey)
-        if (savedDate) {
-          const parsed = parseISO(savedDate)
-          if (!isNaN(parsed.getTime())) setWeekStart(parsed)
-        }
-      } catch {
-        // Ignore storage failures
-      }
+      const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null
+      const prefs = readPlannerViewPrefs(storage, viewStorageKey, dateStorageKey)
+      setViewMode(prefs.viewMode)
+      setWeekStart(prefs.weekStart)
       return
     }
     try {
