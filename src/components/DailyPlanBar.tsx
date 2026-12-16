@@ -1,10 +1,41 @@
 import { useState } from 'react'
 import { DailyPlanSummary } from '@/utils/dailyPlan'
 import { reconcilePersonalPlan } from '@/utils/personalPlan'
+import {
+  computeTimeBudget,
+  formatMinutes,
+  type TaskEstimateMap,
+} from '@/utils/timeBudget'
+
+const DURATION_OPTIONS = [
+  { label: 'Not estimated', value: '' },
+  { label: '15m', value: '15' },
+  { label: '30m', value: '30' },
+  { label: '45m', value: '45' },
+  { label: '1h', value: '60' },
+  { label: '1h 30m', value: '90' },
+  { label: '2h', value: '120' },
+  { label: '3h', value: '180' },
+]
+
+const CAPACITY_OPTIONS = [
+  { label: 'Not set', value: '' },
+  { label: '1h', value: '60' },
+  { label: '2h', value: '120' },
+  { label: '3h', value: '180' },
+  { label: '4h', value: '240' },
+  { label: '5h', value: '300' },
+  { label: '6h', value: '360' },
+  { label: '8h', value: '480' },
+]
 
 interface DailyPlanBarProps {
   plan: DailyPlanSummary
   personalPlanIds: string[]
+  taskEstimates: TaskEstimateMap
+  dailyCapacityMinutes: number | null
+  onSetTaskEstimate: (taskId: string, minutes: number | null) => void
+  onSetDailyCapacity: (minutes: number | null) => void
   onAddToPlan: (taskId: string) => void
   onRemoveFromPlan: (taskId: string) => void
   onMovePlanItem: (index: number, direction: 'up' | 'down') => void
@@ -16,6 +47,10 @@ interface DailyPlanBarProps {
 export default function DailyPlanBar({
   plan,
   personalPlanIds,
+  taskEstimates,
+  dailyCapacityMinutes,
+  onSetTaskEstimate,
+  onSetDailyCapacity,
   onAddToPlan,
   onRemoveFromPlan,
   onMovePlanItem,
@@ -32,6 +67,12 @@ export default function DailyPlanBar({
   const { myPlan, suggested, nextRecommended } = reconcilePersonalPlan(
     personalPlanIds,
     plan.recommendations
+  )
+
+  const budget = computeTimeBudget(
+    myPlan.map((r) => r.task),
+    taskEstimates,
+    dailyCapacityMinutes
   )
 
   return (
@@ -60,7 +101,29 @@ export default function DailyPlanBar({
             {plan.highPriorityPendingCount > 0 ? ` · ${plan.highPriorityPendingCount} high priority` : ''}
           </span>
 
-          {plan.isOverloaded && (
+          {myPlan.length > 0 && (
+            <span
+              role="status"
+              aria-live="polite"
+              className={`px-1.5 py-0.5 rounded font-medium tabular-nums ${
+                budget.status === 'over_capacity'
+                  ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300'
+                  : budget.status === 'estimates_incomplete'
+                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                  : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300'
+              }`}
+            >
+              {formatMinutes(budget.estimatedMinutes)}
+              {budget.capacityMinutes !== null
+                ? budget.remainingMinutes !== null && budget.remainingMinutes < 0
+                  ? ` / ${formatMinutes(budget.capacityMinutes)} (Over by ${formatMinutes(Math.abs(budget.remainingMinutes))})`
+                  : ` / ${formatMinutes(budget.capacityMinutes)} (${formatMinutes(budget.remainingMinutes ?? 0)} left)`
+                : ' · Capacity not set'}
+              {budget.unestimatedCount > 0 ? ` · ${budget.unestimatedCount} unestimated` : ''}
+            </span>
+          )}
+
+          {plan.isOverloaded && budget.status !== 'over_capacity' && (
             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-medium">
               Heavy load
             </span>
@@ -95,19 +158,35 @@ export default function DailyPlanBar({
           className="max-w-7xl mx-auto mt-2 pt-2 border-t border-gray-200 dark:border-gray-800 space-y-3"
         >
           <div>
-            <div className="flex items-center justify-between mb-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 My Plan ({myPlan.length})
               </span>
-              {myPlan.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onResetPlan}
-                  className="text-[11px] text-gray-500 hover:text-black dark:text-gray-400 dark:hover:text-white rounded px-1.5 py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              <div className="flex items-center gap-2">
+                <label htmlFor="daily-capacity-select" className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Available:
+                </label>
+                <select
+                  id="daily-capacity-select"
+                  value={dailyCapacityMinutes !== null ? String(dailyCapacityMinutes) : ''}
+                  onChange={(e) => onSetDailyCapacity(e.target.value ? Number(e.target.value) : null)}
+                  aria-label="Daily available capacity"
+                  className="text-[11px] rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-1.5 py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                 >
-                  Clear plan
-                </button>
-              )}
+                  {CAPACITY_OPTIONS.map((opt) => (
+                    <option key={opt.label} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                {myPlan.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onResetPlan}
+                    className="text-[11px] text-gray-500 hover:text-black dark:text-gray-400 dark:hover:text-white rounded px-1.5 py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                  >
+                    Clear plan
+                  </button>
+                )}
+              </div>
             </div>
             {myPlan.length === 0 ? (
               <p className="text-xs text-gray-500 dark:text-gray-400 py-1">
@@ -137,6 +216,16 @@ export default function DailyPlanBar({
                       </span>
                     </div>
                     <div className="flex items-center gap-1 flex-shrink-0">
+                      <select
+                        value={taskEstimates[task.id] ? String(taskEstimates[task.id]) : ''}
+                        onChange={(e) => onSetTaskEstimate(task.id, e.target.value ? Number(e.target.value) : null)}
+                        aria-label={`Estimated duration for ${task.title}`}
+                        className="text-[11px] rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-1 py-0.5 tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                      >
+                        {DURATION_OPTIONS.map((opt) => (
+                          <option key={opt.label} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
                       <button
                         type="button"
                         onClick={() => onMovePlanItem(index, 'up')}
