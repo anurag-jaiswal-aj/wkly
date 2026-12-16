@@ -184,3 +184,39 @@ export function parseTaskReminderDateTime(
 
   return null
 }
+
+export interface ReminderTaskLike {
+  id: string
+  date: string
+  completed?: boolean
+  reminder_time?: string | null
+  reminder_enabled?: boolean | null
+}
+
+export function mergeReminderTasks<T extends { id: string }>(primaryTasks: T[], todayTasks: T[]): T[] {
+  if (todayTasks.length === 0) return primaryTasks
+  const seen = new Set(primaryTasks.map(t => t.id))
+  const merged = [...primaryTasks]
+  for (const t of todayTasks) {
+    if (!seen.has(t.id)) {
+      merged.push(t)
+    }
+  }
+  return merged
+}
+
+export function isTaskReminderDue(task: ReminderTaskLike, now: Date): boolean {
+  if (task.completed) return false
+  if (!task.reminder_time || task.reminder_enabled === false) return false
+  const taskDateTime = parseTaskReminderDateTime(task.date, task.reminder_time)
+  if (!taskDateTime) return false
+  const diffMs = now.getTime() - taskDateTime.getTime()
+  return diffMs >= 0 && diffMs < 60000
+}
+
+export function buildReminderNotifiedKey(
+  userId: string | null | undefined,
+  task: Pick<ReminderTaskLike, 'id' | 'date' | 'reminder_time'>
+): string {
+  return `wkly_notified_${userId || 'anon'}_${task.id}-${task.date}-${task.reminder_time}`
+}

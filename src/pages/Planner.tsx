@@ -9,6 +9,7 @@ import { useTheme } from '@/hooks/useTheme'
 import { useNotifications, useReminderChecker } from '@/hooks/useNotifications'
 import { useToast } from '@/contexts/ToastContext'
 import { readPlannerViewPrefs, type PlannerViewMode } from '@/utils/plannerPrefs'
+import { mergeReminderTasks } from '@/utils/reminderUtils'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
 import { analyzeUpdateConflict, formatConflictValue } from '@/utils/conflictDiff'
@@ -338,17 +339,10 @@ export default function Planner() {
     externalSliceRef: extraSliceTasksRef,
   })
 
-  const reminderTasks = useMemo(() => {
-    if (todayTasks.length === 0) return tasks
-    const seen = new Set(tasks.map(t => t.id))
-    const merged = [...tasks]
-    for (const t of todayTasks) {
-      if (!seen.has(t.id)) {
-        merged.push(t)
-      }
-    }
-    return merged
-  }, [tasks, todayTasks])
+  const reminderTasks = useMemo(
+    () => mergeReminderTasks(tasks, todayTasks),
+    [tasks, todayTasks]
+  )
 
   useReminderChecker(reminderTasks, handleTaskReminder, user?.id)
   sliceCallbacksRef.current = {
