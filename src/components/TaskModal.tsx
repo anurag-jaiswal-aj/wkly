@@ -23,6 +23,7 @@ interface TaskModalProps {
   isOpen: boolean
   onClose: () => void
   onSave: (task: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[]) => Promise<void>
+  onSaveAsTemplate?: (task: Pick<Task, 'title' | 'description' | 'priority' | 'subtasks' | 'tags'>) => void
   onDelete?: (id: string) => Promise<void>
   onFocusTask?: (id: string) => void
   task?: Task | null
@@ -31,7 +32,7 @@ interface TaskModalProps {
   existingSubtasks?: Subtask[]
 }
 
-export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTask, task, defaultDate, defaultTime, existingSubtasks = [] }: TaskModalProps) {
+export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, onDelete, onFocusTask, task, defaultDate, defaultTime, existingSubtasks = [] }: TaskModalProps) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
@@ -516,6 +517,32 @@ export default function TaskModal({ isOpen, onClose, onSave, onDelete, onFocusTa
                   title="Use template"
                 >
                   <span className="material-symbols-outlined text-xl" aria-hidden="true">auto_awesome</span>
+                </button>
+              )}
+              {onSaveAsTemplate && title.trim().length > 0 && (
+                <button
+                  type="button"
+                  disabled={saving || deleting}
+                  onClick={() =>
+                    onSaveAsTemplate({
+                      title: title.trim(),
+                      description: description.trim() || null,
+                      priority: priority ?? 'medium',
+                      subtasks: subtasks.map((s, idx) => ({
+                        id: s.id ?? `tpl-sub-${idx}`,
+                        task_id: task?.id ?? '',
+                        title: s.title ?? '',
+                        completed: false,
+                        order_index: idx,
+                      })),
+                      tags: selectedTags,
+                    })
+                  }
+                  aria-label="Save task as template"
+                  title="Save as template"
+                  className="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 transition-colors disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-xl" aria-hidden="true">bookmark_add</span>
                 </button>
               )}
               <button

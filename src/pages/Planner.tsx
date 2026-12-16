@@ -56,6 +56,16 @@ import { reconcileFilterTag, syncTasksWithTags } from '@/lib/tagStore'
 import { PriorityFilter, matchesPriorityFilter, sortTasksByPriority } from '@/utils/priorityUtils'
 import { getFocusHistoryStorageKey, loadFocusHistory } from '@/utils/focusTimer'
 import {
+  buildTemplateInstantiationPlan,
+  createTemplateFromTask,
+  deleteTaskTemplate,
+  getTaskTemplatesStorageKey,
+  loadTaskTemplates,
+  saveTaskTemplates,
+  upsertTaskTemplate,
+  type TaskTemplate,
+} from '@/utils/taskTemplates'
+import {
   computeAllTaskEstimateAccuracies,
   computeDailyExecutionSummary,
   computeWeeklyExecutionSummary,
@@ -108,6 +118,7 @@ function hasNonCompletionFieldChanges(original: Task, patch: Partial<Task>): boo
 // Lazy load heavy components
 const TaskModal = lazy(() => import('@/components/TaskModal'))
 const StatsPanel = lazy(() => import('@/components/StatsPanel'))
+const TemplateLibraryModal = lazy(() => import('@/components/TemplateLibraryModal'))
 const FocusMode = lazy(() => import('@/components/FocusMode'))
 const KeyboardShortcutsModal = lazy(() => import('@/components/KeyboardShortcutsModal'))
 const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
@@ -983,6 +994,25 @@ export default function Planner() {
     return { daily, weekly, calibrationSuggestions, insights }
   })()
 
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  const taskTemplatesKey = getTaskTemplatesStorageKey(user?.id)
+  const taskTemplatesHydratedKeyRef = useRef<string | null>(null)
+  const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    taskTemplatesHydratedKeyRef.current = taskTemplatesKey
+    return loadTaskTemplates(storage, taskTemplatesKey)
+  })
+
+  useEffect(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    if (taskTemplatesHydratedKeyRef.current !== taskTemplatesKey) {
+      taskTemplatesHydratedKeyRef.current = taskTemplatesKey
+      setTaskTemplates(loadTaskTemplates(storage, taskTemplatesKey))
+      return
+    }
+    saveTaskTemplates(storage, taskTemplatesKey, taskTemplates)
+  }, [taskTemplatesKey, taskTemplates])
+
   // Memoize week stats to avoid recalculating on every render
   const weekStats = useMemo(() => ({
     total: filteredTasks.length,
@@ -1214,6 +1244,18 @@ export default function Planner() {
               }`}
             >
               Plan{dailyPlan.totalPendingCount > 0 ? ` (${dailyPlan.totalPendingCount})` : ''}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTemplatesOpen(true)}
+              aria-label="Open template library"
+              aria-expanded={templatesOpen}
+              aria-haspopup="dialog"
+              className="p-2 rounded-lg text-gray-500 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex items-center justify-center"
+              title="Templates"
+            >
+              <span className="material-symbols-outlined text-xl" aria-hidden="true">library_books</span>
             </button>
 
             <button
@@ -1855,6 +1897,15 @@ export default function Planner() {
             setDefaultDate('')
           }}
           onSave={handleSaveTask}
+          onSaveAsTemplate={(tplTask) => {
+            const tpl = createTemplateFromTask(
+              tplTask,
+              tplTask.title,
+              editingTask ? taskEstimates[editingTask.id] ?? null : null
+            )
+            setTaskTemplates((prev) => upsertTaskTemplate(prev, tpl))
+            toast.showSuccess(`Saved "${tpl.name}" to templates.`)
+          }}
           onDelete={async (id) => {
             const { error } = await deleteTask(id)
             if (error) {
@@ -1875,6 +1926,54 @@ export default function Planner() {
           existingSubtasks={taskSubtasks}
         />
       </Suspense>
+
+      {/* Template Library Modal */}
+      {templatesOpen && (
+        <Suspense fallback={null}>
+          <TemplateLibraryModal
+            templates={taskTemplates}
+            defaultTargetDate={todayStr}
+            existingTasks={tasks}
+            availableTags={[]}
+            onSaveTemplate={(tpl) => setTaskTemplates((prev) => upsertTaskTemplate(prev, tpl))}
+            onDeleteTemplate={(id) => setTaskTemplates((prev) => deleteTaskTemplate(prev, id))}
+            onInstantiate={async (tpl, targetDate) => {
+              const planItems = buildTemplateInstantiationPlan(tpl, targetDate, tasks, [])
+              let createdCount = 0
+              let failedCount = 0
+              for (const item of planItems) {
+                const res = await createTask(
+                  item.taskPayload,
+                  item.subtasksPayload,
+                  item.tagIds,
+                  item.optimisticTags
+                )
+                if (res.error || !res.data?.id) {
+                  failedCount++
+                } else {
+                  createdCount++
+                  if (item.estimatedMinutes && item.estimatedMinutes > 0) {
+                    const newId = res.data.id
+                    const est = item.estimatedMinutes
+                    setTaskEstimates((prev) => setTaskEstimate(prev, newId, est))
+                  }
+                }
+              }
+              if (failedCount > 0) {
+                const msg =
+                  createdCount > 0
+                    ? `Created ${createdCount} of ${planItems.length} tasks (${failedCount} failed).`
+                    : 'Failed to create tasks from template.'
+                toast.showError(msg)
+                return { ok: false, error: msg }
+              }
+              toast.showSuccess(`Created ${createdCount} ${createdCount === 1 ? 'task' : 'tasks'} from "${tpl.name}".`)
+              return { ok: true }
+            }}
+            onClose={() => setTemplatesOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Focus Mode */}
       {focusMode && (
