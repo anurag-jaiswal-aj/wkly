@@ -1092,7 +1092,7 @@ export default function TaskModal({
             {confirmingDiscard ? (
               <div
                 role="alert"
-                className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mb-4 sm:-mb-6 pb-4 sm:pb-6 bg-amber-50/95 dark:bg-amber-950/60 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-landing-border-subtle"
+                className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 -mb-4 sm:-mb-6 pb-4 sm:pb-6 bg-amber-50 dark:bg-amber-950 flex flex-wrap items-center justify-between gap-3 pt-4 mt-4 border-t border-landing-border-subtle"
               >
                 <span className="text-xs font-medium text-landing-text-primary">
                   Discard unsaved changes?
@@ -1115,7 +1115,7 @@ export default function TaskModal({
                 </div>
               </div>
             ) : (
-            <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mb-4 sm:-mb-6 pb-4 sm:pb-6 bg-landing-card flex flex-wrap items-center gap-3 pt-4 border-t border-landing-border-subtle">
+            <div className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 -mb-4 sm:-mb-6 pb-4 sm:pb-6 bg-landing-card flex flex-wrap items-center gap-3 pt-4 mt-4 border-t border-landing-border-subtle">
               {task && onDelete && (
                 confirmingDelete ? (
                   <div className="flex flex-col gap-1.5 mr-auto">

@@ -229,9 +229,9 @@ export default function InboxModal({
                 return (
                   <li
                     key={task.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-landing-control bg-landing-inset border border-landing-border-subtle text-xs"
+                    className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3 py-2 rounded-landing-control bg-landing-inset border border-landing-border-subtle text-xs"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5 min-w-0 w-full sm:w-auto sm:flex-1">
                       <Checkbox
                         size="sm"
                         checked={isSelected}
