@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Task } from '@/types'
 import type { TaskPriority } from '@/utils/priorityUtils'
 import {
@@ -38,6 +38,7 @@ interface ProjectsViewProps {
   onToggleTask: (taskId: string, completed: boolean) => void
   onFocusTask: (taskId: string) => void
   onOpenGoal: (goalId: string) => void
+  initialProjectId?: string | null
 }
 
 export default function ProjectsView({
@@ -49,8 +50,12 @@ export default function ProjectsView({
   onToggleTask,
   onFocusTask,
   onOpenGoal,
+  initialProjectId = null,
 }: ProjectsViewProps) {
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialProjectId)
+  useEffect(() => {
+    if (initialProjectId) setSelectedProjectId(initialProjectId)
+  }, [initialProjectId])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all')
   const [editing, setEditing] = useState<Partial<Project> | null>(null)
