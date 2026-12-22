@@ -544,6 +544,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null)
+  const [routineFocusContext, setRoutineFocusContext] = useState<{ title: string; durationMinutes: number } | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   // Check if user needs onboarding
@@ -1765,7 +1766,15 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 state={habitsRoutinesState}
                 todayStr={todayStr}
                 onChangeState={setHabitsRoutinesState}
-                onStartFocusStep={() => {
+                onStartFocusStep={(stepTitle, durationMinutes) => {
+                  const safeDuration =
+                    typeof durationMinutes === 'number' && Number.isFinite(durationMinutes) && durationMinutes > 0
+                      ? Math.round(durationMinutes)
+                      : 25
+                  setRoutineFocusContext({
+                    title: stepTitle.trim() || 'Routine Focus Step',
+                    durationMinutes: safeDuration,
+                  })
                   navigate('/focus')
                 }}
               />
@@ -1876,17 +1885,23 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 onToggleSubtask={handleToggleSubtask}
                 userId={user?.id}
                 initialTaskId={focusTaskId}
+                durations={routineFocusContext ? { workSeconds: routineFocusContext.durationMinutes * 60, breakSeconds: 5 * 60 } : undefined}
                 estimates={taskEstimates}
                 onClose={() => {
                   setFocusTaskId(null)
+                  setRoutineFocusContext(null)
                   navigate('/planner')
                 }}
                 onToggle={(taskId) => {
                   const target =
                     tasksWithSyncedTags.find((t) => t.id === taskId) ??
                     todayTasksWithSyncedTags.find((t) => t.id === taskId) ??
-                    overdueTasksWithSyncedTags.find((t) => t.id === taskId)
-                  return toggleTaskComplete(taskId, !target?.completed)
+                    overdueTasksWithSyncedTags.find((t) => t.id === taskId) ??
+                    allProjectTasks.find((t) => t.id === taskId)
+                  if (target) {
+                    patchProjectTask(taskId, { completed: !target.completed })
+                    return toggleTaskComplete(taskId, !target.completed)
+                  }
                 }}
                 onFocusSessionRecorded={() => setFocusVersion((v) => v + 1)}
               />

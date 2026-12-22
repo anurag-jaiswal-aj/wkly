@@ -44,6 +44,7 @@ interface FocusModeProps {
   estimates?: Record<string, number>
   onFocusSessionRecorded?: () => void
   variant?: 'modal' | 'page'
+  routineStepTitle?: string | null
 }
 
 export default function FocusMode({
