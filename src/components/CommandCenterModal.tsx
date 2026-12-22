@@ -876,6 +876,62 @@ export default function CommandCenterModal({
             </Card>
           )}
 
+          {/* Blocked & At-Risk Work */}
+          {(workspaceSummary.blockedTasks.length > 0 || data.activeOverdue.length > 0) && (
+            <Card className="p-4 space-y-2.5" data-testid="daily-workspace-at-risk">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-landing-text-primary">
+                  Blocked &amp; At-Risk Work
+                </h3>
+                <span className="text-xs font-landing-mono tabular-nums text-landing-text-tertiary">
+                  {workspaceSummary.blockedTasks.length} blocked · {data.activeOverdue.length} overdue
+                </span>
+              </div>
+              <ul className="divide-y divide-landing-border-subtle">
+                {workspaceSummary.blockedTasks.slice(0, 3).map((b) => (
+                  <li key={b.id} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-landing-text-primary truncate">
+                        {b.title}
+                      </p>
+                      <p className="text-xs text-landing-text-tertiary truncate">
+                        Blocked by incomplete dependency
+                      </p>
+                    </div>
+                  </li>
+                ))}
+                {data.activeOverdue.slice(0, 3).map((t) => (
+                  <li key={t.id} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-landing-text-primary truncate">
+                        {t.title}
+                      </p>
+                      <p className="text-xs text-landing-text-tertiary truncate">
+                        Overdue since {t.date}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => onRescheduleTask(t.id, todayStr)}
+                      >
+                        Today
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => onToggleTask(t.id, true)}
+                      >
+                        Done
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
           {/* Daily Capacity Snapshot */}
           {homeSections.capacity && (data.smartCapacity.totalWorkloadMinutes > 0 || (data.effectiveCapacity !== null && data.effectiveCapacity > 0)) && (
             <div className="rounded-landing-control bg-landing-inset border border-landing-border-subtle px-3 py-2.5 text-xs space-y-1.5">
