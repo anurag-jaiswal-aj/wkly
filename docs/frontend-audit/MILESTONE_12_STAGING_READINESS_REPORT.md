@@ -3,7 +3,7 @@
 ## 1. Phase A Verdict & Authorization Gate
 - **Phase A Verdict:** **READY FOR STAGING** (local migrations, RLS SQL, Auth/Realtime client lifecycle, and `delete-account` Edge Function are statically verified and ready for controlled staging validation).
 - **Phase B Status:** **NOT AUTHORIZED / NOT RUN** — No hosted Supabase connection, SQL execution, migration deployment, Auth/RLS/Realtime test, or account deletion has been performed.
-- **Repository:** `/Users/anurag/Developer/wkly` (`chore/e2e-tests` @ `477327b`)
+- **Repository:** `/path/to/wkly` (`chore/e2e-tests` @ `477327b`)
 
 ---
 

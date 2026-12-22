@@ -1,11 +1,11 @@
 # Wkly — Milestone 2: Planner & Core Workspace Implementation Report
 
 **Date:** 2026-12-05  
-**Repository:** `/Users/anurag/Developer/wkly`  
+**Repository:** `/path/to/wkly`<br>
 **Branch / HEAD:** `chore/e2e-tests` (`477327b6e4d9f6ceeac9db78fce33bd759ab2ecb`)
 
 ## 1. Summary of Changes
-- **Updated [TaskCard.tsx](file:///Users/anurag/Developer/wkly/src/components/TaskCard.tsx#L115-L135):**
+- **Updated [TaskCard.tsx](file:///path/to/wkly/src/components/TaskCard.tsx#L115-L135):**
   - Added `flex-wrap` and `min-w-0 break-words` to the task title & badge row so long task titles with multiple badges (date, priority, recurrence) wrap cleanly without horizontal overflow.
   - Added `aria-label="Priority: <level>"` and `title="Priority: <level>"` to the priority indicator so priority is conveyed to screen readers and tooltips rather than relying on color/punctuation alone.
 

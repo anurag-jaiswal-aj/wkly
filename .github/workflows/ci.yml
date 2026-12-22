@@ -86,7 +86,7 @@ jobs:
           for f in supabase/migrations/00[1-9]_*.sql supabase/migrations/01[0-7]_*.sql; do
             psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f "$f"
           done
-          for f in supabase/migrations/01[89]_*.sql supabase/migrations/02[0-3]_*.sql; do
+          for f in supabase/migrations/01[89]_*.sql supabase/migrations/02[0-4]_*.sql; do
             psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f "$f"
           done
       - name: Verify Check D Catalog & RLS Policy Matrix (0 mismatches)

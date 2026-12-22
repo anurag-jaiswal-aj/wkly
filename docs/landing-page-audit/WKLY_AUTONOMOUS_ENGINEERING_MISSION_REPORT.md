@@ -111,9 +111,9 @@ Completed two full autonomous engineering cycles across Wkly's authenticated app
 ### Architectural Decision & Implementation
 - **Demo Mode:** Continues to operate locally via `localStorage` (`wkly_demo_tasks`), with browser-level offline creation and online reload persistence verified in Milestone 4.3.
 - **Authenticated Supabase Mode (`createTask` bounded offline integration):**
-  - Added [`src/lib/offlineExecutor.ts`](file:///Users/anurag/Developer/wkly/src/lib/offlineExecutor.ts) (`createSupabaseOfflineExecutor(supabase)`), which dispatches queued `create`, `update`, `toggle_task_complete`, and `delete` operations to their corresponding Supabase RPCs and throws raw errors for `replayOfflineQueue` transient/permanent classification.
-  - Updated [`src/pages/Planner.tsx`](file:///Users/anurag/Developer/wkly/src/pages/Planner.tsx) to pass `createSupabaseOfflineExecutor(supabase)` to `useOfflineQueue(user?.id, offlineExecutor)` and wire `addToQueue` into `useTasks`.
-  - Updated [`src/hooks/useTasks.ts`](file:///Users/anurag/Developer/wkly/src/hooks/useTasks.ts) (`createTask`) to optimistically add the task and enqueue `{ action: 'create', table: 'tasks', data: ... }` when `!navigator.onLine && onQueueOffline && userId`.
+  - Added [`src/lib/offlineExecutor.ts`](file:///path/to/wkly/src/lib/offlineExecutor.ts) (`createSupabaseOfflineExecutor(supabase)`), which dispatches queued `create`, `update`, `toggle_task_complete`, and `delete` operations to their corresponding Supabase RPCs and throws raw errors for `replayOfflineQueue` transient/permanent classification.
+  - Updated [`src/pages/Planner.tsx`](file:///path/to/wkly/src/pages/Planner.tsx) to pass `createSupabaseOfflineExecutor(supabase)` to `useOfflineQueue(user?.id, offlineExecutor)` and wire `addToQueue` into `useTasks`.
+  - Updated [`src/hooks/useTasks.ts`](file:///path/to/wkly/src/hooks/useTasks.ts) (`createTask`) to optimistically add the task and enqueue `{ action: 'create', table: 'tasks', data: ... }` when `!navigator.onLine && onQueueOffline && userId`.
 - **Account Isolation & Ordering:** `useOfflineQueue` scopes storage to `wkly_offline_queue_${userId}`, fails closed when `!userId`, fences `syncQueue` by `storageKeyRef`, and preserves head-of-line entity ordering on failure.
 - **Verification:**
   - `src/lib/offlineExecutor.test.ts`: **5 / 5** unit tests passed.
@@ -149,7 +149,7 @@ Completed two full autonomous engineering cycles across Wkly's authenticated app
 
 ### Post-Sync Reconciliation Fix
 - **Finding:** `Planner.tsx` did not trigger `refetch({ background: true })` when `isSyncing` transitioned from `true` to `false`.
-- **Fix:** Added a `wasSyncingRef` `useEffect` in [`src/pages/Planner.tsx`](file:///Users/anurag/Developer/wkly/src/pages/Planner.tsx) to trigger `refetch({ background: true })` after offline replay finishes, reconciling optimistic local state with server state.
+- **Fix:** Added a `wasSyncingRef` `useEffect` in [`src/pages/Planner.tsx`](file:///path/to/wkly/src/pages/Planner.tsx) to trigger `refetch({ background: true })` after offline replay finishes, reconciling optimistic local state with server state.
 
 ### Final Mutation Classification
 - **Offline-Supported & Unit-Verified (Supabase Mode) / Browser-Verified (Demo Mode):** `createTask`, `updateTask`, `toggleTaskComplete`, `deleteTask`.
@@ -244,7 +244,7 @@ Five independent read-only audits (Architecture/Reliability, Security/Data Integ
 - Captured 7 genuine application screenshots in `docs/screenshots/` (`landing-desktop.png`, `landing-mobile.png`, `auth-login.png`, `planner-desktop.png`, `planner-mobile.png`, `planner-stats.png`, `focus-mode.png`).
 
 ### 2. Documentation & Portfolio Deliverables
-- Created/updated [`README.md`](file:///Users/anurag/Developer/wkly/README.md), [`docs/ARCHITECTURE.md`](file:///Users/anurag/Developer/wkly/docs/ARCHITECTURE.md), [`docs/FEATURES.md`](file:///Users/anurag/Developer/wkly/docs/FEATURES.md), and [`docs/PORTFOLIO.md`](file:///Users/anurag/Developer/wkly/docs/PORTFOLIO.md).
+- Created/updated [`README.md`](file:///path/to/wkly/README.md), [`docs/ARCHITECTURE.md`](file:///path/to/wkly/docs/ARCHITECTURE.md), [`docs/FEATURES.md`](file:///path/to/wkly/docs/FEATURES.md), and [`docs/PORTFOLIO.md`](file:///path/to/wkly/docs/PORTFOLIO.md).
 
 ### 3. Final Release-Readiness Classification
 - **CONDITIONALLY READY** — Local CI (`npm run ci:check`: 18/18 unit suites, `tsc --noEmit`, `eslint --max-warnings 0`, `vite build`, 5/5 `staging:check`) passes with exit code `0`, and Demo-mode browser journeys + 8-viewport responsive checks pass with zero errors. Hosted Supabase verification (remote RLS, Realtime, live RPC replay) remains **BLOCKED** by safety boundaries.
@@ -255,10 +255,10 @@ Five independent read-only audits (Architecture/Reliability, Security/Data Integ
 ## Milestone 7.1 — Critical Defect Closure, Security Hardening & Final Product Quality Gate
 
 ### Fixes Implemented
-1. **Security Hardening — P1 ([016_enforce_tag_ownership_in_task_rpcs.sql](file:///Users/anurag/Developer/wkly/supabase/migrations/016_enforce_tag_ownership_in_task_rpcs.sql)):** Added forward-only migration creating `trg_enforce_task_tag_same_owner` (`BEFORE INSERT OR UPDATE ON public.task_tags`) to reject cross-tenant `tag_id` attachments with `ERRCODE = '42501'` regardless of which `SECURITY DEFINER` RPC inserts into `task_tags`.
-2. **Offline Task Identity — P1 ([offlineExecutor.ts](file:///Users/anurag/Developer/wkly/src/lib/offlineExecutor.ts), [useOfflineQueue.ts](file:///Users/anurag/Developer/wkly/src/hooks/useOfflineQueue.ts)):** `createSupabaseOfflineExecutor` now returns `{ createdId }` from `create_task`, and `replayOfflineQueue` remaps `tempId -> createdId` across subsequent dependent queued items (`p_id` / `id` / `taskId`). Verified in `src/lib/offlineExecutor.test.ts` (11/11 passing).
-3. **Accessibility & Mobile — P1 ([OnboardingTour.tsx](file:///Users/anurag/Developer/wkly/src/components/OnboardingTour.tsx)):** Fixed `50vw` mobile squish by using `w-[calc(100vw-2rem)] max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto`.
-4. **Test Infrastructure — P0 ([tests/e2e/dnd.spec.ts](file:///Users/anurag/Developer/wkly/tests/e2e/dnd.spec.ts), [scripts/run-unit-tests.sh](file:///Users/anurag/Developer/wkly/scripts/run-unit-tests.sh)):**
+1. **Security Hardening — P1 ([016_enforce_tag_ownership_in_task_rpcs.sql](file:///path/to/wkly/supabase/migrations/016_enforce_tag_ownership_in_task_rpcs.sql)):** Added forward-only migration creating `trg_enforce_task_tag_same_owner` (`BEFORE INSERT OR UPDATE ON public.task_tags`) to reject cross-tenant `tag_id` attachments with `ERRCODE = '42501'` regardless of which `SECURITY DEFINER` RPC inserts into `task_tags`.
+2. **Offline Task Identity — P1 ([offlineExecutor.ts](file:///path/to/wkly/src/lib/offlineExecutor.ts), [useOfflineQueue.ts](file:///path/to/wkly/src/hooks/useOfflineQueue.ts)):** `createSupabaseOfflineExecutor` now returns `{ createdId }` from `create_task`, and `replayOfflineQueue` remaps `tempId -> createdId` across subsequent dependent queued items (`p_id` / `id` / `taskId`). Verified in `src/lib/offlineExecutor.test.ts` (11/11 passing).
+3. **Accessibility & Mobile — P1 ([OnboardingTour.tsx](file:///path/to/wkly/src/components/OnboardingTour.tsx)):** Fixed `50vw` mobile squish by using `w-[calc(100vw-2rem)] max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto`.
+4. **Test Infrastructure — P0 ([tests/e2e/dnd.spec.ts](file:///path/to/wkly/tests/e2e/dnd.spec.ts), [scripts/run-unit-tests.sh](file:///path/to/wkly/scripts/run-unit-tests.sh)):**
    - Fixed `dnd.spec.ts` 500-rollback route interception from `**/rest/v1/rpc/reorder_tasks` to `**/rest/v1/rpc/reorder_tasks_occ`.
    - Added the 4 previously omitted unit suites (`offlineQueue.test.ts`, `offlineExecutor.test.ts`, `demoMode.test.ts`, `heroDemoData.test.ts`) to `scripts/run-unit-tests.sh` (now 22 suites total).
 
@@ -271,9 +271,9 @@ Five independent read-only audits (Architecture/Reliability, Security/Data Integ
 ## Milestone 7.2 — Remaining P1 Closure & End-to-End Integrity
 
 ### Fixes Implemented
-1. **Product Truthfulness — P1 ([TaskCard.tsx](file:///Users/anurag/Developer/wkly/src/components/TaskCard.tsx)):** Removed the History button and `TaskHistoryModal` render so fabricated mock history (`"Changed priority from low to high"`, `"Completed"`, `"Created"`) is not presented as real user activity.
-2. **Keyboard Shortcut Isolation — P1 ([Planner.tsx](file:///Users/anurag/Developer/wkly/src/pages/Planner.tsx)):** Guarded `handleKeyDown` so global shortcuts (`Cmd/Ctrl+F`, `Cmd/Ctrl+N`, `/`, `?`) do not fire when `isModalOpen || showSignOutConfirm || showShortcuts` is true.
-3. **Offline Dependent Blocking — P1 ([offlineExecutor.test.ts](file:///Users/anurag/Developer/wkly/src/lib/offlineExecutor.test.ts)):** Added test 12 verifying that a failed `create_task` blocks dependent `update_task` on the same `tempId` without executing against an invalid ID (12/12 passing).
+1. **Product Truthfulness — P1 ([TaskCard.tsx](file:///path/to/wkly/src/components/TaskCard.tsx)):** Removed the History button and `TaskHistoryModal` render so fabricated mock history (`"Changed priority from low to high"`, `"Completed"`, `"Created"`) is not presented as real user activity.
+2. **Keyboard Shortcut Isolation — P1 ([Planner.tsx](file:///path/to/wkly/src/pages/Planner.tsx)):** Guarded `handleKeyDown` so global shortcuts (`Cmd/Ctrl+F`, `Cmd/Ctrl+N`, `/`, `?`) do not fire when `isModalOpen || showSignOutConfirm || showShortcuts` is true.
+3. **Offline Dependent Blocking — P1 ([offlineExecutor.test.ts](file:///path/to/wkly/src/lib/offlineExecutor.test.ts)):** Added test 12 verifying that a failed `create_task` blocks dependent `update_task` on the same `tempId` without executing against an invalid ID (12/12 passing).
 
 ### Final Release-Readiness Verdict
 - **CONDITIONALLY READY** — `npm run ci:check` passes with exit code `0` (22/22 unit suites, `tsc --noEmit`, `eslint --max-warnings 0`, `vite build`, 5/5 `staging:check`). Hosted Supabase verification (remote RLS, Realtime, live RPC replay, and applying migration `016`) remains **BLOCKED** by safety boundaries.
@@ -321,10 +321,10 @@ Five independent read-only audits (Architecture/Reliability, Security/Data Integ
 
 ## Milestone 8 — Deferred UX & Accessibility Hardening
 
-### 1. DayView Timed-Task Deletion Confirmation ([DayView.tsx](file:///Users/anurag/Developer/wkly/src/components/DayView.tsx))
+### 1. DayView Timed-Task Deletion Confirmation ([DayView.tsx](file:///path/to/wkly/src/components/DayView.tsx))
 - Added lazy-loaded `ConfirmDialog` to `DayTimedTaskItem` so deleting a timed task in DayView requires confirmation (*"Delete Task"* / *"Are you sure you want to delete this task? This action cannot be undone."*), matching `TaskCard.tsx`.
 
-### 2. Light-Mode Text Contrast ([tailwind.config.js](file:///Users/anurag/Developer/wkly/tailwind.config.js))
+### 2. Light-Mode Text Contrast ([tailwind.config.js](file:///path/to/wkly/tailwind.config.js))
 - Updated `gray-400` (`#CCCCCC` → `#737373`, 4.74:1 on `#FFFFFF`) and `gray-500` (`#999999` → `#6B7280`, 4.83:1 on `#FFFFFF`) to meet WCAG AA 4.5:1 contrast in light mode while preserving Wkly's monochrome neutral palette.
 
 ### 3. `TaskModal` Focus Trap (`m74_focus_trap.mjs`)
@@ -378,10 +378,10 @@ Five independent read-only audits (Architecture/Reliability, Security/Data Integ
 ## Milestone 12 — Full Autonomous Product Transformation
 
 ### 1. Backend & Business Logic Improvements
-- **Targeted Per-Task Rollback ([useTasks.ts](file:///Users/anurag/Developer/wkly/src/hooks/useTasks.ts)):** Replaced full-snapshot `setTasks(previousTasks)` rollback in `updateTask` with targeted per-task rollback (`prevTasks.map(t => (t.id === id ? targetTask : t))`) so concurrent edits, creates, or deletes are preserved if an update fails.
+- **Targeted Per-Task Rollback ([useTasks.ts](file:///path/to/wkly/src/hooks/useTasks.ts)):** Replaced full-snapshot `setTasks(previousTasks)` rollback in `updateTask` with targeted per-task rollback (`prevTasks.map(t => (t.id === id ? targetTask : t))`) so concurrent edits, creates, or deletes are preserved if an update fails.
 
 ### 2. Frontend & UX Improvements
-- **Settings Appearance & Header Continuity ([Settings.tsx](file:///Users/anurag/Developer/wkly/src/pages/Settings.tsx)):** Added the `wkly` wordmark to the Settings header and added an **Appearance** section with a Light/Dark theme toggle (`useTheme()`, `aria-pressed={isDark}`).
+- **Settings Appearance & Header Continuity ([Settings.tsx](file:///path/to/wkly/src/pages/Settings.tsx)):** Added the `wkly` wordmark to the Settings header and added an **Appearance** section with a Light/Dark theme toggle (`useTheme()`, `aria-pressed={isDark}`).
 
 ### 3. CI & Verification
 - **`npm run ci:check`:** Exited with code `0` (**22 / 22** unit suites, `tsc --noEmit`, `eslint --max-warnings 0`, `vite build`, 5/5 `staging:check`).
@@ -393,10 +393,10 @@ Five independent read-only audits (Architecture/Reliability, Security/Data Integ
 ## Mission 13 — Complete Authenticated Product Engineering and Transformation
 
 ### Improvements Implemented
-1. **Authentication & Demo Isolation ([AuthContext.tsx](file:///Users/anurag/Developer/wkly/src/contexts/AuthContext.tsx)):** `signIn` now calls `clearDemoSession()` before `supabase.auth.signInWithPassword(...)` so a stale `wkly_demo_session_active` flag cannot hijack real credential sign-in.
-2. **Stale Fetch Fencing ([useTasks.ts](file:///Users/anurag/Developer/wkly/src/hooks/useTasks.ts)):** `fetchTasks` now captures `fetchScopeGen = viewScopeGeneration.current` before `await query` and discards stale responses if the view scope or user changed while in flight (even for background refetches without `abortSignal`).
-3. **Offline Save UX ([Planner.tsx](file:///Users/anurag/Developer/wkly/src/pages/Planner.tsx)):** `handleSaveTask` now skips `refetch({ background: true })` when `!isOnline`, preventing spurious `"Failed to load tasks"` error toasts after an offline save succeeds.
-4. **Mobile Toast & Offline Banner ([ToastContext.tsx](file:///Users/anurag/Developer/wkly/src/contexts/ToastContext.tsx), [NetworkStatus.tsx](file:///Users/anurag/Developer/wkly/src/components/NetworkStatus.tsx)):** Added responsive `left-4 right-4 sm:left-auto` and `w-[calc(100vw-2rem)] max-w-sm` constraints to prevent mobile horizontal clipping and `50vw` squishing.
+1. **Authentication & Demo Isolation ([AuthContext.tsx](file:///path/to/wkly/src/contexts/AuthContext.tsx)):** `signIn` now calls `clearDemoSession()` before `supabase.auth.signInWithPassword(...)` so a stale `wkly_demo_session_active` flag cannot hijack real credential sign-in.
+2. **Stale Fetch Fencing ([useTasks.ts](file:///path/to/wkly/src/hooks/useTasks.ts)):** `fetchTasks` now captures `fetchScopeGen = viewScopeGeneration.current` before `await query` and discards stale responses if the view scope or user changed while in flight (even for background refetches without `abortSignal`).
+3. **Offline Save UX ([Planner.tsx](file:///path/to/wkly/src/pages/Planner.tsx)):** `handleSaveTask` now skips `refetch({ background: true })` when `!isOnline`, preventing spurious `"Failed to load tasks"` error toasts after an offline save succeeds.
+4. **Mobile Toast & Offline Banner ([ToastContext.tsx](file:///path/to/wkly/src/contexts/ToastContext.tsx), [NetworkStatus.tsx](file:///path/to/wkly/src/components/NetworkStatus.tsx)):** Added responsive `left-4 right-4 sm:left-auto` and `w-[calc(100vw-2rem)] max-w-sm` constraints to prevent mobile horizontal clipping and `50vw` squishing.
 
 ### Verification
 - `m9_dayview_confirm.mjs`: **PASS** (`errors: []`).
@@ -410,9 +410,9 @@ Five independent read-only audits (Architecture/Reliability, Security/Data Integ
 ## Post-Login Product Experience Transformation (Final Closure)
 
 ### Additional Hardening Implemented
-1. **Offline `reorderTasks` Guard ([useTasks.ts](file:///Users/anurag/Developer/wkly/src/hooks/useTasks.ts)):** When `!navigator.onLine` in Supabase mode, `reorderTasks` now immediately rolls back `previousTasks` and surfaces `"Reordering tasks requires an internet connection."` instead of firing a doomed `reorder_tasks_occ` RPC.
-2. **Account-Switch UI State Reset ([Planner.tsx](file:///Users/anurag/Developer/wkly/src/pages/Planner.tsx)):** Added a `prevUserIdRef` `useEffect` that resets `isModalOpen`, `editingTask`, `taskSubtasks`, and `searchQuery` when `user?.id` changes, preventing stale cross-account UI state.
-3. **Skip-Link Contrast ([src/index.css](file:///Users/anurag/Developer/wkly/src/index.css)):** Added explicit high-contrast `background-color` and `color` on `.skip-link:focus` in both light and dark modes.
+1. **Offline `reorderTasks` Guard ([useTasks.ts](file:///path/to/wkly/src/hooks/useTasks.ts)):** When `!navigator.onLine` in Supabase mode, `reorderTasks` now immediately rolls back `previousTasks` and surfaces `"Reordering tasks requires an internet connection."` instead of firing a doomed `reorder_tasks_occ` RPC.
+2. **Account-Switch UI State Reset ([Planner.tsx](file:///path/to/wkly/src/pages/Planner.tsx)):** Added a `prevUserIdRef` `useEffect` that resets `isModalOpen`, `editingTask`, `taskSubtasks`, and `searchQuery` when `user?.id` changes, preventing stale cross-account UI state.
+3. **Skip-Link Contrast ([src/index.css](file:///path/to/wkly/src/index.css)):** Added explicit high-contrast `background-color` and `color` on `.skip-link:focus` in both light and dark modes.
 
 ### Verification
 - `m9_dayview_confirm.mjs`: **PASS** (`errors: []`).

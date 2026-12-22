@@ -45,9 +45,9 @@ Elevated the Wkly landing page from a generic SaaS card-grid template into a coh
 - `src/components/landing/LandingFooter.tsx`
 
 ## 7. Important Before / After Comparisons
-- **Baseline:** [`baseline-full-1440x900.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-24/baseline-full-1440x900.png)
-- **Final Desktop:** [`final-full-1440x900.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-24/final-full-1440x900.png)
-- **Final Mobile:** [`final-mobile-375x812.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-24/final-mobile-375x812.png)
+- **Baseline:** [`baseline-full-1440x900.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-24/baseline-full-1440x900.png)
+- **Final Desktop:** [`final-full-1440x900.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-24/final-full-1440x900.png)
+- **Final Mobile:** [`final-mobile-375x812.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-24/final-mobile-375x812.png)
 
 ## 8. Responsive Results (All 8 Viewports)
 Verified with Playwright: `1920×1080`, `1440×900`, `1366×768`, `1024×768`, `768×1024`, `430×932`, `375×812`, `320×720` — **0 horizontal overflow**, **0 console errors**.

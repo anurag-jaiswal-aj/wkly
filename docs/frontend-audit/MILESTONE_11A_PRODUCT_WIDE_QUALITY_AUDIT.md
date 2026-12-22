@@ -9,7 +9,7 @@
 ---
 
 ## 2. Repository State & Audit Scope
-- **Repository:** `/Users/anurag/Developer/wkly`
+- **Repository:** `/path/to/wkly`
 - **Branch / HEAD:** `chore/e2e-tests` @ `477327b`
 - **Scope:** Authenticated application shell, Planner (Day/Week/Month, TaskModal, OCC, Realtime, Offline), Focus Mode, Statistics, Settings, Demo Mode, Accessibility, and Responsive behavior (`1440×900`, `1024×768`, `768×1024`, `375×812`, `320×700`).
 - **Out of Scope:** Public landing page (`src/pages/Landing.tsx`, `src/components/landing/*`), hosted Supabase operations, and schema changes.

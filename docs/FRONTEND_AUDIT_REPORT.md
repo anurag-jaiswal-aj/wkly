@@ -1,7 +1,7 @@
 # Wkly — Comprehensive Frontend, UI/UX & Functionality Audit Report
 
 **Date:** 2026-12-05  
-**Repository:** `/Users/anurag/Developer/wkly`  
+**Repository:** `/path/to/wkly`<br>
 **Branch / HEAD:** `chore/e2e-tests` (`477327b6e4d9f6ceeac9db78fce33bd759ab2ecb`)  
 **Audit Scope:** Source-level architecture, routing, state/outbox synchronization, UI/UX, accessibility, CI workflow review, and local automated verification (`npm run ci:check`). Live hosted/authenticated Playwright flows are marked `BLOCKED` because no hosted Supabase project or `.env` credentials were accessed.
 

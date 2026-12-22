@@ -19,11 +19,11 @@ After inspecting the live landing page at `1440×900` (`baseline-full-1440x900.p
 
 ## 2. Implemented Refinements
 
-- **[`src/components/landing/LandingCTA.tsx`](file:///Users/anurag/Developer/wkly/src/components/landing/LandingCTA.tsx):**
+- **[`src/components/landing/LandingCTA.tsx`](file:///path/to/wkly/src/components/landing/LandingCTA.tsx):**
   - Removed both `blur-3xl` decorative glow orbs for a clean, crisp editorial surface.
   - Aligned container border radius to `rounded-landing-window`.
   - Replaced `"Free for personal focus. No credit card required."` with `"Built for focused weekly execution."`.
-- **[`src/components/landing/LandingFooter.tsx`](file:///Users/anurag/Developer/wkly/src/components/landing/LandingFooter.tsx):**
+- **[`src/components/landing/LandingFooter.tsx`](file:///path/to/wkly/src/components/landing/LandingFooter.tsx):**
   - Replaced the `[W] Wkly` icon lockup with the text-only lowercase `wkly` editorial wordmark (`text-[18px] font-bold tracking-[-0.04em] text-ink-900 dark:text-zinc-100`) to match `LandingNav.tsx`.
 
 ---
@@ -32,7 +32,7 @@ After inspecting the live landing page at `1440×900` (`baseline-full-1440x900.p
 
 ### 3.1 Multi-Viewport Browser Audit
 Verified across all 8 viewports (`1920×1080`, `1440×900`, `1366×768`, `1024×768`, `768×1024`, `430×932`, `375×812`, `320×720`) with zero horizontal overflow and zero console errors.
-- Screenshots saved in [`docs/landing-page-audit/screenshots/design-director/`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/design-director/).
+- Screenshots saved in [`docs/landing-page-audit/screenshots/design-director/`](file:///path/to/wkly/docs/landing-page-audit/screenshots/design-director/).
 
 ### 3.2 Automated Regression Checks
 - `npm run ci:check` (Node 22.23.5): **Passed** (exit code `0` — `test:unit` 18/18 suites, `typecheck`, `lint`, `build`, `staging:check`).

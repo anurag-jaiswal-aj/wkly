@@ -1,7 +1,7 @@
 # Wkly — Real Browser UI/UX Audit & Visual Baseline
 
 **Date:** 2026-12-05  
-**Repository:** `/Users/anurag/Developer/wkly`  
+**Repository:** `/path/to/wkly`<br>
 **Branch / HEAD:** `chore/e2e-tests` (`477327b6e4d9f6ceeac9db78fce33bd759ab2ecb`)  
 **Browser:** Headless Chromium via Playwright (`npm run dev -- --port 5173`)  
 **Evidence Directory:** `docs/frontend-audit/browser-evidence/`
