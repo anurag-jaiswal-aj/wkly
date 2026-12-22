@@ -988,43 +988,63 @@ export default function CommandCenterModal({
                 <h3 className="text-xs font-semibold uppercase tracking-wider font-landing-mono text-landing-text-tertiary">
                   Today&apos;s Schedule ({data.todayBlocks.length})
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose()
-                    onOpenTimeline()
-                  }}
-                  className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary underline-offset-2 hover:underline"
-                >
-                  Open timeline
-                </button>
-              </div>
-              <ul className="space-y-1.5">
-                {data.todayBlocks.slice(0, 4).map((blk) => (
-                  <li
-                    key={blk.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-landing-control bg-landing-inset border border-landing-border-subtle text-xs"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-landing-mono tabular-nums text-[11px] text-landing-text-secondary shrink-0">
-                        {formatClock(blk.startMinutes)}–{formatClock(blk.startMinutes + blk.durationMinutes)}
-                      </span>
-                      <span className="font-medium text-landing-text-primary truncate">
-                        {data.taskTitleById.get(blk.taskId) ?? 'Scheduled task'}
-                      </span>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="xs"
+                <div className="flex items-center gap-3">
+                  {onOpenCalendar && (
+                    <button
+                      type="button"
                       onClick={() => {
                         onClose()
-                        onFocusTask(blk.taskId)
+                        onOpenCalendar()
                       }}
+                      className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary underline-offset-2 hover:underline"
                     >
-                      Focus
-                    </Button>
-                  </li>
-                ))}
+                      Open Calendar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onOpenTimeline()
+                    }}
+                    className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary underline-offset-2 hover:underline"
+                  >
+                    Open timeline
+                  </button>
+                </div>
+              </div>
+              <ul className="space-y-1.5">
+                {data.todayBlocks.slice(0, 4).map((blk) => {
+                  const linkedTask = [...tasks, ...todayTasks].find((t) => t.id === blk.taskId)
+                  const isDone = Boolean(linkedTask?.completed)
+                  return (
+                    <li
+                      key={blk.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-landing-control bg-landing-inset border border-landing-border-subtle text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="font-landing-mono tabular-nums text-[11px] text-landing-text-secondary shrink-0">
+                          {formatClock(blk.startMinutes)}–{formatClock(blk.startMinutes + blk.durationMinutes)} ({blk.durationMinutes}m)
+                        </span>
+                        <span className={`font-medium truncate ${isDone ? 'line-through text-landing-text-tertiary' : 'text-landing-text-primary'}`}>
+                          {data.taskTitleById.get(blk.taskId) ?? 'Scheduled task'}
+                        </span>
+                      </div>
+                      {!isDone && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => {
+                            onClose()
+                            onFocusTask(blk.taskId)
+                          }}
+                        >
+                          Focus
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )}
