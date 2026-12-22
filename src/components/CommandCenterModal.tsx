@@ -763,8 +763,177 @@ export default function CommandCenterModal({
             </Button>
           </div>
 
+          {/* Next Best Action */}
+          {(() => {
+            const topPriority = workspaceSummary.priorities[0] ?? null
+            const topOverdue = !topPriority ? (data.activeOverdue[0] ?? null) : null
+            const recommendedTask = topPriority?.task ?? topOverdue
+            const reasonText = topPriority
+              ? (topPriority.reasons.length > 0 ? topPriority.reasons.join(' · ') : 'Highest priority for selected date')
+              : topOverdue
+                ? `Overdue since ${topOverdue.date}`
+                : null
+
+            return (
+              <Card className="p-4 space-y-2" data-testid="daily-workspace-next-action">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-landing-text-primary">
+                    Next Best Action
+                  </h3>
+                  {recommendedTask && (
+                    <span className="text-xs font-landing-mono text-landing-text-tertiary">
+                      Recommended
+                    </span>
+                  )}
+                </div>
+                {recommendedTask ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-landing-text-primary truncate">
+                        {recommendedTask.title}
+                      </p>
+                      {reasonText && (
+                        <p className="text-xs text-landing-text-tertiary truncate">
+                          {reasonText}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => onToggleTask(recommendedTask.id, true)}
+                      >
+                        Done
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        onClick={() => {
+                          onClose()
+                          onFocusTask(recommendedTask.id)
+                        }}
+                      >
+                        Start Focus
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-landing-text-tertiary">
+                    No open unblocked tasks for this date. Add a task or review upcoming work.
+                  </p>
+                )}
+              </Card>
+            )
+          })()}
+
+          {/* Today's Priorities */}
+          {workspaceSummary.priorities.length > 0 && (
+            <Card className="p-4 space-y-2.5" data-testid="daily-workspace-priorities">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-landing-text-primary">
+                  Today&apos;s Priorities
+                </h3>
+                <span className="text-xs font-landing-mono tabular-nums text-landing-text-tertiary">
+                  Top {Math.min(5, workspaceSummary.priorities.length)} of {workspaceSummary.priorities.length}
+                </span>
+              </div>
+              <ul className="divide-y divide-landing-border-subtle">
+                {workspaceSummary.priorities.slice(0, 5).map((item) => (
+                  <li key={item.task.id} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-landing-text-primary truncate">
+                        {item.task.title}
+                      </p>
+                      {item.reasons.length > 0 && (
+                        <p className="text-xs text-landing-text-tertiary truncate">
+                          {item.reasons.join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => onToggleTask(item.task.id, true)}
+                      >
+                        Done
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => {
+                          onClose()
+                          onFocusTask(item.task.id)
+                        }}
+                      >
+                        Focus
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          {/* Blocked & At-Risk Work */}
+          {(workspaceSummary.blockedTasks.length > 0 || data.activeOverdue.length > 0) && (
+            <Card className="p-4 space-y-2.5" data-testid="daily-workspace-at-risk">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-landing-text-primary">
+                  Blocked &amp; At-Risk Work
+                </h3>
+                <span className="text-xs font-landing-mono tabular-nums text-landing-text-tertiary">
+                  {workspaceSummary.blockedTasks.length} blocked · {data.activeOverdue.length} overdue
+                </span>
+              </div>
+              <ul className="divide-y divide-landing-border-subtle">
+                {workspaceSummary.blockedTasks.slice(0, 3).map((b) => (
+                  <li key={b.id} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-landing-text-primary truncate">
+                        {b.title}
+                      </p>
+                      <p className="text-xs text-landing-text-tertiary truncate">
+                        Blocked by incomplete dependency
+                      </p>
+                    </div>
+                  </li>
+                ))}
+                {data.activeOverdue.slice(0, 3).map((t) => (
+                  <li key={t.id} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-landing-text-primary truncate">
+                        {t.title}
+                      </p>
+                      <p className="text-xs text-landing-text-tertiary truncate">
+                        Overdue since {t.date}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => onRescheduleTask(t.id, todayStr)}
+                      >
+                        Today
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => onToggleTask(t.id, true)}
+                      >
+                        Done
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
           {/* Daily Capacity Snapshot */}
-          {(data.smartCapacity.totalWorkloadMinutes > 0 || (data.effectiveCapacity !== null && data.effectiveCapacity > 0)) && (
+          {homeSections.capacity && (data.smartCapacity.totalWorkloadMinutes > 0 || (data.effectiveCapacity !== null && data.effectiveCapacity > 0)) && (
             <div className="rounded-landing-control bg-landing-inset border border-landing-border-subtle px-3 py-2.5 text-xs space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold uppercase tracking-wider font-landing-mono text-landing-text-tertiary">
@@ -773,6 +942,11 @@ export default function CommandCenterModal({
                 <span className="font-landing-mono tabular-nums text-landing-text-secondary">
                   {formatFocusedDuration(data.smartCapacity.totalWorkloadMinutes * 60)} planned
                   {data.effectiveCapacity ? ` / ${formatFocusedDuration(data.effectiveCapacity * 60)} capacity` : ''}
+                  {data.smartCapacity.remainingCapacityMinutes !== null && !data.smartCapacity.isOverloaded && (
+                    <span className="ml-2 text-landing-text-tertiary">
+                      ({formatFocusedDuration(data.smartCapacity.remainingCapacityMinutes * 60)} left)
+                    </span>
+                  )}
                   {data.smartCapacity.isOverloaded && (
                     <span className="ml-2 px-1.5 py-0.5 rounded bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 font-semibold">
                       Over capacity
@@ -798,49 +972,79 @@ export default function CommandCenterModal({
           )}
 
           {/* Today's Time Blocks */}
+          {data.todayBlocks.length === 0 && (
+            <div className="rounded-landing-control border border-landing-border-subtle px-3 py-2.5 flex items-center justify-between gap-3 text-xs text-landing-text-tertiary">
+              <span>No time blocks scheduled for this date.</span>
+              {onOpenCalendar && (
+                <Button size="xs" variant="secondary" onClick={() => { onClose(); onOpenCalendar() }}>
+                  Open Calendar
+                </Button>
+              )}
+            </div>
+          )}
           {data.todayBlocks.length > 0 && (
             <div>
               <div className="flex items-center justify-between gap-2 mb-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider font-landing-mono text-landing-text-tertiary">
                   Today&apos;s Schedule ({data.todayBlocks.length})
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose()
-                    onOpenTimeline()
-                  }}
-                  className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary underline-offset-2 hover:underline"
-                >
-                  Open timeline
-                </button>
-              </div>
-              <ul className="space-y-1.5">
-                {data.todayBlocks.slice(0, 4).map((blk) => (
-                  <li
-                    key={blk.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-landing-control bg-landing-inset border border-landing-border-subtle text-xs"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-landing-mono tabular-nums text-[11px] text-landing-text-secondary shrink-0">
-                        {formatClock(blk.startMinutes)}–{formatClock(blk.startMinutes + blk.durationMinutes)}
-                      </span>
-                      <span className="font-medium text-landing-text-primary truncate">
-                        {data.taskTitleById.get(blk.taskId) ?? 'Scheduled task'}
-                      </span>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="xs"
+                <div className="flex items-center gap-3">
+                  {onOpenCalendar && (
+                    <button
+                      type="button"
                       onClick={() => {
                         onClose()
-                        onFocusTask(blk.taskId)
+                        onOpenCalendar()
                       }}
+                      className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary underline-offset-2 hover:underline"
                     >
-                      Focus
-                    </Button>
-                  </li>
-                ))}
+                      Open Calendar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onOpenTimeline()
+                    }}
+                    className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary underline-offset-2 hover:underline"
+                  >
+                    Open timeline
+                  </button>
+                </div>
+              </div>
+              <ul className="space-y-1.5">
+                {data.todayBlocks.slice(0, 4).map((blk) => {
+                  const linkedTask = [...tasks, ...todayTasks].find((t) => t.id === blk.taskId)
+                  const isDone = Boolean(linkedTask?.completed)
+                  return (
+                    <li
+                      key={blk.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-landing-control bg-landing-inset border border-landing-border-subtle text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="font-landing-mono tabular-nums text-[11px] text-landing-text-secondary shrink-0">
+                          {formatClock(blk.startMinutes)}–{formatClock(blk.startMinutes + blk.durationMinutes)} ({blk.durationMinutes}m)
+                        </span>
+                        <span className={`font-medium truncate ${isDone ? 'line-through text-landing-text-tertiary' : 'text-landing-text-primary'}`}>
+                          {data.taskTitleById.get(blk.taskId) ?? 'Scheduled task'}
+                        </span>
+                      </div>
+                      {!isDone && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => {
+                            onClose()
+                            onFocusTask(blk.taskId)
+                          }}
+                        >
+                          Focus
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )}
