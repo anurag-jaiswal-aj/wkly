@@ -920,7 +920,9 @@ test.describe('Isolated Local Workspace Preview', () => {
 
     // 3. Edit + Cancel does not mutate
     await page.locator('button[aria-label="Edit task: Day Created Task"]').click()
-    await page.locator('[role="dialog"] input[type="text"]').first().fill('Cancelled Edit Title')
+    const editTitleInput = page.locator('[role="dialog"] input[type="text"]').first()
+    await editTitleInput.fill('Cancelled Edit Title')
+    await expect(editTitleInput).toHaveValue('Cancelled Edit Title')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Discard', exact: true }).click()
     await expect(page.getByText('Day Created Task').last()).toBeVisible()
