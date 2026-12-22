@@ -870,6 +870,22 @@ export function applyPersonalBackup(
           }
         }
 
+        const mergedTaskDependencies: Record<string, string[]> = {}
+        for (const [taskId, deps] of Object.entries(existingPg.taskDependencies ?? {})) {
+          mergedTaskDependencies[taskId] = [...deps]
+        }
+        for (const [taskId, deps] of Object.entries(importedPg.taskDependencies ?? {})) {
+          const existingDeps = new Set(mergedTaskDependencies[taskId] ?? [])
+          for (const depId of deps) {
+            if (depId !== taskId && !existingDeps.has(depId)) {
+              existingDeps.add(depId)
+            }
+          }
+          if (existingDeps.size > 0) {
+            mergedTaskDependencies[taskId] = Array.from(existingDeps)
+          }
+        }
+
         storage.setItem(
           projectsGoalsKey,
           JSON.stringify({
@@ -877,6 +893,7 @@ export function applyPersonalBackup(
             projects: mergedProjects,
             goals: mergedGoals,
             taskProjectMap: mergedTaskProjectMap,
+            taskDependencies: mergedTaskDependencies,
           })
         )
       }

@@ -177,7 +177,7 @@ export function buildDailyWorkspaceSummary(params: {
       }
     })
     .sort((a, b) => {
-      const pDiff = getPriorityRank(a.task.priority) - getPriorityRank(b.task.priority)
+      const pDiff = getPriorityRank(b.task.priority) - getPriorityRank(a.task.priority)
       if (pDiff !== 0) return pDiff
       if (a.scheduledBlock && !b.scheduledBlock) return -1
       if (!a.scheduledBlock && b.scheduledBlock) return 1
