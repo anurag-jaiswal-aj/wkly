@@ -1886,6 +1886,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 userId={user?.id}
                 initialTaskId={focusTaskId}
                 durations={routineFocusContext ? { workSeconds: routineFocusContext.durationMinutes * 60, breakSeconds: 5 * 60 } : undefined}
+                routineStepTitle={routineFocusContext?.title ?? null}
                 estimates={taskEstimates}
                 onClose={() => {
                   setFocusTaskId(null)

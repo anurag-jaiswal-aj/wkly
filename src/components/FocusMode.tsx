@@ -60,6 +60,7 @@ export default function FocusMode({
   estimates = {},
   onFocusSessionRecorded,
   variant = 'modal',
+  routineStepTitle = null,
 }: FocusModeProps) {
   const [retainedPinnedTask, setRetainedPinnedTask] = useState<Task | null>(pinnedTask)
   useEffect(() => {
@@ -572,6 +573,15 @@ export default function FocusMode({
                   {formatFocusedDuration(focusSummary.focusedSecondsByTask[focusedTask.id] ?? 0)}
                 </span>
               )}
+            </div>
+          )}
+
+          {routineStepTitle && (
+            <div
+              className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/70 px-3 py-1 text-xs font-medium text-neutral-700 dark:text-neutral-200"
+              data-testid="focus-routine-step-pill"
+            >
+              <span>Routine: {routineStepTitle}</span>
             </div>
           )}
 
