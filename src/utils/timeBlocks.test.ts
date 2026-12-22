@@ -168,4 +168,27 @@ console.log('[PASS] 5. Week day strings & weekly schedule summary')
   console.log('[PASS] 8. Invalid date recovery & account-scoped storage isolation')
 }
 
-console.log('\nAll 8 time blocks tests passed!')
+// 9. findNextFreeSlot returns null on a completely occupied day instead of clamping to 1439
+{
+  const fullDayBlocks = [
+    createTimeBlock({ taskId: 'f1', date: '2026-12-16', startMinutes: 0, durationMinutes: 480 }),
+    createTimeBlock({ taskId: 'f2', date: '2026-12-16', startMinutes: 480, durationMinutes: 480 }),
+    createTimeBlock({ taskId: 'f3', date: '2026-12-16', startMinutes: 960, durationMinutes: 480 }),
+  ]
+  assertEqual(
+    findNextFreeSlot(fullDayBlocks, '2026-12-16', 30, 540),
+    null,
+    'Fully occupied day must return null instead of clamping to 1439'
+  )
+  const almostFullBlocks = [
+    createTimeBlock({ taskId: 'a1', date: '2026-12-16', startMinutes: 1410, durationMinutes: 30 }),
+  ]
+  assertEqual(
+    findNextFreeSlot(almostFullBlocks, '2026-12-16', 60, 1400),
+    null,
+    'Block that cannot fit before midnight must return null'
+  )
+  console.log('[PASS] 9. findNextFreeSlot returns null when day has no free slot')
+}
+
+console.log('\nAll 9 time blocks tests passed!')

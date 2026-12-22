@@ -1,4 +1,4 @@
-import { parseNaturalLanguage } from './naturalLanguageParser';
+import { formatParsedDuration, parseNaturalLanguage } from './naturalLanguageParser';
 import { format, addDays, nextMonday, nextFriday } from 'date-fns';
 
 function assertEqual<T>(a: T, b: T, message: string) {
@@ -82,6 +82,36 @@ export function runTests() {
   assertEqual(explicitToday.title, 'Call dentist', 'explicit today strips keyword');
   assertEqual(combo.hasExplicitDate, true, 'explicit tomorrow sets hasExplicitDate');
   assertEqual(d7.hasExplicitDate, true, 'explicit next week sets hasExplicitDate');
+
+  // Test M162 duration parsing
+  const dur1 = parseNaturalLanguage('Finish portfolio tomorrow high priority 60m');
+  assertEqual(dur1.title, 'Finish portfolio', 'duration combo title');
+  assertEqual(dur1.date, tomorrowStr, 'duration combo date');
+  assertEqual(dur1.priority, 'high', 'duration combo priority');
+  assertEqual(dur1.durationMinutes, 60, '60m parsed');
+
+  const dur2 = parseNaturalLanguage('Deep work session 1h 30m');
+  assertEqual(dur2.title, 'Deep work session', 'compound duration title');
+  assertEqual(dur2.durationMinutes, 90, '1h 30m parsed as 90');
+
+  const dur3 = parseNaturalLanguage('Team sync Friday at 2pm 45 mins');
+  assertEqual(dur3.time, '14:00', 'time preserved alongside duration');
+  assertEqual(dur3.durationMinutes, 45, '45 mins parsed');
+
+  const dur4 = parseNaturalLanguage('Read book for 1.5h');
+  assertEqual(dur4.title, 'Read book', 'strips leading for before duration');
+  assertEqual(dur4.durationMinutes, 90, '1.5h parsed as 90');
+
+  const durNone = parseNaturalLanguage('Standup at 10am');
+  assertEqual(durNone.durationMinutes, undefined, 'time without duration leaves durationMinutes undefined');
+
+  assertEqual(formatParsedDuration(45), '45m', 'format 45m');
+  assertEqual(formatParsedDuration(60), '1h', 'format 60m as 1h');
+  assertEqual(formatParsedDuration(90), '1h 30m', 'format 90m as 1h 30m');
+
+  // Explicit "today" should not be overwritten by a numeric pattern
+  const explicitTodayGuard = parseNaturalLanguage('Review doc 02/15 today');
+  assertEqual(explicitTodayGuard.date, format(new Date(), 'yyyy-MM-dd'), 'explicit today is not overwritten by MM/DD');
 
   console.log("All natural language parser tests passed!");
 }

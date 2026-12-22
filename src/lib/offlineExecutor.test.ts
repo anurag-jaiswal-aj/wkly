@@ -1,5 +1,12 @@
 import { createSupabaseOfflineExecutor } from './offlineExecutor'
-import { replayOfflineQueue, getOfflineQueueStorageKey, type OfflineQueueItem } from '@/hooks/useOfflineQueue'
+import {
+  replayOfflineQueue,
+  getOfflineQueueStorageKey,
+  enqueueOfflineItem,
+  mergeReplaySnapshotWithConcurrent,
+  applyRebaseToQueue,
+  type OfflineQueueItem,
+} from '@/hooks/useOfflineQueue'
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg)
@@ -279,7 +286,77 @@ async function runTests() {
   )
   console.log('[PASS] 15. Mixed update + toggle_task_complete advances p_expected_version sequentially')
 
-  console.log('All 15 offline executor & lifecycle unit tests passed!')
+  // 16. mergeReplaySnapshotWithConcurrent preserves concurrently enqueued items and applies idRemap/versionDelta
+  const initialSnapshot: OfflineQueueItem[] = [
+    {
+      id: 'snap-1',
+      action: 'update',
+      table: 'tasks',
+      timestamp: 100,
+      data: { p_id: 'temp-1', p_expected_version: 1, p_patch: { title: 'Original' } },
+    },
+  ]
+  const snapshotIds = new Set(['snap-1'])
+  const liveQueueWithConcurrent: OfflineQueueItem[] = [
+    ...initialSnapshot,
+    {
+      id: 'conc-1',
+      action: 'update',
+      table: 'tasks',
+      timestamp: 101,
+      data: { p_id: 'temp-1', p_expected_version: 1, p_patch: { title: 'Concurrent Edit' } },
+    },
+  ]
+  const merged = mergeReplaySnapshotWithConcurrent(
+    initialSnapshot,
+    liveQueueWithConcurrent,
+    snapshotIds,
+    new Map([['temp-1', 'srv-uuid-1']]),
+    new Map([['tasks:srv-uuid-1', 2]])
+  )
+  assert(merged.length === 2, `Expected 2 merged items, got ${merged.length}`)
+  assert(merged[0].id === 'snap-1' && merged[1].id === 'conc-1', 'Expected deterministic order [snap-1, conc-1]')
+  assert((merged[1].data as Record<string, unknown>).p_id === 'srv-uuid-1', 'Expected concurrent item p_id remapped to srv-uuid-1')
+  assert((merged[1].data as Record<string, unknown>).p_expected_version === 3, 'Expected concurrent item p_expected_version shifted to 3')
+  console.log('[PASS] 16. mergeReplaySnapshotWithConcurrent preserves and translates concurrent items')
+
+  // 17. applyRebaseToQueue defaults missing p_expected_version to 1 when computing downstream versionShift
+  const rebaseQueue: OfflineQueueItem[] = [
+    {
+      id: 'reb-1',
+      action: 'update',
+      table: 'tasks',
+      timestamp: 200,
+      status: 'failed',
+      failureReason: 'conflict',
+      data: { p_id: 'task-reb', p_patch: { title: 'Head edit' } },
+    },
+    {
+      id: 'reb-2',
+      action: 'update',
+      table: 'tasks',
+      timestamp: 201,
+      data: { p_id: 'task-reb', p_expected_version: 2, p_patch: { title: 'Follow-up edit' } },
+    },
+  ]
+  const rebased = applyRebaseToQueue(rebaseQueue, 'reb-1', 4)
+  assert((rebased[0].data as Record<string, unknown>).p_expected_version === 4, 'Expected head item rebased to v4')
+  assert((rebased[1].data as Record<string, unknown>).p_expected_version === 5, 'Expected downstream item shifted from v2 to v5')
+  console.log('[PASS] 17. applyRebaseToQueue defaults missing p_expected_version to 1')
+
+  // 18. Concurrent enqueueOfflineItem calls preserve deterministic order and unique IDs
+  let qConc: OfflineQueueItem[] = []
+  qConc = enqueueOfflineItem(qConc, { action: 'create', table: 'tasks', data: { p_task: { id: 'a' } } })
+  qConc = enqueueOfflineItem(qConc, { action: 'create', table: 'tasks', data: { p_task: { id: 'b' } } })
+  assert(qConc.length === 2 && qConc[0].id !== qConc[1].id, 'Expected 2 distinct queued items')
+  assert(
+    ((qConc[0].data as Record<string, unknown>).p_task as Record<string, unknown>).id === 'a' &&
+      ((qConc[1].data as Record<string, unknown>).p_task as Record<string, unknown>).id === 'b',
+    'Expected deterministic FIFO order'
+  )
+  console.log('[PASS] 18. enqueueOfflineItem preserves deterministic order and unique IDs')
+
+  console.log('All 18 offline executor & lifecycle unit tests passed!')
 }
 
 runTests().catch((err) => {

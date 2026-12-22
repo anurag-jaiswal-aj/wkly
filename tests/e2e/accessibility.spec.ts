@@ -207,12 +207,12 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await page.locator('button[aria-label="Add task at 10:00"]').click()
     await page.locator('#title').fill('Day Target Slot Task')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
-    await expect(page.getByText('Day Target Slot Task')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Edit task: Day Target Slot Task' })).toBeVisible()
 
     await page.locator('button[aria-label="Add task at 09:00"]').click()
     await page.locator('#title').fill('Day Timed Task')
     await page.getByRole('button', { name: 'Create', exact: true }).click()
-    await expect(page.getByText('Day Timed Task')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Edit task: Day Timed Task' })).toBeVisible()
 
     // Day timed task item has accessible drag handle in the 9:00 AM slot
     const dayDragHandle = page.locator('button[aria-label="Drag task: Day Timed Task"]').first()
@@ -220,13 +220,13 @@ test.describe('Wkly Phase 4.1: Accessibility and Interaction Verification', () =
     await dayDragHandle.focus()
     await expect(dayDragHandle).toBeFocused()
 
-    // Lift task via Space
+    // Lift task via Space and wait for screen-reader pickup announcement
     await page.keyboard.press('Space')
-    await page.waitForTimeout(100)
+    await expect(page.locator('[role="status"]').last()).toContainText(/Day Timed Task/i)
 
-    // Move to next time slot (10:00 AM) via ArrowDown
+    // Move to next time slot (10:00 AM) via ArrowDown and wait for deterministic over announcement
     await page.keyboard.press('ArrowDown')
-    await page.waitForTimeout(100)
+    await expect(page.locator('[role="status"]').last()).toContainText(/moved over (10:00 AM|task "Day Target Slot Task")/i)
 
     // Drop task via Space and wait for OCC reorder RPC
     const reorderPromise = page.waitForResponse(

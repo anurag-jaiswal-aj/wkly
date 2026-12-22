@@ -617,10 +617,17 @@ test.describe('App smoke tests', () => {
     const taskTitle = `Modal Recurring ${Date.now()}`
     expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
 
+    // Pin to Wednesday of the current week so "+1 day" stays inside the Mon–Sun WeekView
+    const now = new Date()
+    const mondayOffset = (now.getDay() + 6) % 7
+    const wedOffset = 2 - mondayOffset
+    const wedIso = localIso(wedOffset)
+
     // Set recurrence to Daily
     await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
     let dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
+    await dialog.locator('input[type="date"]').fill(wedIso)
     await dialog.getByLabel('Repeat').selectOption('daily')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toHaveCount(0)
@@ -662,10 +669,16 @@ test.describe('App smoke tests', () => {
     const taskTitle = `Offline Recurring ${Date.now()}`
     expect(await utils.createTaskQuickAdd(page, taskTitle)).toBe(true)
 
+    // Pin to Wednesday of the current week so "+1 day" stays inside the Mon–Sun WeekView
+    const now = new Date()
+    const mondayOffset = (now.getDay() + 6) % 7
+    const wedIso = localIso(2 - mondayOffset)
+
     // Set recurrence to Daily
     await page.locator(`button[aria-label="Edit task: ${taskTitle}"]`).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
+    await dialog.locator('input[type="date"]').fill(wedIso)
     await dialog.getByLabel('Repeat').selectOption('daily')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toHaveCount(0)
@@ -821,7 +834,7 @@ test.describe('App smoke tests', () => {
     await expect(page.locator(`button[aria-label="Edit task: ${taskTitle}"]`)).toHaveCount(0)
 
     // Open Focus Mode (must fetch todayTasks with subtasks + tags across weeks)
-    await page.getByRole('button', { name: /Focus/i }).first().click()
+    await page.getByRole('button', { name: 'Enter focus mode' }).click()
     const focusDialog = page.getByRole('dialog', { name: 'Focus Mode' })
     await expect(focusDialog).toBeVisible()
 
@@ -1482,14 +1495,16 @@ test.describe('App smoke tests', () => {
     await utils.dismissOverlays(page)
 
     const title = `Recurrence Preserve ${Date.now()}`
-    const todayIso = localIso(0)
+    const now = new Date()
+    const mondayOffset = (now.getDay() + 6) % 7
+    const rootIso = localIso(2 - mondayOffset)
     expect(await utils.createTaskQuickAdd(page, title)).toBe(true)
 
     // Configure daily recurrence + subtask on root task
     await page.locator(`button[aria-label="Edit task: ${title}"]`).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.locator('#title')).toHaveValue(title)
-    await dialog.locator('input[type="date"]').fill(todayIso)
+    await dialog.locator('input[type="date"]').fill(rootIso)
     await dialog.locator('#task-recurrence').selectOption('daily')
     const subtaskInput = dialog.getByPlaceholder('Add a checklist item...')
     const addBtn = dialog.getByRole('button', { name: 'Add', exact: true })
@@ -1547,6 +1562,11 @@ test.describe('App smoke tests', () => {
     await dialog.getByRole('button', { name: /^(Save|Create)$/i }).click()
     await expect(dialog).toHaveCount(0)
 
+    // On Sunday, "tomorrow" lands on Monday of the next Mon–Sun week
+    if (new Date().getDay() === 0) {
+      await page.getByRole('button', { name: 'Next period' }).click()
+    }
+
     // Verify task is rendered with saved subtask and tomorrow's date
     const editBtn = page.locator(`button[aria-label="Edit task: ${titleText}"]`)
     await expect(editBtn).toBeVisible()
@@ -1586,7 +1606,7 @@ test.describe('App smoke tests', () => {
     await page.goto('/planner')
     await utils.dismissOverlays(page)
 
-    const futureIso = localIso(2)
+    const futureIso = new Date().getDay() === 0 ? localIso(-1) : localIso(1)
     const title = `Pinned Future Counter ${Date.now()}`
     await page.getByRole('button', { name: 'New task' }).click()
     const dialog = page.getByRole('dialog')
@@ -1601,7 +1621,7 @@ test.describe('App smoke tests', () => {
     await expect(focusDialog.getByText(`Focusing on: ${title}`)).toBeVisible()
 
     // Total Tasks (1) must match Remaining (1) rather than showing 0
-    const totalCard = focusDialog.locator('div.card', { hasText: 'Total Tasks' })
+    const totalCard = focusDialog.locator('div.rounded-landing-card', { hasText: 'Total Tasks' })
     await expect(totalCard.locator('div').first()).toHaveText('1')
   })
 

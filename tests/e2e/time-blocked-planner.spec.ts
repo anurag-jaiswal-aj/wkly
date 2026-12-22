@@ -21,10 +21,12 @@ test.describe('Time-Blocked Daily Planner', () => {
     const quickAdd = page.locator('input[placeholder*="Type naturally"]')
     await quickAdd.fill('Write M127 spec')
     await quickAdd.press('Enter')
-    await expect(page.getByText('Write M127 spec').first()).toBeAttached()
+    await expect(quickAdd).toHaveValue('')
+    await expect(page.getByText('Write M127 spec').first()).toBeVisible()
     await quickAdd.fill('Review PR')
     await quickAdd.press('Enter')
-    await expect(page.getByText('Review PR').first()).toBeAttached()
+    await expect(quickAdd).toHaveValue('')
+    await expect(page.getByText('Review PR').first()).toBeVisible()
 
     // Open Daily Time-Blocked Schedule
     await page.getByRole('button', { name: 'Open daily time-blocked schedule' }).click()

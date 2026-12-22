@@ -174,7 +174,7 @@ test.describe('Personal Data Backup & Restore', () => {
     const confirmBtn = page.getByRole('button', { name: 'Confirm Restore' })
     await expect(confirmBtn).toBeDisabled()
 
-    await page.getByRole('checkbox').check()
+    await page.locator('input[type="checkbox"]').check()
     await expect(confirmBtn).toBeEnabled()
   })
 })
