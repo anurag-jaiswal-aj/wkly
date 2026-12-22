@@ -412,15 +412,19 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const [filterTag, setFilterTag] = useState<string | null>(null)
   const [filterProject, setFilterProject] = useState<string | null>(null)
   const savedViewsKey = getSavedViewsStorageKey(user?.id)
-  const [savedViews, setSavedViews] = useState<SavedView[]>(() =>
-    loadSavedViews(typeof window !== 'undefined' ? window.localStorage : null, savedViewsKey)
-  )
+  const savedViewsHydratedKeyRef = useRef<string | null>(null)
+  const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
+    const storage = typeof window !== 'undefined' ? window.localStorage : null
+    savedViewsHydratedKeyRef.current = savedViewsKey
+    return loadSavedViews(storage, savedViewsKey)
+  })
   useEffect(() => {
-    setSavedViews(
-      loadSavedViews(typeof window !== 'undefined' ? window.localStorage : null, savedViewsKey)
-    )
+    const storage = typeof window !== 'undefined' ? window.localStorage : null
+    savedViewsHydratedKeyRef.current = savedViewsKey
+    setSavedViews(loadSavedViews(storage, savedViewsKey))
   }, [savedViewsKey])
   useEffect(() => {
+    if (savedViewsHydratedKeyRef.current !== savedViewsKey) return
     saveSavedViews(typeof window !== 'undefined' ? window.localStorage : null, savedViewsKey, savedViews)
   }, [savedViewsKey, savedViews])
   const projectsGoalsKey = getProjectsGoalsStorageKey(user?.id)
@@ -1302,7 +1306,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     }
     return base
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectsGoalsState.projects, projectsGoalsState.goals, todayStr, navigate])
+  }, [projectsGoalsState.projects, projectsGoalsState.goals, savedViews, taskTemplates, todayStr, navigate])
 
   if (!hasInitialized && loading && tasks.length === 0 && !debouncedSearchQuery && !searchQuery.trim()) {
     return <LoadingSpinner fullScreen />
@@ -1510,6 +1514,18 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                     navigate('/planner')
                   }}
                   onEnterFocusMode={() => navigate('/focus')}
+                  onScheduleTimeBlock={(taskId, dateStr, startMinutes, durationMinutes) => {
+                    setTimeBlocks((prev) => {
+                      if (prev.some((b) => b.taskId === taskId && b.date === dateStr)) return prev
+                      const next = createTimeBlock({
+                        taskId,
+                        date: dateStr,
+                        startMinutes,
+                        durationMinutes,
+                      })
+                      return [...prev, next]
+                    })
+                  }}
                 />
                 {(projectsGoalsState.projects.length > 0 || projectsGoalsState.goals.length > 0) && (
                   <div className="px-4 pb-8 sm:px-6 lg:px-8">
