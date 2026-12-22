@@ -146,12 +146,15 @@ export default function CommandCenterModal({
   )
 
   const data = useMemo(() => {
-    const todayDone = todayTasks.filter((t) => t.completed).length
-    const todayOpen = todayTasks.filter((t) => !t.completed)
+    const activeDateStr = selectedDateStr || todayStr
+    const activeDateTasks =
+      activeDateStr === todayStr ? todayTasks : tasks.filter((t) => t.date === activeDateStr)
+    const todayDone = activeDateTasks.filter((t) => t.completed).length
+    const todayOpen = activeDateTasks.filter((t) => !t.completed)
     const highPriorityOpen = todayOpen.filter((t) => t.priority === 'high')
     const activeOverdue = overdueTasks.filter((t) => !t.completed && t.date < todayStr)
     const focusTodaySeconds = focusHistory
-      .filter((s) => s.date === todayStr && s.durationSeconds > 0)
+      .filter((s) => s.date === activeDateStr && s.durationSeconds > 0)
       .reduce((sum, s) => sum + s.durationSeconds, 0)
     const weekSummary = computeWeeklyReviewSummary(
       [...tasks, ...todayTasks],
@@ -161,19 +164,19 @@ export default function CommandCenterModal({
       todayStr
     )
     const todayBlocks = timeBlocks
-      .filter((b) => b.date === todayStr)
+      .filter((b) => b.date === activeDateStr)
       .sort((a, b) => a.startMinutes - b.startMinutes)
     const scheduledTaskIds = new Set(todayBlocks.map((b) => b.taskId))
     const availableMinutes = workPreferences
-      ? getAvailableWorkingMinutes(workPreferences, todayStr)
+      ? getAvailableWorkingMinutes(workPreferences, activeDateStr)
       : null
     const effectiveCapacity = dailyCapacityMinutes ?? workPreferences?.maxDailyWorkloadMinutes ?? availableMinutes
     const smartCapacity = computeSmartDailyCapacity(
-      todayTasks,
+      activeDateTasks,
       timeBlocks,
       estimates,
       focusHistory,
-      todayStr,
+      activeDateStr,
       effectiveCapacity
     )
     const taskTitleById = new Map<string, string>()
@@ -194,7 +197,7 @@ export default function CommandCenterModal({
       effectiveCapacity,
       taskTitleById,
     }
-  }, [tasks, todayTasks, overdueTasks, focusHistory, timeBlocks, estimates, dailyCapacityMinutes, workPreferences, todayStr, weekStart])
+  }, [tasks, todayTasks, overdueTasks, focusHistory, timeBlocks, estimates, dailyCapacityMinutes, workPreferences, todayStr, selectedDateStr, weekStart])
 
   if (!isOpen) return null
 
@@ -492,7 +495,7 @@ export default function CommandCenterModal({
             </Card>
           </div>
 
-          {(workspaceSummary.habitsToday.length > 0 || workspaceSummary.routinesToday.length > 0) && (
+          {homeSections.habits && (workspaceSummary.habitsToday.length > 0 || workspaceSummary.routinesToday.length > 0) && (
             <Card className="p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-landing-text-primary">
