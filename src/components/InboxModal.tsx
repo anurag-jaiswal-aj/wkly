@@ -241,7 +241,7 @@ export default function InboxModal({
                       <button
                         type="button"
                         onClick={() => {
-                          onClose()
+                          if (variant === 'modal') onClose()
                           onEditTask(task)
                         }}
                         className="text-left min-w-0 flex-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"

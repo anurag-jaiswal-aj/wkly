@@ -1713,6 +1713,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 )}
                 <ProjectsView
                   state={projectsGoalsState}
+                  initialProjectId={filterProject && filterProject !== '__unassigned__' ? filterProject : null}
                   onChangeState={setProjectsGoalsState}
                   allTasks={allProjectTasks}
                   todayStr={todayStr}
