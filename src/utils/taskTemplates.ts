@@ -1,4 +1,4 @@
-import { addDays, format, parseISO } from 'date-fns'
+import { addDays, format, isValid, parseISO } from 'date-fns'
 import { Tag, Task } from '@/types'
 import { calculateNextOrderIndex } from './dndUtils'
 
@@ -252,6 +252,7 @@ export function buildTemplateInstantiationPlan(
   availableTags: Tag[] = []
 ): InstantiationPlanItem[] {
   const baseDate = parseISO(targetDateStr)
+  if (!isValid(baseDate)) return []
   const tagMap = new Map(availableTags.map((t) => [t.id, t]))
   const nextOrderByDate = new Map<string, number>()
 

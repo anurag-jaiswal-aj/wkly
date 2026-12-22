@@ -2,7 +2,7 @@
 import React, { createContext, useState, useEffect, useCallback, useRef } from 'react'
 import { User } from '@supabase/supabase-js'
 
-import { supabase, isSupabaseConfigured } from '@/lib/supabase'
+import { clearLocalSupabaseSession, supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { withTimeout, isExpiredTokenError } from '@/lib/authUtils'
 import {
   DEMO_EMAIL,
@@ -46,20 +46,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const authSeqRef = useRef(0)
 
   const verifySession = useCallback(async () => {
-    if (!isSupabaseConfigured) {
+    if (isDemoModeAllowed() && getDemoSession()) {
+      ensureDemoDataSeeded()
       if (isMountedRef.current) {
-        setUser(null)
+        setUser(createDemoAuthUser())
         setError(null)
         setLoading(false)
       }
       return
     }
 
-    if (isDemoModeAllowed() && getDemoSession()) {
-      ensureDemoDataSeeded()
-      setUser(createDemoAuthUser())
-      setError(null)
-      setLoading(false)
+    if (!isSupabaseConfigured) {
+      if (isMountedRef.current) {
+        setUser(null)
+        setError(null)
+        setLoading(false)
+      }
       return
     }
 
@@ -75,9 +77,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!isMountedRef.current || currentSeq !== authSeqRef.current) return
 
       if (sessionError) {
-        // Differentiate expired/invalid tokens from genuine network/service outages
+        // Differentiate expired/invalid tokens (or unreachable stale session in dev/demo) from genuine outages
         const isExpired = isExpiredTokenError(sessionError.message)
-        if (isExpired) {
+        const isStaleNetworkFailure =
+          isDemoModeAllowed() &&
+          /failed to fetch|network|timeout|timed out/i.test(sessionError.message)
+        if (isExpired || isStaleNetworkFailure) {
+          if (isStaleNetworkFailure) {
+            clearLocalSupabaseSession()
+          }
           setUser(null)
           setError(null)
         } else {
@@ -91,7 +99,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err: unknown) {
       if (!isMountedRef.current || currentSeq !== authSeqRef.current) return
       const message = err instanceof Error ? err.message : 'Unable to connect to authentication service'
-      setError(message)
+      const isStaleNetworkFailure =
+        isDemoModeAllowed() && /failed to fetch|network|timeout|timed out/i.test(message)
+      if (isStaleNetworkFailure) {
+        clearLocalSupabaseSession()
+        setError(null)
+      } else {
+        setError(message)
+      }
       setUser(null)
     } finally {
       if (isMountedRef.current && currentSeq === authSeqRef.current) {
@@ -178,22 +193,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signIn = async (email: string, password: string) => {
     if (isDemoModeAllowed() && email.trim().toLowerCase() === DEMO_EMAIL) {
       if (validateDemoCredentials(email, password)) {
-        if (isSupabaseConfigured) {
-          const { error: signOutError } = await supabase.auth.signOut()
-          if (signOutError) {
-            return {
-              data: null,
-              error: {
-                message: signOutError.message || 'Failed to sign out of current account before switching to Demo Mode.',
-              },
-            }
-          }
-        }
+        authSeqRef.current++
+        clearLocalSupabaseSession()
         setDemoSession()
         ensureDemoDataSeeded()
         const demoUser = createDemoAuthUser()
         setUser(demoUser)
         setError(null)
+        setLoading(false)
+        setIsPasswordRecovery(false)
         return { data: { user: demoUser, session: null }, error: null }
       }
       return { data: null, error: { message: 'Invalid demo credentials.' } }
@@ -219,10 +227,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     authSeqRef.current++
-    if (isDemoUser(user)) {
+    if (isDemoUser(user) || getDemoSession()) {
       clearDemoSession()
+      clearLocalSupabaseSession()
       setUser(null)
       setError(null)
+      setIsPasswordRecovery(false)
       return { error: null }
     }
     try {
@@ -232,8 +242,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.error('signOut failed:', err)
       return { error: { message: 'Unable to sign out' } }
     } finally {
+      clearLocalSupabaseSession()
       setUser(null)
       setError(null)
+      setIsPasswordRecovery(false)
     }
   }
 

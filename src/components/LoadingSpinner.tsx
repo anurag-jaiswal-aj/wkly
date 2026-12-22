@@ -14,7 +14,7 @@ export default function LoadingSpinner({ size = 'md', fullScreen = false }: Load
 
   const spinner = (
     <motion.div
-      className={`${sizeClasses[size]} border-gray-300 dark:border-gray-700 border-t-gray-900 dark:border-t-gray-100 rounded-full`}
+      className={`${sizeClasses[size]} mx-auto border-landing-border-default border-t-black dark:border-t-white rounded-full`}
       animate={{ rotate: 360 }}
       transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
     />
@@ -22,10 +22,10 @@ export default function LoadingSpinner({ size = 'md', fullScreen = false }: Load
 
   if (fullScreen) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div role="status" aria-live="polite" className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           {spinner}
-          <p className="mt-4 text-sm text-gray-500">Loading...</p>
+          <p className="mt-4 text-sm text-landing-text-secondary">Loading...</p>
         </div>
       </div>
     )

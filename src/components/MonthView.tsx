@@ -64,8 +64,8 @@ function MonthTaskItem({ task, onEdit, onToggle, onDelete }: MonthTaskItemProps)
     <div
       ref={setNodeRef}
       style={style}
-      className={`group/task text-xs p-1.5 rounded hover:shadow-sm transition-shadow
-                 bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800
+      className={`group/task text-xs p-1.5 rounded-landing-control hover:shadow-landing-sm transition-shadow
+                 bg-landing-card border border-landing-border-subtle
                  flex items-center gap-1.5 ${isDragging ? 'opacity-50 shadow-md z-20' : ''}`}
     >
       <button
@@ -75,7 +75,7 @@ function MonthTaskItem({ task, onEdit, onToggle, onDelete }: MonthTaskItemProps)
         aria-label={`Drag task: ${task.title}`}
         data-testid="month-task-drag-handle"
         data-task-id={task.id}
-        className="touch-none text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing p-0.5 -m-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+        className="touch-none text-landing-text-muted hover:text-landing-text-primary cursor-grab active:cursor-grabbing p-1 -m-0.5 min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded-landing-control focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
       >
         <span className="material-symbols-outlined text-sm leading-none select-none pointer-events-none" aria-hidden="true">
           drag_indicator
@@ -118,7 +118,7 @@ function MonthTaskItem({ task, onEdit, onToggle, onDelete }: MonthTaskItemProps)
       {task.subtasks && task.subtasks.length > 0 && (
         <span
           aria-label={`${task.subtasks.filter(s => s.completed).length} of ${task.subtasks.length} subtasks completed`}
-          className="text-[10px] font-medium text-gray-500 dark:text-gray-400 flex-shrink-0 tabular-nums"
+          className="text-[10px] font-medium font-landing-mono text-gray-500 dark:text-gray-400 flex-shrink-0 tabular-nums"
         >
           {task.subtasks.filter(s => s.completed).length}/{task.subtasks.length}
         </span>
@@ -140,7 +140,7 @@ function MonthTaskItem({ task, onEdit, onToggle, onDelete }: MonthTaskItemProps)
       {task.priority && (
         <span
           aria-label={`Priority: ${task.priority}`}
-          className={`text-[10px] font-bold px-1 rounded flex-shrink-0 ${
+          className={`text-[10px] font-bold font-landing-mono px-1 rounded flex-shrink-0 ${
             task.priority === 'high'
               ? 'bg-black dark:bg-white text-white dark:text-black'
               : task.priority === 'medium'
@@ -158,7 +158,7 @@ function MonthTaskItem({ task, onEdit, onToggle, onDelete }: MonthTaskItemProps)
             e.stopPropagation()
             onDelete(task)
           }}
-          className="opacity-60 sm:opacity-0 sm:group-hover/task:opacity-100 focus-visible:opacity-100 text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 p-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+          className="opacity-60 sm:opacity-0 sm:group-hover/task:opacity-100 focus-visible:opacity-100 text-landing-text-muted hover:text-landing-text-primary p-1 min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded-landing-control focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
           aria-label={`Delete task: ${task.title}`}
           title="Delete task"
         >
@@ -221,8 +221,9 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
         )}
         {isCurrentMonth && (
           <button
+            type="button"
             onClick={() => onAddTask(dateStr)}
-            className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white p-1 rounded text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-opacity"
+            className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white p-1 min-w-[24px] min-h-[24px] inline-flex items-center justify-center rounded-landing-control text-landing-text-secondary hover:text-landing-text-primary transition-opacity"
             aria-label={`Add task for ${format(date, 'MMMM d')}`}
           >
             <span className="material-symbols-outlined text-sm" aria-hidden="true">add</span>
@@ -248,7 +249,7 @@ function CalendarDay({ date, currentMonth, tasks, onTaskEdit, onTaskToggle, onAd
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
-            className="w-full text-left text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-black dark:hover:text-white pl-1 py-0.5 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white transition-colors"
+            className="w-full text-left text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary pl-1 py-1 min-h-[24px] rounded-landing-control focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white transition-colors"
           >
             {expanded ? 'Show less' : `+${remainingCount} more`}
           </button>
@@ -270,7 +271,11 @@ export default function MonthView({
   sortByPriority = false,
 }: MonthViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
-  const [pendingDeleteTask, setPendingDeleteTask] = useState<{ id: string; title: string } | null>(null)
+  const [pendingDeleteTask, setPendingDeleteTask] = useState<{
+    id: string
+    title: string
+    recurrence?: string | null
+  } | null>(null)
   const [selectedDateStr, setSelectedDateStr] = useState<string>(() => format(currentDate, 'yyyy-MM-dd'))
   const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
 
@@ -445,13 +450,15 @@ export default function MonthView({
                   key={task.id}
                   className="flex items-center gap-2 p-2.5 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950"
                 >
-                  <input
-                    type="checkbox"
-                    checked={task.completed}
-                    onChange={(e) => onTaskToggle(task.id, e.target.checked)}
-                    aria-label={`Toggle ${task.title}`}
-                    className="w-4 h-4 rounded border-gray-300 dark:border-gray-700"
-                  />
+                  <label className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center shrink-0 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={task.completed}
+                      onChange={(e) => onTaskToggle(task.id, e.target.checked)}
+                      aria-label={`Toggle ${task.title}`}
+                      className="w-4 h-4 rounded border-gray-300 dark:border-gray-700"
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => onTaskEdit(task)}
@@ -468,7 +475,7 @@ export default function MonthView({
                       {task.priority && (
                         <span
                           aria-label={`Priority: ${task.priority}`}
-                          className={`text-[10px] font-bold px-1 rounded flex-shrink-0 ${
+                          className={`text-[10px] font-bold font-landing-mono px-1 rounded flex-shrink-0 ${
                             task.priority === 'high'
                               ? 'bg-black dark:bg-white text-white dark:text-black'
                               : task.priority === 'medium'
@@ -515,7 +522,7 @@ export default function MonthView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPendingDeleteTask({ id: task.id, title: task.title })}
+                    onClick={() => setPendingDeleteTask({ id: task.id, title: task.title, recurrence: task.recurrence })}
                     aria-label={`Delete task: ${task.title}`}
                     className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded text-gray-400 hover:text-gray-900 dark:hover:text-gray-100"
                   >
@@ -532,8 +539,16 @@ export default function MonthView({
         <Suspense fallback={null}>
           <ConfirmDialog
             isOpen={true}
-            title="Delete Task"
-            message={`Are you sure you want to delete "${pendingDeleteTask.title}"? This action cannot be undone.`}
+            title={
+              pendingDeleteTask.recurrence && pendingDeleteTask.recurrence !== 'none'
+                ? 'Delete Recurring Occurrence'
+                : 'Delete Task'
+            }
+            message={
+              pendingDeleteTask.recurrence && pendingDeleteTask.recurrence !== 'none'
+                ? `Delete only this occurrence of "${pendingDeleteTask.title}"? Future occurrences will no longer be generated from it.`
+                : `Are you sure you want to delete "${pendingDeleteTask.title}"? This action cannot be undone.`
+            }
             confirmText="Delete"
             onConfirm={() => {
               onTaskDelete(pendingDeleteTask.id)
@@ -579,7 +594,10 @@ export default function MonthView({
                   onTaskToggle={onTaskToggle}
                   onAddTask={onAddTask}
                   onSelectDay={onSelectDay}
-                  onTaskDelete={(id) => setPendingDeleteTask({ id, title: tasks.find(t => t.id === id)?.title || 'Task' })}
+                  onTaskDelete={(id) => {
+                    const matched = tasks.find(t => t.id === id)
+                    setPendingDeleteTask({ id, title: matched?.title || 'Task', recurrence: matched?.recurrence })
+                  }}
                   sortByPriority={sortByPriority}
                 />
               ))}

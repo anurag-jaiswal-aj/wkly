@@ -47,17 +47,17 @@ const DayColumn = memo(function DayColumn({
       className={`
         w-full sm:w-[320px] md:w-[280px] lg:w-[260px] xl:w-auto xl:min-w-0
         snap-start shrink-0
-        border-r border-gray-200 dark:border-gray-800 xl:border-r-0 last:border-r-0
+        border-r border-landing-border-subtle xl:border-r-0 last:border-r-0
         flex flex-col h-full
-        ${today ? 'bg-gray-50 dark:bg-gray-900' : ''}
-        ${isOver ? 'bg-gray-100 dark:bg-gray-800' : ''}
+        ${today ? 'bg-landing-inset/70' : 'bg-landing-canvas/40'}
+        ${isOver ? 'bg-landing-inset' : ''}
         transition-colors
       `}
     >
-      <div className="p-2.5 sm:p-3 border-b border-gray-200 dark:border-gray-800 flex-shrink-0
-                      bg-white dark:bg-black">
+      <div className="p-2.5 sm:p-3 border-b border-landing-border-subtle flex-shrink-0
+                      bg-landing-card">
         <div className="flex flex-col items-center gap-1">
-          <div className="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400 flex items-center gap-1">
+          <div className="text-[11px] font-landing-mono uppercase tracking-wider text-landing-text-tertiary flex items-center gap-1">
             <span>{format(date, 'EEE')}</span>
             {tasks.length > 0 && (
               <span className="text-[10px] font-medium text-gray-500 dark:text-gray-400">

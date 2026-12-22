@@ -1,14 +1,20 @@
-import { useState, FormEvent, lazy, Suspense } from 'react'
+import { useState, useEffect, useMemo, FormEvent, lazy, Suspense } from 'react'
 import { motion } from 'framer-motion'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/contexts/ToastContext'
 import { supabase } from '@/lib/supabase'
 import { Link, useNavigate } from 'react-router-dom'
 import { isDemoUser } from '@/lib/demoMode'
+import { clearUserLocalData } from '@/utils/accountCleanup'
 import BackupRestoreSection from '@/components/BackupRestoreSection'
+import WorkPreferencesSection from '@/components/WorkPreferencesSection'
 import { useTheme } from '@/hooks/useTheme'
+import { Button, Card } from '@/components/ui'
+import AppShell from '@/components/AppShell'
+import { isEditableElement, type CommandItem } from '@/utils/commandPalette'
 
 const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
+const GlobalCommandPalette = lazy(() => import('@/components/GlobalCommandPalette'))
 
 export default function Settings() {
   const { user, updatePassword, signOut } = useAuth()
@@ -28,6 +34,36 @@ export default function Settings() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleteLoading, setDeleteLoading] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isEditableElement(e.target)) return
+      const isMac = navigator.platform.toUpperCase().includes('MAC')
+      const cmdOrCtrl = isMac ? e.metaKey : e.ctrlKey
+      if (cmdOrCtrl && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCommandPaletteOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
+  const commandPaletteItems = useMemo<CommandItem[]>(
+    () => [
+      { id: 'nav-home', label: 'Open Home', category: 'Navigation', icon: 'home', onExecute: () => navigate('/home') },
+      { id: 'nav-inbox', label: 'Open Inbox', category: 'Navigation', icon: 'inbox', onExecute: () => navigate('/inbox') },
+      { id: 'nav-planner', label: 'Open Planner', category: 'Navigation', icon: 'calendar_view_week', onExecute: () => navigate('/planner') },
+      { id: 'nav-projects', label: 'Open Projects', category: 'Navigation', icon: 'folder', onExecute: () => navigate('/projects') },
+      { id: 'nav-goals', label: 'Open Goals', category: 'Navigation', icon: 'flag', onExecute: () => navigate('/goals') },
+      { id: 'nav-focus', label: 'Start Focus Mode', category: 'Navigation', icon: 'center_focus_strong', onExecute: () => navigate('/focus') },
+      { id: 'nav-insights', label: 'Open Insights', category: 'Navigation', icon: 'analytics', onExecute: () => navigate('/insights') },
+      { id: 'nav-templates', label: 'Open Templates', category: 'Navigation', icon: 'library_books', onExecute: () => navigate('/templates') },
+      { id: 'nav-settings', label: 'Open Settings', category: 'Navigation', icon: 'settings', onExecute: () => navigate('/settings') },
+    ],
+    [navigate]
+  )
 
   const handleEmailUpdate = async (e: FormEvent) => {
     e.preventDefault()
@@ -127,15 +163,7 @@ export default function Settings() {
       toast.showSuccess('Account successfully deleted.')
 
       if (user?.id && typeof window !== 'undefined') {
-        try {
-          window.localStorage.removeItem(`wkly_offline_queue_${user.id}`)
-          window.localStorage.removeItem(`wkly_focus_state_${user.id}`)
-          window.localStorage.removeItem(`wkly_focus_history_${user.id}`)
-          window.localStorage.removeItem(`wkly_outbox_seq_${user.id}`)
-          window.localStorage.removeItem(`wkly_onboarding_seen_${user.id}`)
-        } catch {
-          // Ignore storage errors
-        }
+        clearUserLocalData(user.id, window.localStorage, window.sessionStorage)
       }
 
       // Successfully deleted, now sign out locally
@@ -151,7 +179,11 @@ export default function Settings() {
   }
 
   return (
-    <main className="min-h-screen flex-1 overflow-y-auto bg-white dark:bg-black">
+    <AppShell
+      activeDestination="settings"
+      onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+    >
+    <main className="min-h-screen flex-1 overflow-y-auto bg-landing-canvas font-landing-sans">
       <div className="max-w-2xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -162,52 +194,52 @@ export default function Settings() {
             <div className="flex items-center justify-between mb-4">
               <Link
                 to="/planner"
-                className="inline-flex items-center gap-1.5 min-h-[44px] text-sm text-gray-500 dark:text-gray-400 hover:text-black dark:hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
+                className="inline-flex items-center gap-1.5 min-h-[44px] text-sm text-landing-text-secondary hover:text-landing-text-primary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded-landing-control"
               >
                 <span className="material-symbols-outlined text-base" aria-hidden="true">arrow_back</span>
                 <span>Back to Planner</span>
               </Link>
-              <span className="text-lg font-bold tracking-tight text-black dark:text-white">wkly</span>
+              <span className="text-lg font-bold tracking-tight text-landing-text-primary">wkly</span>
             </div>
-            <h1 className="text-3xl font-light tracking-tight text-gray-900 dark:text-white">
+            <h1 className="text-3xl font-semibold tracking-tight text-landing-text-primary">
               Account Settings
             </h1>
           </div>
 
-          <div className="space-y-10">
+          <div className="space-y-6 sm:space-y-8">
             {/* Appearance Section */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex flex-wrap items-center justify-between gap-4">
+            <Card as="section" padding="none" className="p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-lg font-medium text-gray-900 dark:text-white">Appearance</h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+                <h2 className="text-lg font-semibold tracking-tight text-landing-text-primary">Appearance</h2>
+                <p className="text-sm text-landing-text-secondary mt-0.5">
                   Switch between light and dark mode.
                 </p>
               </div>
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="md"
                 onClick={toggleTheme}
                 aria-pressed={isDark}
                 aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-                className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               >
                 {isDark ? 'Dark Mode' : 'Light Mode'}
-              </button>
-            </section>
+              </Button>
+            </Card>
 
             {/* Email Section */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800">
-              <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">Email Address</h2>
+            <Card as="section" padding="none" className="p-4 sm:p-6">
+              <h2 className="text-lg font-semibold tracking-tight text-landing-text-primary mb-4">Email Address</h2>
               
               <div className="mb-6">
-                <p className="text-sm text-gray-500 mb-1">Current Email</p>
-                <p className="text-md font-medium text-gray-900 dark:text-gray-100 break-all">
+                <p className="text-xs uppercase tracking-wider font-landing-mono text-landing-text-tertiary mb-1">Current Email</p>
+                <p className="text-sm font-medium text-landing-text-primary break-all">
                   {user?.email}
                 </p>
               </div>
 
               <form onSubmit={handleEmailUpdate} className="space-y-4">
                 <div>
-                  <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label htmlFor="email" className="block text-sm font-medium text-landing-text-primary mb-1.5">
                     New Email Address
                   </label>
                   <input
@@ -222,23 +254,24 @@ export default function Settings() {
                   />
                 </div>
                 
-                <button
+                <Button
                   type="submit"
-                  disabled={emailLoading}
-                  className="btn-primary"
+                  variant="primary"
+                  size="md"
+                  isLoading={emailLoading}
                 >
                   {emailLoading ? 'Updating...' : 'Update Email'}
-                </button>
+                </Button>
               </form>
-            </section>
+            </Card>
 
             {/* Password Section */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800">
-              <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">Change Password</h2>
+            <Card as="section" padding="none" className="p-4 sm:p-6">
+              <h2 className="text-lg font-semibold tracking-tight text-landing-text-primary mb-4">Change Password</h2>
               
               <form onSubmit={handlePasswordUpdate} className="space-y-4">
                 <div>
-                  <label htmlFor="newPassword" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label htmlFor="newPassword" className="block text-sm font-medium text-landing-text-primary mb-1.5">
                     New Password
                   </label>
                   <input
@@ -255,7 +288,7 @@ export default function Settings() {
                 </div>
 
                 <div>
-                  <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label htmlFor="confirmPassword" className="block text-sm font-medium text-landing-text-primary mb-1.5">
                     Confirm New Password
                   </label>
                   <input
@@ -271,33 +304,43 @@ export default function Settings() {
                   />
                 </div>
                 
-                <button
+                <Button
                   type="submit"
-                  disabled={passwordLoading}
-                  className="btn-primary"
+                  variant="primary"
+                  size="md"
+                  isLoading={passwordLoading}
                 >
                   {passwordLoading ? 'Updating...' : 'Update Password'}
-                </button>
+                </Button>
               </form>
-            </section>
+            </Card>
 
             <BackupRestoreSection userId={user?.id} />
 
+            <WorkPreferencesSection
+              userId={user?.id ?? null}
+              onSaved={(msg) => toast.showSuccess(msg)}
+            />
+
             {/* Session */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 flex flex-wrap items-center justify-between gap-4">
+            <Card as="section" padding="none" className="p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-lg font-medium text-gray-900 dark:text-white">Session</h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <h2 className="text-lg font-semibold tracking-tight text-landing-text-primary">Session</h2>
+                <p className="text-sm text-landing-text-secondary mt-0.5">
                   Sign out of your account on this device.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={signingOut}
+              <Button
+                variant="secondary"
+                size="md"
+                isLoading={signingOut}
                 onClick={async () => {
                   setSigningOut(true)
                   try {
-                    await signOut()
+                    const { error } = await signOut()
+                    if (error) {
+                      toast.showError('Signed out locally, but remote session revocation failed.')
+                    }
                     navigate('/login', { replace: true })
                   } catch {
                     toast.showError('Failed to sign out. Please try again.')
@@ -305,28 +348,28 @@ export default function Settings() {
                     setSigningOut(false)
                   }
                 }}
-                className="btn-secondary text-sm px-4 py-2 flex-shrink-0 disabled:opacity-50"
+                className="flex-shrink-0"
               >
                 {signingOut ? 'Signing Out...' : 'Sign Out'}
-              </button>
-            </section>
+              </Button>
+            </Card>
 
             {/* Danger Zone */}
-            <section className="bg-white dark:bg-gray-900 rounded-xl p-6 shadow-sm border border-red-100 dark:border-red-900/30">
-              <h2 className="text-lg font-medium text-red-600 dark:text-red-400 mb-2">Danger Zone</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+            <Card as="section" padding="none" className="p-4 sm:p-6 border-rose-200 dark:border-rose-900/50">
+              <h2 className="text-lg font-semibold tracking-tight text-rose-600 dark:text-rose-400 mb-1">Danger Zone</h2>
+              <p className="text-sm text-landing-text-secondary mb-4">
                 Permanently delete your account and all associated data. This action cannot be undone.
               </p>
               
-              <button
-                type="button"
-                disabled={deleteLoading}
-                className="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-not-allowed"
+              <Button
+                variant="danger"
+                size="md"
+                isLoading={deleteLoading}
                 onClick={() => setShowDeleteConfirm(true)}
               >
                 {deleteLoading ? 'Processing...' : 'Delete Account'}
-              </button>
-            </section>
+              </Button>
+            </Card>
           </div>
         </motion.div>
       </div>
@@ -345,6 +388,17 @@ export default function Settings() {
           isLoading={deleteLoading}
         />
       </Suspense>
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <GlobalCommandPalette
+            isOpen={commandPaletteOpen}
+            onClose={() => setCommandPaletteOpen(false)}
+            commands={commandPaletteItems}
+            userId={user?.id}
+          />
+        </Suspense>
+      )}
     </main>
+    </AppShell>
   )
 }

@@ -91,7 +91,7 @@ function createDemoTagAdapter(): TagStoreAdapter {
     },
     async createTag(name: string, color: string) {
       const newTag: Tag = {
-        id: `demo-tag-${Date.now()}`,
+        id: `demo-tag-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         user_id: DEMO_USER_ID,
         name: name.trim(),
         color,

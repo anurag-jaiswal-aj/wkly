@@ -187,35 +187,43 @@ export default function OnboardingTour({ onComplete, isOpen }: OnboardingTourPro
         element.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' })
         
         // Store reference for timeout
-        const el = element;
-        
+        const el = element
         // Wait for scroll
-        setTimeout(function() {
-          const domRect = el.getBoundingClientRect();
-          setHighlightRect(domRect);
-          (el as HTMLElement).style.position = 'relative';
-          (el as HTMLElement).style.zIndex = '10000';
-        }, 150);
+        const t = window.setTimeout(() => {
+          if (cancelled) return
+          const domRect = el.getBoundingClientRect()
+          setHighlightRect(domRect)
+          ;(el as HTMLElement).style.position = 'relative'
+          ;(el as HTMLElement).style.zIndex = '10000'
+        }, 150)
+        timers.push(t)
       } else if (attempts < maxAttempts) {
         attempts++
-        setTimeout(findElement, 150)
+        const t = window.setTimeout(findElement, 150)
+        timers.push(t)
       } else {
         setHighlightRect(null)
       }
     }
-    
+
+    const timers: number[] = []
+    let cancelled = false
+
     if (step.target) {
       // Initial delay to let DOM settle
-      setTimeout(findElement, 50)
+      const t = window.setTimeout(findElement, 50)
+      timers.push(t)
     } else {
       setHighlightRect(null)
     }
-    
+
     // Cleanup function
     return () => {
+      cancelled = true
+      timers.forEach((id) => window.clearTimeout(id))
       if (targetElement) {
-        (targetElement as HTMLElement).style.zIndex = '';
-        (targetElement as HTMLElement).style.position = ''
+        (targetElement as HTMLElement).style.zIndex = ''
+        ;(targetElement as HTMLElement).style.position = ''
       }
     }
   }, [currentStep, isOpen])
@@ -431,20 +439,21 @@ export default function OnboardingTour({ onComplete, isOpen }: OnboardingTourPro
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1, transition: { duration: 0.2 } }}
             exit={{ scale: 0.95, opacity: 0, transition: { duration: 0.15 } }}
-            className="bg-white dark:bg-gray-950 rounded-2xl shadow-2xl w-[calc(100vw-2rem)] max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto p-6 sm:p-8 pointer-events-auto relative"
+            className="bg-landing-card border border-landing-border-strong rounded-landing-window shadow-landing-elevated w-[calc(100vw-2rem)] max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto p-6 sm:p-8 pointer-events-auto relative"
           >
             {/* Close button at top right */}
             <button
+              type="button"
               onClick={handleSkip}
-              className="absolute top-4 right-4 p-2 text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+              className="absolute top-4 right-4 p-2 text-landing-text-muted hover:text-landing-text-primary transition-colors rounded-landing-control hover:bg-landing-inset focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               aria-label="Close tour"
             >
-              <span className="material-symbols-outlined text-xl">close</span>
+              <span className="material-symbols-outlined text-xl" aria-hidden="true">close</span>
             </button>
 
             {/* Icon */}
             <div className="flex justify-center mb-6">
-              <div className="w-20 h-20 rounded-full bg-gray-100 dark:bg-gray-900 flex items-center justify-center">
+              <div className="w-20 h-20 rounded-full bg-landing-inset flex items-center justify-center">
                 <span className="material-symbols-outlined text-5xl" aria-hidden="true">
                   {step.icon}
                 </span>
@@ -453,32 +462,36 @@ export default function OnboardingTour({ onComplete, isOpen }: OnboardingTourPro
 
             {/* Content */}
             <div className="text-center mb-8">
-              <h2 className="text-2xl font-light mb-3">{step.title}</h2>
-              <p className="text-gray-600 dark:text-gray-400 leading-relaxed">
+              <h2 className="text-2xl font-light mb-3 text-landing-text-primary">{step.title}</h2>
+              <p className="text-landing-text-secondary leading-relaxed">
                 {step.description}
               </p>
             </div>
 
             {/* Progress */}
-            <div className="flex justify-center gap-2 mb-6">
-              {steps.map((_, index) => (
+            <div className="mb-6 space-y-2">
+              <div className="flex items-center justify-between text-xs font-landing-mono text-landing-text-tertiary tabular-nums">
+                <span aria-live="polite">
+                  Step {currentStep + 1} of {steps.length}
+                </span>
+                <span>{Math.round(((currentStep + 1) / steps.length) * 100)}%</span>
+              </div>
+              <div
+                className="h-1.5 w-full rounded-full bg-landing-border-subtle overflow-hidden"
+                aria-hidden="true"
+              >
                 <div
-                  key={index}
-                  className={`h-1.5 rounded-full transition-all ${
-                    index === currentStep
-                      ? 'w-8 bg-black dark:bg-white'
-                      : index < currentStep
-                      ? 'w-1.5 bg-gray-400 dark:bg-gray-600'
-                      : 'w-1.5 bg-gray-200 dark:bg-gray-800'
-                  }`}
+                  className="h-full rounded-full bg-black dark:bg-white transition-all duration-200"
+                  style={{ width: `${((currentStep + 1) / steps.length) * 100}%` }}
                 />
-              ))}
+              </div>
             </div>
 
             {/* Actions */}
             <div className="flex gap-3">
               {currentStep > 0 && (
                 <button
+                  type="button"
                   onClick={handlePrevious}
                   className="flex-1 btn-secondary"
                 >
@@ -486,6 +499,7 @@ export default function OnboardingTour({ onComplete, isOpen }: OnboardingTourPro
                 </button>
               )}
               <button
+                type="button"
                 onClick={handleNext}
                 className="flex-1 btn-primary"
               >

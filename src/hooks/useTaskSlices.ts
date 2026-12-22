@@ -378,6 +378,7 @@ export function useTaskSlices({
     }
 
     const loadToday = async () => {
+      let succeeded = false
       try {
         const allRows: RawTaskRow[] = []
         for (let page = 0; page < MAX_SLICE_PAGES; page++) {
@@ -409,12 +410,15 @@ export function useTaskSlices({
             .filter((row) => !deletedTombstonesRef.current.has(row.id))
             .map(hydrateJoinedTask)
         )
+        succeeded = true
       } catch {
         // Degrade gracefully; FocusMode falls back to existing list
       } finally {
         if (!abortController.signal.aborted && todayFetchSeqRef.current === seq) {
-          resolvedTodayKeyRef.current = loadKey
-          setResolvedTodayKey(loadKey)
+          if (succeeded) {
+            resolvedTodayKeyRef.current = loadKey
+            setResolvedTodayKey(loadKey)
+          }
           setFetchingToday(false)
         }
       }

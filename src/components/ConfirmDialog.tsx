@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { useRef } from 'react'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import { Button } from './ui'
 
 interface ConfirmDialogProps {
   isOpen: boolean
@@ -49,40 +50,36 @@ export default function ConfirmDialog({
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}
-          className="bg-white dark:bg-gray-950 rounded-xl shadow-2xl max-w-md w-full p-6"
+          className="bg-landing-card border border-landing-border-strong rounded-landing-window shadow-landing-elevated max-w-md w-full p-4 sm:p-6"
           onClick={(e) => e.stopPropagation()}
         >
-          <h2 id="confirm-dialog-title" className="text-xl font-light mb-2">{title}</h2>
-          <p id="confirm-dialog-message" className="text-sm text-gray-600 dark:text-gray-400 mb-6">
+          <h2 id="confirm-dialog-title" className="text-lg font-semibold tracking-tight text-landing-text-primary mb-2">{title}</h2>
+          <p id="confirm-dialog-message" className="text-sm text-landing-text-secondary mb-6">
             {message}
           </p>
 
           <div className="flex gap-3">
-            <button
+            <Button
               ref={cancelBtnRef}
+              variant="secondary"
+              size="md"
               onClick={onClose}
               disabled={isLoading}
-              className="flex-1 px-4 py-2 rounded border border-gray-300 dark:border-gray-700 
-                       hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 min-h-[40px]"
             >
               {cancelText}
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
               onClick={() => {
                 onConfirm()
               }}
-              disabled={isLoading}
-              className="flex-1 px-4 py-2 rounded bg-gray-900 dark:bg-gray-100 
-                       text-white dark:text-black hover:bg-gray-800 dark:hover:bg-gray-200 
-                       transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+              isLoading={isLoading}
+              className="flex-1 min-h-[40px]"
             >
-              {isLoading ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-white dark:border-black border-t-transparent rounded-full animate-spin" aria-hidden="true"></span>
-                  <span className="sr-only">Loading</span>
-                </>
-              ) : confirmText}
-            </button>
+              {isLoading ? <span className="sr-only">Loading</span> : confirmText}
+            </Button>
           </div>
         </motion.div>
       </motion.div>

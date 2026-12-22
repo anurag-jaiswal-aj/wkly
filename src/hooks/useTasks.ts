@@ -159,6 +159,9 @@ export function useTasks(
       hasFetchErrorRef.current = false
       inFlightReordersRef.current = 0
       needsReorderSyncRef.current = false
+      updateTaskSeqRef.current.clear()
+      inFlightToggles.current.clear()
+      inFlightDeletes.current.clear()
       setHasInitialized(!userId)
       setLoading(Boolean(userId))
       setFetchError(null)
@@ -872,7 +875,7 @@ export function useTasks(
     const activeUserId = userIdRef.current
     if (activeUserId === DEMO_USER_ID && isDemoModeAllowed()) {
       const nowIso = new Date().toISOString()
-      const newId = `demo-task-${Date.now()}`
+      const newId = `demo-task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
       const newTask: Task = {
         ...task,
         id: newId,
@@ -1130,7 +1133,12 @@ export function useTasks(
         setTasks((prev) => detachSubtreeFromList(prev, id))
         sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
       }
-      return { data: targetTask ? { ...targetTask, ...optimisticPatch } : null, error: null }
+      return {
+        data: targetTask
+          ? { ...targetTask, ...optimisticPatch, version: expectedVersion + 1 }
+          : null,
+        error: null,
+      }
     }
 
     const rollbackTask = () => {
@@ -1270,7 +1278,15 @@ export function useTasks(
           return sortTasks([...prevTasks, previousTask])
         })
       }
-      sliceOptionsRef.current?.onSliceTaskUpsert?.(previousTask, { allowLowerVersion: true })
+      const existingSliceTask = sliceOptionsRef.current?.extraTasksRef?.current.find(t => t.id === id)
+      if (
+        !existingSliceTask ||
+        typeof existingSliceTask.version !== 'number' ||
+        typeof previousTask.version !== 'number' ||
+        existingSliceTask.version <= previousTask.version
+      ) {
+        sliceOptionsRef.current?.onSliceTaskUpsert?.(previousTask, { allowLowerVersion: true })
+      }
     }
 
     try {
@@ -1294,6 +1310,10 @@ export function useTasks(
           return { error: null }
         }
         rollbackDelete()
+        if (normalized.kind === 'conflict') {
+          void fetchTasksRef.current({ background: true })
+          sliceOptionsRef.current?.onSliceRefetch?.()
+        }
         onErrorRef.current?.(
           normalized.kind === 'conflict'
             ? 'Task was modified elsewhere. Please refresh.'
@@ -1314,7 +1334,9 @@ export function useTasks(
       onErrorRef.current?.('Failed to delete task.')
       return { error: err }
     } finally {
-      inFlightDeletes.current.delete(id)
+      if (prevUserIdRef.current === opUserId) {
+        inFlightDeletes.current.delete(id)
+      }
     }
   }, [findKnownTask, isTaskInPrimaryScope, setTasks])
 
@@ -1345,16 +1367,22 @@ export function useTasks(
         )
         if (!alreadyExists) {
           const nextReminderTime = calculateNextReminderTime(nextDate, updated.reminder_time)
+          const nextTaskId = `demo-task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
           const nextTask: Task = {
             ...updated,
-            id: `demo-task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            id: nextTaskId,
             date: nextDate,
             completed: false,
             recurrence_parent_id: parentId,
             reminder_time: nextReminderTime,
             reminder_enabled: updated.reminder_enabled ?? Boolean(nextReminderTime),
             created_at: new Date().toISOString(),
-            subtasks: updated.subtasks?.map((st) => ({ ...st, completed: false })),
+            subtasks: updated.subtasks?.map((st, idx) => ({
+              ...st,
+              id: `demo-sub-${nextTaskId}-${idx}`,
+              task_id: nextTaskId,
+              completed: false,
+            })),
           }
           nextAll = [...nextAll, nextTask]
           setTasks((prev) => {
@@ -1395,11 +1423,20 @@ export function useTasks(
     const rollbackToggle = () => {
       if (prevUserIdRef.current !== opUserId || inFlightDeletes.current.has(id)) return
       if (previousTask) {
-        setTasks(prev =>
-          isTaskInPrimaryScope(previousTask)
+        setTasks(prev => {
+          const existing = prev.find(t => t.id === id)
+          if (
+            existing &&
+            typeof existing.version === 'number' &&
+            typeof previousTask.version === 'number' &&
+            existing.version > previousTask.version
+          ) {
+            return prev
+          }
+          return isTaskInPrimaryScope(previousTask)
             ? sortTasks(upsertTaskInList(prev, previousTask, { allowLowerVersion: true }))
             : prev.filter(t => t.id !== id)
-        )
+        })
         const existingSliceTask = sliceOptionsRef.current?.extraTasksRef?.current.find(t => t.id === id)
         if (
           !existingSliceTask ||
@@ -1507,6 +1544,10 @@ export function useTasks(
       if (error) {
         rollbackToggle()
         const normalized = normalizeMutationError(error)
+        if (normalized.kind === 'conflict') {
+          void fetchTasksRef.current({ background: true })
+          sliceOptionsRef.current?.onSliceRefetch?.()
+        }
         onErrorRef.current?.(
           normalized.kind === 'conflict'
             ? 'Task was modified elsewhere. Please refresh.'
@@ -1525,9 +1566,17 @@ export function useTasks(
         }
         setTasks(prev => {
           if (prev.some(t => t.id === id)) {
-            return prev.map(t =>
-              t.id === id ? { ...updatedRow, subtasks: t.subtasks, tags: t.tags } : t
-            )
+            return prev.map(t => {
+              if (t.id !== id) return t
+              if (
+                typeof updatedRow.version === 'number' &&
+                typeof t.version === 'number' &&
+                updatedRow.version < t.version
+              ) {
+                return t
+              }
+              return { ...updatedRow, subtasks: t.subtasks, tags: t.tags }
+            })
           }
           if (isTaskInPrimaryScope(mergedUpdated)) {
             return sortTasks(upsertTaskInList(prev, mergedUpdated))
@@ -1552,7 +1601,9 @@ export function useTasks(
       onErrorRef.current?.('Failed to update task completion.')
       return { error: err }
     } finally {
-      inFlightToggles.current.delete(id)
+      if (prevUserIdRef.current === opUserId) {
+        inFlightToggles.current.delete(id)
+      }
     }
   }, [findKnownTask, isTaskInPrimaryScope, setTasks])
 

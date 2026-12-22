@@ -4,6 +4,8 @@ import { Task } from '@/types'
 import { format, isToday, parseISO } from 'date-fns'
 import { sortTasksByPriority } from '@/utils/priorityUtils'
 import { motion } from 'framer-motion'
+import { Button, Card, Checkbox } from './ui'
+import { isEditableElement } from '@/utils/commandPalette'
 import {
   DEFAULT_FOCUS_DURATIONS,
   finishFocusSession,
@@ -41,6 +43,7 @@ interface FocusModeProps {
   durations?: FocusDurations
   estimates?: Record<string, number>
   onFocusSessionRecorded?: () => void
+  variant?: 'modal' | 'page'
 }
 
 export default function FocusMode({
@@ -55,6 +58,7 @@ export default function FocusMode({
   durations = DEFAULT_FOCUS_DURATIONS,
   estimates = {},
   onFocusSessionRecorded,
+  variant = 'modal',
 }: FocusModeProps) {
   const [retainedPinnedTask, setRetainedPinnedTask] = useState<Task | null>(pinnedTask)
   useEffect(() => {
@@ -168,7 +172,7 @@ export default function FocusMode({
     const storage = typeof window !== 'undefined' ? window.localStorage : null
     const durationSeconds = durations.workSeconds
     recordCompletedFocusSession(storage, getFocusHistoryStorageKey(userId), {
-      id: `focus-hydrated-${pending.state.sessionDate}-${pending.state.pomodoroCount}`,
+      id: `focus-hydrated-${pending.state.sessionDate}-${pending.state.deadlineMs ?? pending.state.pomodoroCount}`,
       date: pending.state.sessionDate,
       completedAtMs: Date.now(),
       durationSeconds,
@@ -301,6 +305,34 @@ export default function FocusMode({
     return () => document.removeEventListener('visibilitychange', handleVisibility)
   }, [advanceTimer])
 
+  // Keyboard shortcuts for Focus Mode timer (Space: Start/Pause, R: Reset, S: Skip)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
+      if (isEditableElement(document.activeElement)) return
+      const key = e.key.toLowerCase()
+      if (e.code === 'Space' || key === ' ') {
+        const active = document.activeElement
+        if (active instanceof HTMLElement && active.closest('button, a, select, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]')) {
+          return
+        }
+        e.preventDefault()
+        const now = Date.now()
+        setTimerState((prev) =>
+          prev.status === 'running' ? pauseFocusTimer(prev, now) : startFocusTimer(prev, now)
+        )
+      } else if (key === 'r') {
+        e.preventDefault()
+        setTimerState((prev) => resetFocusTimer(prev, durations))
+      } else if (key === 's') {
+        e.preventDefault()
+        setTimerState((prev) => skipFocusPhase(prev, durations))
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [durations, setTimerState])
+
   const todayTasks = availableTasks.filter((task) => isToday(parseISO(task.date)))
   const pinnedNonTodayTask =
     effectivePinnedTask && !isToday(parseISO(effectivePinnedTask.date))
@@ -390,8 +422,9 @@ export default function FocusMode({
   const progress = getFocusProgressPercent(timerState, durations)
   const isRunning = timerState.status === 'running'
 
+  const isPage = variant === 'page'
   const dialogRef = useRef<HTMLDivElement>(null)
-  useModalFocusTrap(true, dialogRef, onClose, closeButtonRef)
+  useModalFocusTrap(!isPage, dialogRef, onClose, closeButtonRef)
 
   return (
     <motion.div
@@ -399,10 +432,14 @@ export default function FocusMode({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      role="dialog"
-      aria-modal="true"
+      role={isPage ? undefined : 'dialog'}
+      aria-modal={isPage ? undefined : true}
       aria-labelledby="focus-mode-title"
-      className="fixed inset-0 z-50 bg-white dark:bg-black overflow-y-auto"
+      className={
+        isPage
+          ? 'flex-1 bg-white dark:bg-black overflow-y-auto'
+          : 'fixed inset-0 z-50 bg-white dark:bg-black overflow-y-auto'
+      }
     >
       <div className="max-w-4xl mx-auto p-4 sm:p-8">
         {/* Header */}
@@ -415,25 +452,27 @@ export default function FocusMode({
               {format(new Date(), 'EEEE, MMMM d')}
             </p>
           </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Exit Focus Mode"
-            className="p-2.5 sm:p-3 rounded-full hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-            title="Exit Focus Mode (ESC)"
-          >
-            <svg
-              className="w-5 h-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
+          {!isPage && (
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Exit Focus Mode"
+              className="p-2.5 sm:p-3 rounded-full hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+              title="Exit Focus Mode (ESC)"
             >
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-          </button>
+              <svg
+                className="w-5 h-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            </button>
+          )}
         </div>
 
         {/* Live Region for Timer Announcements */}
@@ -442,7 +481,7 @@ export default function FocusMode({
         </div>
 
         {/* Pomodoro Timer */}
-        <div className="card p-5 sm:p-8 mb-8 text-center">
+        <Card padding="none" className="p-5 sm:p-8 mb-8 text-center">
           <div className="mb-4">
             <span className="inline-block px-3 py-1 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
               {timerState.mode === 'work' ? 'Work Session' : 'Break Time'}
@@ -478,8 +517,8 @@ export default function FocusMode({
                                 setTogglingSubtaskId(null)
                               }
                             }}
-                            className={`w-full flex items-center gap-1.5 text-left text-xs py-1 px-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white disabled:opacity-60 ${
-                              sub.completed ? 'line-through text-gray-400' : 'text-gray-700 dark:text-gray-200'
+                            className={`w-full flex items-center gap-1.5 text-left text-xs min-h-[36px] sm:min-h-0 py-1.5 px-1.5 rounded-landing-control hover:bg-landing-inset transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white disabled:opacity-60 disabled:cursor-not-allowed ${
+                              sub.completed ? 'line-through text-landing-text-muted' : 'text-landing-text-primary'
                             }`}
                           >
                             <span className="material-symbols-outlined text-[14px] flex-shrink-0" aria-hidden="true">
@@ -496,10 +535,16 @@ export default function FocusMode({
             )}
           </div>
 
+          <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-[11px] font-mono text-gray-600 dark:text-gray-300 max-w-full">
+            <span className="uppercase">{timerState.mode === 'work' ? 'Work' : 'Break'}</span>
+            <span>·</span>
+            <span className="truncate">{focusedTask ? focusedTask.title : 'Free Focus'}</span>
+          </div>
+
           <div
             role="timer"
             aria-label="Focus timer remaining"
-            className="text-5xl sm:text-7xl font-light tracking-tight mb-4 font-mono"
+            className="text-5xl sm:text-7xl font-light tracking-tight mb-4 font-landing-mono tabular-nums text-landing-text-primary"
           >
             {formatFocusClock(timerState.remainingMs)}
           </div>
@@ -580,50 +625,54 @@ export default function FocusMode({
               </button>
             )}
           </div>
-        </div>
+          <p className="mt-3 text-[11px] font-mono text-gray-500 dark:text-gray-400">
+            Space: Start / Pause · R: Reset · S: Skip
+          </p>
+        </Card>
 
         {/* Today's Progress */}
         <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-8">
-          <div className="card p-3 sm:p-4 text-center">
-            <div className="text-2xl sm:text-3xl font-light mb-1">{visibleTasks.length}</div>
-            <div className="text-[11px] sm:text-xs text-gray-500 uppercase tracking-wider">
-              Total Tasks
+          <Card padding="none" className="p-3 sm:p-4 text-center">
+            <div className="text-2xl sm:text-3xl font-semibold font-landing-mono tabular-nums text-landing-text-primary mb-1">{visibleTasks.length}</div>
+            <div className="text-[11px] sm:text-xs font-landing-mono text-landing-text-tertiary uppercase tracking-normal sm:tracking-wider">
+              Total<span className="hidden sm:inline"> Tasks</span>
             </div>
-          </div>
-          <div className="card p-3 sm:p-4 text-center">
-            <div className="text-2xl sm:text-3xl font-light mb-1">{completedTasks.length}</div>
-            <div className="text-[11px] sm:text-xs text-gray-500 uppercase tracking-wider">
+          </Card>
+          <Card padding="none" className="p-3 sm:p-4 text-center">
+            <div className="text-2xl sm:text-3xl font-semibold font-landing-mono tabular-nums text-landing-text-primary mb-1">{completedTasks.length}</div>
+            <div className="text-[11px] sm:text-xs font-landing-mono text-landing-text-tertiary uppercase tracking-normal sm:tracking-wider">
               Completed
             </div>
-          </div>
-          <div className="card p-3 sm:p-4 text-center">
-            <div className="text-2xl sm:text-3xl font-light mb-1">{pendingTasks.length}</div>
-            <div className="text-[11px] sm:text-xs text-gray-500 uppercase tracking-wider">
+          </Card>
+          <Card padding="none" className="p-3 sm:p-4 text-center">
+            <div className="text-2xl sm:text-3xl font-semibold font-landing-mono tabular-nums text-landing-text-primary mb-1">{pendingTasks.length}</div>
+            <div className="text-[11px] sm:text-xs font-landing-mono text-landing-text-tertiary uppercase tracking-normal sm:tracking-wider">
               Remaining
             </div>
-          </div>
+          </Card>
         </div>
 
         {/* Today's Tasks */}
-        <div className="card p-4 sm:p-6">
-          <h2 className="text-lg font-medium mb-4">Today's Tasks</h2>
+        <Card padding="none" className="p-4 sm:p-6">
+          <h2 className="text-lg font-semibold tracking-tight text-landing-text-primary mb-4">Today's Tasks</h2>
 
           {visibleTasks.length === 0 ? (
             tasksLoading ? (
-              <div role="status" className="text-center py-12 text-gray-500">
+              <div role="status" className="text-center py-12 text-landing-text-secondary">
                 <p className="text-sm">Loading today's tasks...</p>
               </div>
             ) : (
-              <div className="text-center py-12 text-gray-500">
+              <div className="text-center py-12 text-landing-text-secondary">
                 <p className="text-sm">No tasks scheduled for today</p>
-                <p className="text-xs mt-1">Enjoy your free time or add tasks in the planner</p>
-                <button
-                  type="button"
+                <p className="text-xs mt-1 text-landing-text-tertiary">Enjoy your free time or add tasks in the planner</p>
+                <Button
+                  variant="secondary"
+                  size="xs"
                   onClick={onClose}
-                  className="btn-secondary mt-4 text-xs px-3 py-1.5"
+                  className="mt-4 min-h-[36px] sm:min-h-0"
                 >
                   Back to Planner
-                </button>
+                </Button>
               </div>
             )
           ) : (
@@ -646,9 +695,9 @@ export default function FocusMode({
                               : 'bg-gray-50 dark:bg-gray-950 border-gray-200 dark:border-gray-800 hover:bg-gray-100 dark:hover:bg-gray-900'
                           }`}
                         >
-                          <button
-                            type="button"
-                            onClick={async () => {
+                          <Checkbox
+                            checked={false}
+                            onCheckedChange={async () => {
                               const result = await onToggle(task.id)
                               const failed = Boolean(
                                 result && typeof result === 'object' && 'error' in result && result.error
@@ -674,9 +723,6 @@ export default function FocusMode({
                               }
                             }}
                             aria-label={`Mark "${task.title}" as complete`}
-                            aria-checked={false}
-                            role="checkbox"
-                            className="relative w-5 h-5 rounded border-2 border-gray-400 dark:border-gray-600 flex-shrink-0 hover:border-gray-900 dark:hover:border-gray-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white after:absolute after:-inset-1.5 after:content-['']"
                           />
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2">
@@ -709,11 +755,16 @@ export default function FocusMode({
                           </div>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
                               setTimerState((prev) =>
                                 selectFocusTask(prev, isFocused ? null : task.id)
                               )
-                            }
+                              setStatusAnnouncement(
+                                isFocused
+                                  ? `Cleared focus task "${task.title}".`
+                                  : `Now focusing on "${task.title}".`
+                              )
+                            }}
                             aria-pressed={isFocused}
                             aria-label={
                               isFocused
@@ -747,9 +798,9 @@ export default function FocusMode({
                         key={task.id}
                         className="flex items-center gap-3 p-3 sm:p-4 rounded-lg bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800"
                       >
-                        <button
-                          type="button"
-                          onClick={async () => {
+                        <Checkbox
+                          checked={true}
+                          onCheckedChange={async () => {
                             const result = await onToggle(task.id)
                             const failed = Boolean(
                               result && typeof result === 'object' && 'error' in result && result.error
@@ -760,21 +811,7 @@ export default function FocusMode({
                             )
                           }}
                           aria-label={`Mark "${task.title}" as incomplete`}
-                          aria-checked={true}
-                          role="checkbox"
-                          className="relative w-5 h-5 rounded border-2 border-gray-900 dark:border-gray-100 bg-gray-900 dark:bg-gray-100 flex items-center justify-center flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white after:absolute after:-inset-1.5 after:content-['']"
-                        >
-                          <svg
-                            className="w-3.5 h-3.5 text-white dark:text-black"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                            aria-hidden="true"
-                          >
-                            <path d="M20 6L9 17l-5-5" />
-                          </svg>
-                        </button>
+                        />
                         <span className="flex-1 min-w-0 line-through text-gray-500 break-words">
                           {task.title}
                         </span>
@@ -785,7 +822,7 @@ export default function FocusMode({
               )}
             </div>
           )}
-        </div>
+        </Card>
       </div>
     </motion.div>
   )

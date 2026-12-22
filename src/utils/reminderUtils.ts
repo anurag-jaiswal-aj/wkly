@@ -145,6 +145,30 @@ export function parseReminderHour(reminderTime: string | null | undefined): numb
 }
 
 /**
+ * Extracts local wall-clock "HH:mm" from an ISO timestamp or legacy time string.
+ * Returns undefined if the reminder time is missing or invalid.
+ */
+export function formatReminderLocalHHMM(
+  reminderTime: string | null | undefined
+): string | undefined {
+  if (!reminderTime || typeof reminderTime !== 'string') return undefined
+  const trimmed = reminderTime.trim()
+  if (!trimmed) return undefined
+
+  if (trimmed.includes('T')) {
+    const parsed = new Date(trimmed)
+    if (!isNaN(parsed.getTime())) {
+      const pad = (n: number) => n.toString().padStart(2, '0')
+      return `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
+    }
+    return undefined
+  }
+
+  const normalized = normalizeTimeString(trimmed)
+  return normalized ? normalized.slice(0, 5) : undefined
+}
+
+/**
  * Safely parses a task's date and reminder_time into a valid JavaScript Date object in local time.
  * Handles full ISO timestamps as well as time strings ("HH:mm", "H:mm"),
  * preventing double-ISO concatenation crashes.
