@@ -15,7 +15,7 @@
 
 ## 2. Interaction & Synchronization Verification
 - Verified in Playwright: toggling *Q4 infrastructure budget model* in **Day** view (`aria-checked="true"`) immediately persisted across **Month** (`aria-checked="true"`) and **Week** (`aria-checked="true"`) views.
-- All 9 required screenshots saved under [`docs/landing-page-audit/screenshots/milestone-11-36/`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-36/).
+- All 9 required screenshots saved under [`docs/landing-page-audit/screenshots/milestone-11-36/`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-36/).
 
 ## 3. Responsive & Theme Verification
 - **8-Viewport Check** (`1920×1080`, `1440×900`, `1366×768`, `1024×768`, `768×1024`, `430×932`, `375×812`, `320×720`): **0 horizontal overflow**, **0 console errors**.

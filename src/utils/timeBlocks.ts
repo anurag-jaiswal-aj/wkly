@@ -161,13 +161,13 @@ export function findNextFreeSlot(
   durationMinutes: number,
   preferredStartMinutes = 540,
   excludeBlockId?: string
-): number {
+): number | null {
   const dur = Math.max(5, Math.min(480, Math.round(durationMinutes)))
   const dayBlocks = blocks
     .filter((b) => b.date === date && b.id !== excludeBlockId)
     .sort((a, b) => a.startMinutes - b.startMinutes)
 
-  let candidate = Math.max(0, Math.min(1439 - dur, Math.round(preferredStartMinutes)))
+  let candidate = Math.max(0, Math.min(1440 - dur, Math.round(preferredStartMinutes)))
   for (const b of dayBlocks) {
     const bEnd = b.startMinutes + b.durationMinutes
     if (candidate + dur <= b.startMinutes) {
@@ -177,7 +177,10 @@ export function findNextFreeSlot(
       candidate = bEnd
     }
   }
-  return Math.max(0, Math.min(1439, candidate))
+  if (candidate + dur > 1440) {
+    return null
+  }
+  return candidate
 }
 
 export function updateTimeBlock(

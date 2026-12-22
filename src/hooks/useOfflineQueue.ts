@@ -301,7 +301,7 @@ export function applyRebaseToQueue(
       ? (targetItem.data as Record<string, unknown>)
       : {}
   const oldExpectedVersion =
-    typeof targetData.p_expected_version === 'number' ? targetData.p_expected_version : newExpectedVersion
+    typeof targetData.p_expected_version === 'number' ? targetData.p_expected_version : 1
   const versionShift = newExpectedVersion - oldExpectedVersion
 
   return queue.map((item, idx) => {
@@ -341,6 +341,25 @@ export function applyRebaseToQueue(
     }
     return item
   })
+}
+
+/**
+ * Pure helper that merges a replay progress snapshot with any items concurrently
+ * enqueued into `currentQueue` after the replay began (`!snapshotIds.has(item.id)`).
+ * Preserves deterministic replay ordering and applies any `idRemap` / `versionDelta`
+ * translations to newly enqueued items so progress or unmount writes never drop them.
+ */
+export function mergeReplaySnapshotWithConcurrent(
+  snapshot: OfflineQueueItem[],
+  currentQueue: OfflineQueueItem[],
+  snapshotIds: Set<string>,
+  idRemap: Map<string, string>,
+  versionDelta: Map<string, number>
+): OfflineQueueItem[] {
+  const concurrentlyAdded = currentQueue
+    .filter((item) => !snapshotIds.has(item.id))
+    .map((item) => applyReplayTranslationsToItem(item, idRemap, versionDelta))
+  return concurrentlyAdded.length > 0 ? [...snapshot, ...concurrentlyAdded] : snapshot
 }
 
 export async function replayOfflineQueue(
@@ -475,6 +494,22 @@ export function useOfflineQueue(
   )
   const [queue, setQueue] = useState<OfflineQueueItem[]>([])
   const [isSyncing, setIsSyncing] = useState(false)
+  const [storageError, setStorageError] = useState<string | null>(null)
+
+  const persistQueueSnapshot = useCallback((key: string, items: OfflineQueueItem[]): boolean => {
+    try {
+      localStorage.setItem(key, JSON.stringify(items))
+      if (isMountedRef.current && storageKeyRef.current === key) {
+        setStorageError(null)
+      }
+      return true
+    } catch {
+      if (isMountedRef.current && storageKeyRef.current === key) {
+        setStorageError('Unable to persist offline changes. Storage may be full or restricted.')
+      }
+      return false
+    }
+  }, [])
 
   const hasHydratedRef = useRef(false)
   const hydratedKeyRef = useRef<string | null>(null)
@@ -512,13 +547,16 @@ export function useOfflineQueue(
     }
     if (!storageKey) {
       setQueue([])
+      setStorageError(null)
       return
     }
     try {
       const savedQueue = localStorage.getItem(storageKey)
       setQueue(parseOfflineQueue(savedQueue))
+      setStorageError(null)
     } catch {
       setQueue([])
+      setStorageError('Unable to read saved offline changes from browser storage.')
     } finally {
       hasHydratedRef.current = true
       hydratedKeyRef.current = storageKey
@@ -528,12 +566,8 @@ export function useOfflineQueue(
   // Save queue to localStorage only after hydration for the matching storageKey
   useEffect(() => {
     if (!hasHydratedRef.current || !storageKey || hydratedKeyRef.current !== storageKey) return
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(queue))
-    } catch {
-      // Ignore quota / restricted storage errors
-    }
-  }, [queue, storageKey])
+    persistQueueSnapshot(storageKey, queue)
+  }, [queue, storageKey, persistQueueSnapshot])
 
   // Monitor online/offline status
   useEffect(() => {
@@ -559,6 +593,7 @@ export function useOfflineQueue(
     const opStorageEpoch = storageEpochRef.current
     const snapshotIds = new Set(queueRef.current.map((i) => i.id))
     let lastPersistedSnapshot = queueRef.current
+    let lastProgressRemap = new Map<string, string>()
     syncingRef.current = true
     setIsSyncing(true)
 
@@ -567,14 +602,18 @@ export function useOfflineQueue(
         queueRef.current,
         executor,
         () => !isMountedRef.current || storageEpochRef.current !== opStorageEpoch || storageKeyRef.current !== activeKey,
-        (snapshot) => {
+        (snapshot, idRemapObj) => {
           lastPersistedSnapshot = snapshot
+          lastProgressRemap = new Map(Object.entries(idRemapObj))
           if (storageEpochRef.current === opStorageEpoch && storageKeyRef.current === activeKey) {
-            try {
-              localStorage.setItem(activeKey, JSON.stringify(snapshot))
-            } catch {
-              // Ignore storage quota errors
-            }
+            const merged = mergeReplaySnapshotWithConcurrent(
+              snapshot,
+              queueRef.current,
+              snapshotIds,
+              lastProgressRemap,
+              new Map()
+            )
+            persistQueueSnapshot(activeKey, merged)
           }
         }
       )
@@ -588,11 +627,14 @@ export function useOfflineQueue(
       const deltaMap = new Map(Object.entries(result.versionDelta))
 
       if (!isMountedRef.current) {
-        try {
-          localStorage.setItem(activeKey, JSON.stringify(lastPersistedSnapshot))
-        } catch {
-          // Ignore storage quota errors
-        }
+        const merged = mergeReplaySnapshotWithConcurrent(
+          lastPersistedSnapshot,
+          queueRef.current,
+          snapshotIds,
+          idRemapMap.size > 0 ? idRemapMap : lastProgressRemap,
+          deltaMap
+        )
+        persistQueueSnapshot(activeKey, merged)
         return
       }
 
@@ -602,18 +644,23 @@ export function useOfflineQueue(
 
       // Preserve and translate any items concurrently enqueued while replay was in flight
       setQueue((prev) => {
-        const concurrentlyAdded = prev
-          .filter((item) => !snapshotIds.has(item.id))
-          .map((item) => applyReplayTranslationsToItem(item, idRemapMap, deltaMap))
-
+        const merged = mergeReplaySnapshotWithConcurrent(
+          result.remaining,
+          prev,
+          snapshotIds,
+          idRemapMap,
+          deltaMap
+        )
         const didMutate =
           result.succeededIds.length > 0 ||
           result.transientFailedIds.length > 0 ||
           result.permanentFailedIds.length > 0 ||
-          concurrentlyAdded.length > 0 ||
+          merged.length !== result.remaining.length ||
           idRemapMap.size > 0
 
-        return didMutate ? [...result.remaining, ...concurrentlyAdded] : prev
+        const next = didMutate ? merged : prev
+        queueRef.current = next
+        return next
       })
     } catch (error) {
       console.error('Error syncing offline queue:', error)
@@ -623,7 +670,7 @@ export function useOfflineQueue(
         setIsSyncing(false)
       }
     }
-  }, [executor])
+  }, [executor, persistQueueSnapshot])
 
   useEffect(() => {
     if (retryTimerRef.current) {
@@ -651,8 +698,11 @@ export function useOfflineQueue(
   }, [isOnline, isSyncing, storageKey, queue, syncQueue])
 
   const addToQueue = useCallback((item: Omit<OfflineQueueItem, 'id' | 'timestamp'>) => {
-    if (!storageKeyRef.current) return
-    setQueue((prev) => enqueueOfflineItem(prev, item))
+    const activeKey = storageKeyRef.current
+    if (!activeKey) return
+    const next = enqueueOfflineItem(queueRef.current, item)
+    queueRef.current = next
+    setQueue(next)
   }, [])
 
   const clearQueue = useCallback(() => {
@@ -724,5 +774,6 @@ export function useOfflineQueue(
     pendingCount,
     failedCount,
     conflictCount,
+    storageError,
   }
 }

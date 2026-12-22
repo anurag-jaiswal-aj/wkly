@@ -161,8 +161,7 @@ test.describe('Drag and drop E2E verification', () => {
     // Switch to Day view
     const dayBtn = page.locator('button[aria-label="Day view"]')
     await dayBtn.click()
-    await expect(dayBtn).toHaveClass(/bg-white|dark:bg-black/)
-    await page.waitForTimeout(200)
+    await expect(dayBtn).toHaveAttribute('aria-pressed', 'true')
 
     // Locate 9am task drag handle
     const handle = page.locator('button[data-task-id="day-task-slot-move"]')
@@ -195,15 +194,16 @@ test.describe('Drag and drop E2E verification', () => {
   })
 
   test('Test 4: MonthView drag: moves a task between calendar days and asserts date updated', async ({ page }) => {
-    const today = new Date()
-    const todayStr = format(today, 'yyyy-MM-dd')
+    const monday = startOfWeek(new Date(), { weekStartsOn: 1 })
+    // Pin to Wednesday so ArrowRight always lands on Thursday inside the MonthView row
+    const wedStr = format(addDays(monday, 2), 'yyyy-MM-dd')
 
     const initialTasks: utils.InMemTask[] = [
       {
         id: 'month-task-day-move',
         user_id: 'e2e-user',
         title: 'Month Moving Task',
-        date: todayStr,
+        date: wedStr,
         completed: false,
         order_index: 0,
         created_at: new Date().toISOString(),
@@ -229,7 +229,7 @@ test.describe('Drag and drop E2E verification', () => {
     await page.keyboard.press('Space')
     await page.waitForTimeout(100)
 
-    // Move right to next day cell
+    // Move right to next day cell (Wednesday -> Thursday)
     await page.keyboard.press('ArrowRight')
     await page.waitForTimeout(100)
 
@@ -242,7 +242,7 @@ test.describe('Drag and drop E2E verification', () => {
       const state = utils.getPageState(page)
       const task = state?.tasks.find(t => t.id === 'month-task-day-move')
       expect(task?.date).toBeTruthy()
-      expect(task?.date).not.toBe(todayStr)
+      expect(task?.date).not.toBe(wedStr)
     }).toPass({ timeout: 5000 })
 
     // Assert DOM updated: moved task item remains visible in MonthView

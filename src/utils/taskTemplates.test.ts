@@ -97,4 +97,9 @@ assertEqual(plan[0].estimatedMinutes, 45, 'Estimate preserved')
 assertEqual(plan[1].resolvedDate, '2026-12-18', 'Step 2 resolves dayOffset=2')
 console.log('[PASS] 3. Instantiation plan: fresh order, reset completion, dayOffset, and estimates')
 
-console.log('\nAll 3 task templates tests passed!')
+// 4. Invalid / empty target date returns empty plan instead of throwing RangeError
+assertEqual(buildTemplateInstantiationPlan(multiStep, '', [], []).length, 0, 'Empty target date returns []')
+assertEqual(buildTemplateInstantiationPlan(multiStep, 'not-a-date', [], []).length, 0, 'Invalid target date returns []')
+console.log('[PASS] 4. Empty or invalid target date returns empty plan safely')
+
+console.log('\nAll 4 task templates tests passed!')

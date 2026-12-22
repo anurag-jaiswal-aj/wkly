@@ -5,8 +5,17 @@ export interface ParsedTask {
   date: string
   hasExplicitDate?: boolean
   time?: string
+  durationMinutes?: number
   priority?: 'low' | 'medium' | 'high'
   description?: string
+}
+
+export function formatParsedDuration(minutes: number): string {
+  const rounded = Math.round(minutes)
+  if (rounded < 60) return `${rounded}m`
+  const h = Math.floor(rounded / 60)
+  const m = rounded % 60
+  return m === 0 ? `${h}h` : `${h}h ${m}m`
 }
 
 const PRIORITY_KEYWORDS = {
@@ -45,6 +54,7 @@ export function parseNaturalLanguage(input: string): ParsedTask {
   let date = format(new Date(), 'yyyy-MM-dd')
   let hasExplicitDate = false
   let time: string | undefined
+  let durationMinutes: number | undefined
   let priority: 'low' | 'medium' | 'high' | undefined
   let description: string | undefined
 
@@ -73,19 +83,51 @@ export function parseNaturalLanguage(input: string): ParsedTask {
   const timeMatch = remainingText.match(timeRegex)
   if (timeMatch) {
     let hours = parseInt(timeMatch[1] || timeMatch[4] || timeMatch[7])
-    const minutes = timeMatch[2] || timeMatch[5] || timeMatch[8] || '00'
+    const minutesStr = timeMatch[2] || timeMatch[5] || timeMatch[8] || '00'
+    const minutesNum = parseInt(minutesStr)
     const meridiem = (timeMatch[3] || timeMatch[6] || timeMatch[9] || '').toLowerCase()
 
-    if (meridiem === 'pm' && hours < 12) hours += 12
-    if (meridiem === 'am' && hours === 12) hours = 0
+    if (meridiem) {
+      if (hours >= 1 && hours <= 12) {
+        if (meridiem === 'pm' && hours < 12) hours += 12
+        if (meridiem === 'am' && hours === 12) hours = 0
+      } else {
+        hours = -1
+      }
+    }
 
-    time = `${hours.toString().padStart(2, '0')}:${minutes}`
-    remainingText = remainingText.replace(timeMatch[0], ' ').trim()
+    if (hours >= 0 && hours <= 23 && minutesNum >= 0 && minutesNum <= 59) {
+      time = `${hours.toString().padStart(2, '0')}:${minutesStr.padStart(2, '0')}`
+      remainingText = remainingText.replace(timeMatch[0], ' ').trim()
+    }
   }
 
-  // Extract date from keywords (tomorrow, friday, etc.)
+  // Extract duration (e.g. "1h 30m", "1h30m", "1.5h", "2 hours", "60m", "45 mins", "for 30 minutes")
+  const compoundDurationRegex = /(?:\bfor\s+)?\b(\d+)\s*(?:h|hr|hrs|hour|hours)\s*(\d+)\s*(?:m|min|mins|minute|minutes)\b/i
+  const compoundMatch = remainingText.match(compoundDurationRegex)
+  if (compoundMatch) {
+    const total = parseInt(compoundMatch[1], 10) * 60 + parseInt(compoundMatch[2], 10)
+    if (total > 0 && total <= 480) {
+      durationMinutes = total
+      remainingText = remainingText.replace(compoundMatch[0], ' ').trim()
+    }
+  } else {
+    const singleDurationRegex = /(?:\bfor\s+)?\b(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|min|m)\b/i
+    const singleMatch = remainingText.match(singleDurationRegex)
+    if (singleMatch) {
+      const value = parseFloat(singleMatch[1])
+      const unit = singleMatch[2].toLowerCase()
+      const total = unit.startsWith('h') ? Math.round(value * 60) : Math.round(value)
+      if (Number.isFinite(total) && total > 0 && total <= 480) {
+        durationMinutes = total
+        remainingText = remainingText.replace(singleMatch[0], ' ').trim()
+      }
+    }
+  }
+
+  // Extract date from keywords (tomorrow, friday, etc.), stripping an immediately preceding preposition
   for (const [keyword, getDate] of Object.entries(DAY_KEYWORDS)) {
-    const regex = new RegExp(`\\b${keyword}\\b`, 'gi')
+    const regex = new RegExp(`(?:\\b(?:on|by|for)\\s+)?\\b${keyword}\\b`, 'gi')
     if (regex.test(remainingText)) {
       date = format(getDate(), 'yyyy-MM-dd')
       hasExplicitDate = true
@@ -95,7 +137,7 @@ export function parseNaturalLanguage(input: string): ParsedTask {
   }
 
   // Extract date from patterns (MM/DD, YYYY-MM-DD, etc.)
-  if (date === format(new Date(), 'yyyy-MM-dd')) {
+  if (!hasExplicitDate) {
     for (const pattern of DATE_PATTERNS) {
       const match = remainingText.match(pattern)
       if (match) {
@@ -103,11 +145,18 @@ export function parseNaturalLanguage(input: string): ParsedTask {
           let parsedDate: Date | null = null
 
           if (pattern === DATE_PATTERNS[0]) {
-            // MM/DD or MM/DD/YYYY
+            // MM/DD or MM/DD/YYYY (reject calendar rollovers like 02/31 -> 03/03)
             const month = parseInt(match[1])
             const day = parseInt(match[2])
             const year = match[3] ? parseInt(match[3]) : new Date().getFullYear()
-            parsedDate = new Date(year, month - 1, day)
+            const candidate = new Date(year, month - 1, day)
+            if (
+              candidate.getFullYear() === year &&
+              candidate.getMonth() === month - 1 &&
+              candidate.getDate() === day
+            ) {
+              parsedDate = candidate
+            }
           } else if (pattern === DATE_PATTERNS[1]) {
             // YYYY-MM-DD
             parsedDate = parseISO(match[0])
@@ -139,13 +188,13 @@ export function parseNaturalLanguage(input: string): ParsedTask {
   if (/\bnext\s+week\b/i.test(remainingText)) {
     date = format(addDays(new Date(), 7), 'yyyy-MM-dd')
     hasExplicitDate = true
-    remainingText = remainingText.replace(/\bnext\s+week\b/gi, '').trim()
+    remainingText = remainingText.replace(/(?:\b(?:on|by|for)\s+)?\bnext\s+week\b/gi, '').trim()
   }
 
-  // Clean up common prepositions
+  // Normalize whitespace and trim dangling trailing prepositions only (preserve in-title phrases like "Go to gym")
   remainingText = remainingText
-    .replace(/\b(on|at|for|to|by)\b/gi, '')
     .replace(/\s+/g, ' ')
+    .replace(/\s+\b(?:on|at|for|to|by)\s*$/i, '')
     .trim()
 
   // What's left is the title (and possibly description)
@@ -156,6 +205,7 @@ export function parseNaturalLanguage(input: string): ParsedTask {
     date,
     hasExplicitDate,
     time,
+    durationMinutes,
     priority,
     description
   }
@@ -164,10 +214,11 @@ export function parseNaturalLanguage(input: string): ParsedTask {
 export function getParseExamples(): string[] {
   return [
     'Buy milk tomorrow',
-    'Team meeting Friday at 2pm',
+    'Finish portfolio tomorrow high priority 60m',
+    'Team meeting Friday at 2pm 45m',
     'Submit report by Monday high priority',
-    'Dentist appointment 02/15 at 10am',
-    'Workout today at 6am',
+    'Dentist appointment 02/15 at 10am 1h',
+    'Workout today at 6am 30 min',
     'Call mom in 3 days',
     'Project deadline next week urgent'
   ]

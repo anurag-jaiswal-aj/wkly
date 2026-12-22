@@ -9,6 +9,7 @@ import {
   formatFocusedDuration,
   getDailyBarHeights,
 } from '@/utils/statsUtils'
+import { Card } from './ui'
 
 interface StatsPanelProps {
   tasks: Task[]
@@ -44,7 +45,7 @@ export default function StatsPanel({
     taskStats.totalWeekTasks === 0 && focusStats.sessionsCompleted === 0
 
   return (
-    <div className="border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-black">
+    <div className="border-b border-landing-border-subtle bg-landing-canvas">
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6">
         <button
           type="button"
@@ -76,71 +77,71 @@ export default function StatsPanel({
             >
               <div className="pb-6 pt-2">
                 {isEmptyWeek ? (
-                  <div className="card p-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                  <Card padding="lg" className="text-center text-sm text-landing-text-secondary">
                     No tasks or focus sessions recorded for this week yet.
-                  </div>
+                  </Card>
                 ) : (
                   <>
                     {/* Metrics Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-4">
                       {/* Completion Rate */}
-                      <div className="card p-3 sm:p-4" data-testid="stats-completion-rate">
-                        <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
+                      <Card padding="none" className="p-3 sm:p-4" data-testid="stats-completion-rate">
+                        <div className="text-[11px] font-landing-mono text-landing-text-tertiary uppercase tracking-wider mb-1">
                           Completion Rate
                         </div>
-                        <div className="text-2xl font-light tabular-nums">{taskStats.completionRate}%</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        <div className="text-2xl font-semibold tracking-tight font-landing-mono tabular-nums text-landing-text-primary">{taskStats.completionRate}%</div>
+                        <div className="text-xs text-landing-text-secondary mt-1">
                           {taskStats.completedWeekTasks} of {taskStats.totalWeekTasks} tasks
                           {taskStats.highPriorityTotal > 0 && (
                             <span> · {taskStats.highPriorityCompleted}/{taskStats.highPriorityTotal} high</span>
                           )}
                         </div>
-                      </div>
+                      </Card>
 
                       {/* Average Tasks Per Day */}
-                      <div className="card p-3 sm:p-4" data-testid="stats-avg-tasks">
-                        <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
+                      <Card padding="none" className="p-3 sm:p-4" data-testid="stats-avg-tasks">
+                        <div className="text-[11px] font-landing-mono text-landing-text-tertiary uppercase tracking-wider mb-1">
                           Avg Tasks / Day
                         </div>
-                        <div className="text-2xl font-light tabular-nums">{taskStats.avgTasksPerDay}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        <div className="text-2xl font-semibold tracking-tight font-landing-mono tabular-nums text-landing-text-primary">{taskStats.avgTasksPerDay}</div>
+                        <div className="text-xs text-landing-text-secondary mt-1">
                           {taskStats.recurringTotalCount > 0
                             ? `${taskStats.recurringCompletedCount}/${taskStats.recurringTotalCount} recurring`
                             : 'this week'}
                         </div>
-                      </div>
+                      </Card>
 
                       {/* Focus Time */}
-                      <div className="card p-3 sm:p-4" data-testid="stats-focus-time">
-                        <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
+                      <Card padding="none" className="p-3 sm:p-4" data-testid="stats-focus-time">
+                        <div className="text-[11px] font-landing-mono text-landing-text-tertiary uppercase tracking-wider mb-1">
                           Focus Time
                         </div>
-                        <div className="text-2xl font-light tabular-nums">{focusStats.formattedDuration}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        <div className="text-2xl font-semibold tracking-tight font-landing-mono tabular-nums text-landing-text-primary">{focusStats.formattedDuration}</div>
+                        <div className="text-xs text-landing-text-secondary mt-1">
                           {focusStats.sessionsCompleted}{' '}
                           {focusStats.sessionsCompleted === 1 ? 'session' : 'sessions'} · this browser
                         </div>
-                      </div>
+                      </Card>
 
                       {/* Streak */}
-                      <div className="card p-3 sm:p-4" data-testid="stats-streak">
-                        <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
+                      <Card padding="none" className="p-3 sm:p-4" data-testid="stats-streak">
+                        <div className="text-[11px] font-landing-mono text-landing-text-tertiary uppercase tracking-wider mb-1">
                           Active Streak
                         </div>
-                        <div className="text-2xl font-light tabular-nums">
+                        <div className="text-2xl font-semibold tracking-tight font-landing-mono tabular-nums text-landing-text-primary">
                           {taskStats.streak} {taskStats.streak === 1 ? 'day' : 'days'}
                         </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">in loaded view</div>
-                      </div>
+                        <div className="text-xs text-landing-text-secondary mt-1">in loaded view</div>
+                      </Card>
                     </div>
 
                     {/* Daily Breakdown Bar Chart */}
-                    <div className="card p-3 sm:p-4">
-                      <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">
+                    <Card padding="none" className="p-3 sm:p-4 mb-4">
+                      <div className="text-[11px] font-landing-mono text-landing-text-tertiary uppercase tracking-wider mb-3">
                         Daily Breakdown
                       </div>
                       <div
-                        className="flex items-end justify-between gap-1.5 sm:gap-2 h-24"
+                        className="flex items-end justify-between gap-1 sm:gap-2 h-24"
                         role="list"
                         aria-label="Weekly daily task completion breakdown"
                       >
@@ -153,12 +154,12 @@ export default function StatsPanel({
                               key={idx}
                               role="listitem"
                               aria-label={`${format(day.date, 'EEEE')}: ${day.completed} of ${day.total} tasks completed`}
-                              className="flex-1 flex flex-col items-center gap-1"
+                              className="flex-1 min-w-0 flex flex-col items-center gap-1"
                             >
                               <div className="w-full h-16 flex flex-col justify-end relative" aria-hidden="true">
                                 <div
                                   style={{ height: `${outerHeightPercent}%` }}
-                                  className="w-full bg-gray-200 dark:bg-gray-800 rounded-t transition-all duration-300 relative overflow-hidden"
+                                  className="w-full bg-landing-inset border border-landing-border-subtle rounded-t transition-all duration-300 relative overflow-hidden"
                                 >
                                   <div
                                     style={{ height: `${completedInnerPercent}%` }}
@@ -166,22 +167,22 @@ export default function StatsPanel({
                                   />
                                 </div>
                               </div>
-                              <div className="text-xs text-gray-500 dark:text-gray-400">
+                              <div className="text-[11px] sm:text-xs font-landing-mono text-landing-text-tertiary">
                                 {format(day.date, 'EEE')}
                               </div>
-                              <div className="text-xs font-medium">
+                              <div className="text-[11px] sm:text-xs font-medium font-landing-mono tabular-nums text-landing-text-primary">
                                 {day.completed}/{day.total}
                               </div>
                             </div>
                           )
                         })}
                       </div>
-                    </div>
+                    </Card>
 
                     {/* Top Focused Tasks */}
                     {Object.keys(focusStats.taskDurationSeconds).length > 0 && (
-                      <div className="card p-3 sm:p-4" data-testid="stats-top-focused-tasks">
-                        <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">
+                      <Card padding="none" className="p-3 sm:p-4" data-testid="stats-top-focused-tasks">
+                        <div className="text-[11px] font-landing-mono text-landing-text-tertiary uppercase tracking-wider mb-3">
                           Top Focused Tasks
                         </div>
                         <ul className="space-y-2" aria-label="Top focused tasks this week">
@@ -196,17 +197,17 @@ export default function StatsPanel({
                                   key={taskId}
                                   className="flex items-center justify-between gap-3 text-sm"
                                 >
-                                  <span className="truncate text-gray-900 dark:text-gray-100">
+                                  <span className="truncate text-landing-text-primary">
                                     {matchedTask ? matchedTask.title : 'Deleted or outside view'}
                                   </span>
-                                  <span className="text-xs font-medium tabular-nums text-gray-500 dark:text-gray-400 flex-shrink-0">
+                                  <span className="text-xs font-medium font-landing-mono tabular-nums text-landing-text-secondary flex-shrink-0">
                                     {formatFocusedDuration(seconds)}
                                   </span>
                                 </li>
                               )
                             })}
                         </ul>
-                      </div>
+                      </Card>
                     )}
                   </>
                 )}

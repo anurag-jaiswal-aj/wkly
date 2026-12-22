@@ -10,14 +10,14 @@
 
 ## 1. Captured Screenshots
 
-- **Desktop Full Page (Light):** `/Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/complete-review/landing-desktop-full-1440x900.png`
-- **Desktop Full Page (Dark):** `/Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/complete-review/landing-desktop-full-1440x900-dark.png`
-- **Mobile Full Page (Light):** `/Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/complete-review/landing-mobile-full-375x812.png`
-- **Section 01 (Navbar & Hero):** `/Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/complete-review/01-navbar-hero.png`
-- **Section 02 (Product Preview):** `/Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/complete-review/02-product-preview.png`
-- **Section 03 (Features):** `/Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/complete-review/03-features.png`
-- **Section 04 (Workflow):** `/Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/complete-review/04-workflow.png`
-- **Section 05 (CTA & Footer):** `/Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/complete-review/05-cta-footer.png`
+- **Desktop Full Page (Light):** `/path/to/wkly/docs/landing-page-audit/screenshots/complete-review/landing-desktop-full-1440x900.png`
+- **Desktop Full Page (Dark):** `/path/to/wkly/docs/landing-page-audit/screenshots/complete-review/landing-desktop-full-1440x900-dark.png`
+- **Mobile Full Page (Light):** `/path/to/wkly/docs/landing-page-audit/screenshots/complete-review/landing-mobile-full-375x812.png`
+- **Section 01 (Navbar & Hero):** `/path/to/wkly/docs/landing-page-audit/screenshots/complete-review/01-navbar-hero.png`
+- **Section 02 (Product Preview):** `/path/to/wkly/docs/landing-page-audit/screenshots/complete-review/02-product-preview.png`
+- **Section 03 (Features):** `/path/to/wkly/docs/landing-page-audit/screenshots/complete-review/03-features.png`
+- **Section 04 (Workflow):** `/path/to/wkly/docs/landing-page-audit/screenshots/complete-review/04-workflow.png`
+- **Section 05 (CTA & Footer):** `/path/to/wkly/docs/landing-page-audit/screenshots/complete-review/05-cta-footer.png`
 
 ---
 

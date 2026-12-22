@@ -81,8 +81,7 @@ test.describe('Wkly Phase 4.2.4.1: DnD Focus Restoration E2E', () => {
     // Switch to Day view
     const dayBtn = page.locator('button[aria-label="Day view"]')
     await dayBtn.click()
-    await expect(dayBtn).toHaveClass(/bg-white|dark:bg-black/)
-    await page.waitForTimeout(200)
+    await expect(dayBtn).toHaveAttribute('aria-pressed', 'true')
 
     // Locate the 9am task drag handle
     const dragHandle = page.locator('button[data-task-id="day-task-9am"]')
@@ -144,7 +143,7 @@ test.describe('Wkly Phase 4.2.4.1: DnD Focus Restoration E2E', () => {
     // Switch to Day view
     const dayBtn = page.locator('button[aria-label="Day view"]')
     await dayBtn.click()
-    await expect(dayBtn).toHaveClass(/bg-white|dark:bg-black/)
+    await expect(dayBtn).toHaveAttribute('aria-pressed', 'true')
     await page.waitForTimeout(200)
 
     // Locate the first task's drag handle
@@ -253,7 +252,7 @@ test.describe('Wkly Phase 4.2.4.1: DnD Focus Restoration E2E', () => {
     // Switch to Month view
     const monthBtn = page.locator('button[aria-label="Month view"]')
     await monthBtn.click()
-    await expect(monthBtn).toHaveClass(/bg-white|dark:bg-black/)
+    await expect(monthBtn).toHaveAttribute('aria-pressed', 'true')
     await page.waitForTimeout(200)
 
     const monthlyCalendar = page.getByRole('region', { name: 'Monthly calendar' })

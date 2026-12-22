@@ -96,5 +96,10 @@ export async function processOutboxSyncState(params: {
     return Math.max(lastSeq, maxAppliedSeq)
   }
 
-  return Math.max(lastSeq, state.current_last_seq)
+  if (state.current_last_seq > lastSeq) {
+    await onSnapshotResync()
+    return state.current_last_seq
+  }
+
+  return lastSeq
 }

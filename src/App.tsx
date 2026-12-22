@@ -128,10 +128,90 @@ function App() {
 
                   {/* Protected Application Routes */}
                   <Route
+                    path="/home"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="home" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/inbox"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="inbox" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
                     path="/planner"
                     element={
                       <ProtectedRoute>
-                        <Planner />
+                        <Planner destination="planner" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/calendar"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="calendar" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/projects"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="projects" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/goals"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="goals" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/routines"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="routines" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/focus"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="focus" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/insights"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="insights" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/activity"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="activity" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/templates"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="templates" />
                       </ProtectedRoute>
                     }
                   />

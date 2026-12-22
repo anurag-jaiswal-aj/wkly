@@ -34,6 +34,26 @@ import {
   TIME_BLOCKS_SCHEMA_VERSION,
   TimeBlock,
 } from './timeBlocks'
+import {
+  getWorkPreferencesStorageKey,
+  loadWorkPreferences,
+  sanitizeWorkPreferences,
+  type WorkPreferences,
+} from './workPreferences'
+import {
+  getProjectsGoalsStorageKey,
+  loadProjectsGoalsState,
+  PROJECTS_GOALS_SCHEMA_VERSION,
+  sanitizeProjectsGoalsState,
+  type ProjectsGoalsState,
+} from './projectsAndGoals'
+import {
+  getHabitsRoutinesStorageKey,
+  HABITS_ROUTINES_SCHEMA_VERSION,
+  loadHabitsRoutinesState,
+  sanitizeHabitsRoutinesState,
+  type HabitsRoutinesState,
+} from './habitsAndRoutines'
 
 export const BACKUP_FORMAT = 'wkly-personal-backup' as const
 export const BACKUP_SCHEMA_VERSION = 2 as const
@@ -48,6 +68,9 @@ export type BackupCategory =
   | 'dismissedCalibrations'
   | 'taskTemplates'
   | 'timeBlocks'
+  | 'workPreferences'
+  | 'projectsAndGoals'
+  | 'habitsAndRoutines'
 
 export type ImportStrategy = 'merge' | 'replace'
 
@@ -66,6 +89,9 @@ export interface PersonalBackupV1 {
     dismissedCalibrations: DismissedCalibrationMap
     taskTemplates?: TaskTemplate[]
     timeBlocks?: TimeBlock[]
+    workPreferences?: WorkPreferences
+    projectsAndGoals?: ProjectsGoalsState
+    habitsAndRoutines?: HabitsRoutinesState
   }
 }
 
@@ -77,6 +103,9 @@ export interface BackupCategoryCounts {
   dismissedCalibrations: number
   taskTemplates: number
   timeBlocks: number
+  workPreferences: number
+  projectsAndGoals: number
+  habitsAndRoutines: number
 }
 
 export interface BackupPreview {
@@ -176,6 +205,40 @@ export function exportPersonalBackup(
     )
     const taskTemplates = loadTaskTemplates(storage, getTaskTemplatesStorageKey(userId))
     const timeBlocks = loadTimeBlocks(storage, getTimeBlocksStorageKey(userId))
+    const workPrefsKey = getWorkPreferencesStorageKey(userId)
+    const hasWorkPrefs = workPrefsKey !== null && storage.getItem(workPrefsKey) !== null
+    const workPreferences = hasWorkPrefs
+      ? sanitizeWorkPreferences(loadWorkPreferences(storage, workPrefsKey))
+      : undefined
+    const projectsGoalsKey = getProjectsGoalsStorageKey(userId)
+    const hasProjectsGoals = projectsGoalsKey !== null && storage.getItem(projectsGoalsKey) !== null
+    const projectsAndGoals = hasProjectsGoals
+      ? sanitizeProjectsGoalsState(loadProjectsGoalsState(storage, projectsGoalsKey)).state
+      : undefined
+    const habitsRoutinesKey = getHabitsRoutinesStorageKey(userId)
+    const hasHabitsRoutines = habitsRoutinesKey !== null && storage.getItem(habitsRoutinesKey) !== null
+    const habitsAndRoutines = hasHabitsRoutines
+      ? sanitizeHabitsRoutinesState(loadHabitsRoutinesState(storage, habitsRoutinesKey)).state
+      : undefined
+
+    const categories: BackupCategory[] = [
+      'personalPlans',
+      'taskEstimates',
+      'dailyCapacities',
+      'focusHistory',
+      'dismissedCalibrations',
+      'taskTemplates',
+      'timeBlocks',
+    ]
+    if (workPreferences !== undefined) {
+      categories.push('workPreferences')
+    }
+    if (projectsAndGoals !== undefined) {
+      categories.push('projectsAndGoals')
+    }
+    if (habitsAndRoutines !== undefined) {
+      categories.push('habitsAndRoutines')
+    }
 
     const backup: PersonalBackupV1 = {
       format: BACKUP_FORMAT,
@@ -183,15 +246,7 @@ export function exportPersonalBackup(
       app: BACKUP_APP_ID,
       exportedAt: nowDate.toISOString(),
       sourceUserId: uid,
-      categories: [
-        'personalPlans',
-        'taskEstimates',
-        'dailyCapacities',
-        'focusHistory',
-        'dismissedCalibrations',
-        'taskTemplates',
-        'timeBlocks',
-      ],
+      categories,
       data: {
         personalPlans,
         taskEstimates,
@@ -200,6 +255,9 @@ export function exportPersonalBackup(
         dismissedCalibrations,
         taskTemplates,
         timeBlocks,
+        ...(workPreferences !== undefined ? { workPreferences } : {}),
+        ...(projectsAndGoals !== undefined ? { projectsAndGoals } : {}),
+        ...(habitsAndRoutines !== undefined ? { habitsAndRoutines } : {}),
       },
     }
 
@@ -216,6 +274,13 @@ export function exportPersonalBackup(
         dismissedCalibrations: Object.keys(dismissedCalibrations).length,
         taskTemplates: taskTemplates.length,
         timeBlocks: timeBlocks.length,
+        workPreferences: workPreferences !== undefined ? 1 : 0,
+        projectsAndGoals: projectsAndGoals
+          ? projectsAndGoals.projects.length + projectsAndGoals.goals.length
+          : 0,
+        habitsAndRoutines: habitsAndRoutines
+          ? habitsAndRoutines.habits.length + habitsAndRoutines.routines.length
+          : 0,
       },
     }
   } catch {
@@ -435,6 +500,57 @@ export function parseAndValidateBackup(
     timeBlocks = validBlocks
   }
 
+  let workPreferences: WorkPreferences | undefined
+  if (rawData.workPreferences !== undefined) {
+    if (!isPlainObject(rawData.workPreferences)) {
+      return { ok: false, error: 'Invalid workPreferences structure.' }
+    }
+    workPreferences = sanitizeWorkPreferences(rawData.workPreferences)
+  }
+
+  let projectsAndGoals: ProjectsGoalsState | undefined
+  if (rawData.projectsAndGoals !== undefined) {
+    if (!isPlainObject(rawData.projectsAndGoals)) {
+      return { ok: false, error: 'Invalid projectsAndGoals structure.' }
+    }
+    const rawPg = rawData.projectsAndGoals
+    if (rawPg.projects !== undefined && !Array.isArray(rawPg.projects)) {
+      return { ok: false, error: 'Invalid projectsAndGoals.projects structure.' }
+    }
+    if (rawPg.goals !== undefined && !Array.isArray(rawPg.goals)) {
+      return { ok: false, error: 'Invalid projectsAndGoals.goals structure.' }
+    }
+    if (rawPg.taskProjectMap !== undefined && !isPlainObject(rawPg.taskProjectMap)) {
+      return { ok: false, error: 'Invalid projectsAndGoals.taskProjectMap structure.' }
+    }
+    const sanitizedPg = sanitizeProjectsGoalsState(rawPg)
+    projectsAndGoals = sanitizedPg.state
+    invalidRecordCount += sanitizedPg.invalidRecordCount
+  }
+
+  let habitsAndRoutines: HabitsRoutinesState | undefined
+  if (rawData.habitsAndRoutines !== undefined) {
+    if (!isPlainObject(rawData.habitsAndRoutines)) {
+      return { ok: false, error: 'Invalid habitsAndRoutines structure.' }
+    }
+    const rawHr = rawData.habitsAndRoutines
+    if (rawHr.habits !== undefined && !Array.isArray(rawHr.habits)) {
+      return { ok: false, error: 'Invalid habitsAndRoutines.habits structure.' }
+    }
+    if (rawHr.records !== undefined && !Array.isArray(rawHr.records)) {
+      return { ok: false, error: 'Invalid habitsAndRoutines.records structure.' }
+    }
+    if (rawHr.routines !== undefined && !Array.isArray(rawHr.routines)) {
+      return { ok: false, error: 'Invalid habitsAndRoutines.routines structure.' }
+    }
+    if (rawHr.sessions !== undefined && !Array.isArray(rawHr.sessions)) {
+      return { ok: false, error: 'Invalid habitsAndRoutines.sessions structure.' }
+    }
+    const sanitizedHr = sanitizeHabitsRoutinesState(rawHr)
+    habitsAndRoutines = sanitizedHr.state
+    invalidRecordCount += sanitizedHr.invalidRecordCount
+  }
+
   const categories: BackupCategory[] = [
     'personalPlans',
     'taskEstimates',
@@ -447,6 +563,15 @@ export function parseAndValidateBackup(
   }
   if (timeBlocks !== undefined) {
     categories.push('timeBlocks')
+  }
+  if (workPreferences !== undefined) {
+    categories.push('workPreferences')
+  }
+  if (projectsAndGoals !== undefined) {
+    categories.push('projectsAndGoals')
+  }
+  if (habitsAndRoutines !== undefined) {
+    categories.push('habitsAndRoutines')
   }
 
   const backup: PersonalBackupV1 = {
@@ -464,6 +589,9 @@ export function parseAndValidateBackup(
       dismissedCalibrations,
       ...(taskTemplates !== undefined ? { taskTemplates } : {}),
       ...(timeBlocks !== undefined ? { timeBlocks } : {}),
+      ...(workPreferences !== undefined ? { workPreferences } : {}),
+      ...(projectsAndGoals !== undefined ? { projectsAndGoals } : {}),
+      ...(habitsAndRoutines !== undefined ? { habitsAndRoutines } : {}),
     },
   }
 
@@ -483,6 +611,13 @@ export function parseAndValidateBackup(
         dismissedCalibrations: Object.keys(dismissedCalibrations).length,
         taskTemplates: taskTemplates?.length ?? 0,
         timeBlocks: timeBlocks?.length ?? 0,
+        workPreferences: workPreferences !== undefined ? 1 : 0,
+        projectsAndGoals: projectsAndGoals
+          ? projectsAndGoals.projects.length + projectsAndGoals.goals.length
+          : 0,
+        habitsAndRoutines: habitsAndRoutines
+          ? habitsAndRoutines.habits.length + habitsAndRoutines.routines.length
+          : 0,
       },
       invalidRecordCount,
       crossAccountMismatch: backup.sourceUserId !== activeUid,
@@ -517,9 +652,21 @@ export function applyPersonalBackup(
   const dismissedKey = getDismissedCalibrationKey(activeUserId)
   const templatesKey = getTaskTemplatesStorageKey(activeUserId)
   const timeBlocksKey = getTimeBlocksStorageKey(activeUserId)
+  const workPrefsKey = getWorkPreferencesStorageKey(activeUserId)
+  const projectsGoalsKey = getProjectsGoalsStorageKey(activeUserId)
+  const habitsRoutinesKey = getHabitsRoutinesStorageKey(activeUserId)
 
   // Snapshot all keys that may be touched for atomic rollback
   const keysToSnapshot = new Set<string>([estimatesKey, historyKey, dismissedKey, templatesKey, timeBlocksKey])
+  if (workPrefsKey) {
+    keysToSnapshot.add(workPrefsKey)
+  }
+  if (projectsGoalsKey) {
+    keysToSnapshot.add(projectsGoalsKey)
+  }
+  if (habitsRoutinesKey) {
+    keysToSnapshot.add(habitsRoutinesKey)
+  }
   for (const k of allKeys) {
     if (k.startsWith(planPrefix) || k.startsWith(capacityPrefix)) {
       keysToSnapshot.add(k)
@@ -570,6 +717,20 @@ export function applyPersonalBackup(
             blocks: backup.data.timeBlocks,
           })
         )
+      }
+      if (backup.data.workPreferences !== undefined && workPrefsKey) {
+        storage.setItem(
+          workPrefsKey,
+          JSON.stringify(sanitizeWorkPreferences(backup.data.workPreferences))
+        )
+      }
+      if (backup.data.projectsAndGoals !== undefined && projectsGoalsKey) {
+        const sanitizedPg = sanitizeProjectsGoalsState(backup.data.projectsAndGoals).state
+        storage.setItem(projectsGoalsKey, JSON.stringify(sanitizedPg))
+      }
+      if (backup.data.habitsAndRoutines !== undefined && habitsRoutinesKey) {
+        const sanitizedHr = sanitizeHabitsRoutinesState(backup.data.habitsAndRoutines).state
+        storage.setItem(habitsRoutinesKey, JSON.stringify(sanitizedHr))
       }
     } else {
       // Merge strategy
@@ -669,6 +830,109 @@ export function applyPersonalBackup(
           })
         )
       }
+
+      if (backup.data.workPreferences !== undefined && workPrefsKey && storage.getItem(workPrefsKey) === null) {
+        storage.setItem(
+          workPrefsKey,
+          JSON.stringify(sanitizeWorkPreferences(backup.data.workPreferences))
+        )
+      }
+
+      if (backup.data.projectsAndGoals !== undefined && projectsGoalsKey) {
+        const existingPg = loadProjectsGoalsState(storage, projectsGoalsKey)
+        const importedPg = sanitizeProjectsGoalsState(backup.data.projectsAndGoals).state
+
+        const mergedGoals = [...existingPg.goals]
+        const goalIds = new Set(existingPg.goals.map((g) => g.id))
+        for (const goal of importedPg.goals) {
+          if (!goalIds.has(goal.id)) {
+            goalIds.add(goal.id)
+            mergedGoals.push(goal)
+          }
+        }
+
+        const mergedProjects = [...existingPg.projects]
+        const projectIds = new Set(existingPg.projects.map((p) => p.id))
+        for (const project of importedPg.projects) {
+          if (!projectIds.has(project.id)) {
+            projectIds.add(project.id)
+            mergedProjects.push({
+              ...project,
+              goalId: project.goalId && goalIds.has(project.goalId) ? project.goalId : null,
+            })
+          }
+        }
+
+        const mergedTaskProjectMap: Record<string, string> = { ...existingPg.taskProjectMap }
+        for (const [taskId, projectId] of Object.entries(importedPg.taskProjectMap)) {
+          if (!(taskId in mergedTaskProjectMap) && projectIds.has(projectId)) {
+            mergedTaskProjectMap[taskId] = projectId
+          }
+        }
+
+        storage.setItem(
+          projectsGoalsKey,
+          JSON.stringify({
+            schemaVersion: PROJECTS_GOALS_SCHEMA_VERSION,
+            projects: mergedProjects,
+            goals: mergedGoals,
+            taskProjectMap: mergedTaskProjectMap,
+          })
+        )
+      }
+
+      if (backup.data.habitsAndRoutines !== undefined && habitsRoutinesKey) {
+        const existingHr = loadHabitsRoutinesState(storage, habitsRoutinesKey)
+        const importedHr = sanitizeHabitsRoutinesState(backup.data.habitsAndRoutines).state
+
+        const mergedHabits = [...existingHr.habits]
+        const habitIds = new Set(existingHr.habits.map((h) => h.id))
+        for (const h of importedHr.habits) {
+          if (!habitIds.has(h.id)) {
+            habitIds.add(h.id)
+            mergedHabits.push(h)
+          }
+        }
+
+        const mergedRecords = [...existingHr.records]
+        const recordKeys = new Set(existingHr.records.map((r) => `${r.habitId}::${r.date}`))
+        for (const r of importedHr.records) {
+          const k = `${r.habitId}::${r.date}`
+          if (!recordKeys.has(k) && habitIds.has(r.habitId)) {
+            recordKeys.add(k)
+            mergedRecords.push(r)
+          }
+        }
+
+        const mergedRoutines = [...existingHr.routines]
+        const routineIds = new Set(existingHr.routines.map((rt) => rt.id))
+        for (const rt of importedHr.routines) {
+          if (!routineIds.has(rt.id)) {
+            routineIds.add(rt.id)
+            mergedRoutines.push(rt)
+          }
+        }
+
+        const mergedSessions = [...existingHr.sessions]
+        const sessionIds = new Set(existingHr.sessions.map((s) => s.id))
+        for (const s of importedHr.sessions) {
+          if (!sessionIds.has(s.id) && routineIds.has(s.routineId)) {
+            sessionIds.add(s.id)
+            mergedSessions.push(s)
+          }
+        }
+
+        storage.setItem(
+          habitsRoutinesKey,
+          JSON.stringify({
+            schemaVersion: HABITS_ROUTINES_SCHEMA_VERSION,
+            habits: mergedHabits,
+            records: mergedRecords,
+            routines: mergedRoutines,
+            sessions: mergedSessions,
+          })
+        )
+      }
     }
 
     return {
@@ -681,16 +945,24 @@ export function applyPersonalBackup(
         dismissedCalibrations: Object.keys(backup.data.dismissedCalibrations).length,
         taskTemplates: backup.data.taskTemplates?.length ?? 0,
         timeBlocks: backup.data.timeBlocks?.length ?? 0,
+        workPreferences: backup.data.workPreferences !== undefined ? 1 : 0,
+        projectsAndGoals: backup.data.projectsAndGoals
+          ? backup.data.projectsAndGoals.projects.length + backup.data.projectsAndGoals.goals.length
+          : 0,
+        habitsAndRoutines: backup.data.habitsAndRoutines
+          ? backup.data.habitsAndRoutines.habits.length + backup.data.habitsAndRoutines.routines.length
+          : 0,
       },
     }
   } catch {
     // Atomic rollback: remove newly-added keys first to free quota before restoring prior values
+    let rollbackFailed = false
     for (const [k, prev] of snapshot.entries()) {
       if (prev === null) {
         try {
           storage.removeItem(k)
         } catch {
-          // Best-effort rollback
+          rollbackFailed = true
         }
       }
     }
@@ -699,14 +971,16 @@ export function applyPersonalBackup(
         try {
           storage.setItem(k, prev)
         } catch {
-          // Best-effort rollback
+          rollbackFailed = true
         }
       }
     }
     return {
       ok: false,
-      rolledBack: true,
-      error: 'Failed to write backup data. All changes were rolled back.',
+      rolledBack: !rollbackFailed,
+      error: rollbackFailed
+        ? 'Failed to write backup data, and rollback could not restore every key.'
+        : 'Failed to write backup data. All changes were rolled back.',
     }
   }
 }

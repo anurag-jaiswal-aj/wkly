@@ -6,6 +6,7 @@ import { format, parseISO } from 'date-fns'
 import { parseTaskReminderDateTime } from '@/utils/reminderUtils'
 import { useState, memo, lazy, Suspense } from 'react'
 import { getTagContrastColor } from '@/utils/tagUtils'
+import { Checkbox } from './ui'
 
 const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
 
@@ -62,22 +63,23 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
     <motion.div
       ref={setNodeRef}
       style={style}
+      onPointerDown={listeners?.onPointerDown as React.PointerEventHandler<HTMLDivElement> | undefined}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: isDragging ? 0.5 : 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.2 }}
       data-tour="task-card"
       className={`
-        group p-3 md:p-4 mb-2 card
-        hover:shadow-md hover:border-gray-400 dark:hover:border-gray-500
+        group relative p-2.5 mb-2 rounded-landing-control border bg-landing-card border-landing-border-default
+        hover:shadow-landing-card hover:border-landing-border-strong
         transition-all duration-150
-        ${task.completed ? 'opacity-60' : ''}
-        ${isDragging ? 'shadow-xl z-50 scale-[1.02]' : ''}
+        ${task.completed ? 'opacity-65 bg-landing-inset/50 border-landing-border-subtle' : 'shadow-landing-sm'}
+        ${isDragging ? 'shadow-landing-elevated z-50 scale-[1.02] cursor-grabbing' : ''}
         ${getPriorityColor()}
       `}
     >
-      <div className="flex items-start gap-2 sm:gap-3">
-        {/* Dedicated Accessible Drag Handle */}
+      <div className="flex items-start gap-2 min-w-0">
+        {/* Keyboard-accessible drag handle (hidden visually at rest, visible on keyboard focus) */}
         <button
           type="button"
           {...attributes}
@@ -85,35 +87,21 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
           aria-label={`Drag task: ${task.title}`}
           data-testid="drag-handle"
           data-task-id={task.id}
-          className="mt-1 flex-shrink-0 p-1 -m-1 rounded text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white transition-colors"
+          className="sr-only focus:not-sr-only focus:mt-0.5 focus:flex-shrink-0 focus:p-1 focus:rounded focus:text-landing-text-primary focus:ring-2 focus:ring-black dark:focus:ring-white"
         >
           <span className="material-symbols-outlined text-base leading-none select-none pointer-events-none" aria-hidden="true">
             drag_indicator
           </span>
         </button>
 
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggle(task.id, !task.completed)
-          }}
+        <Checkbox
+          checked={task.completed}
+          stopPropagation
+          indicator="dot"
+          onCheckedChange={(next) => onToggle(task.id, next)}
           aria-label={task.completed ? `Mark "${task.title}" as incomplete` : `Mark "${task.title}" as complete`}
-          aria-checked={task.completed}
-          role="checkbox"
-          className="relative mt-1 flex-shrink-0 w-5 h-5 rounded border-2 border-gray-400 dark:border-gray-600
-                     hover:border-black dark:hover:border-white hover:scale-110 transition-all duration-150
-                     flex items-center justify-center
-                     focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white
-                     after:absolute after:-inset-2 after:content-['']"
-        >
-          {task.completed && (
-            <motion.div 
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              className="w-2.5 h-2.5 bg-black dark:bg-white rounded-sm" 
-            />
-          )}
-        </button>
+          className="mt-1 hover:scale-110 transition-all duration-150 after:-inset-2"
+        />
 
         <button
           className="flex-1 min-w-0 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded p-1 -m-1"
@@ -201,7 +189,13 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
           )}
         </button>
 
-        <div className="flex items-center gap-1 flex-shrink-0">
+      </div>
+
+      {/* Reserved non-overlapping action row */}
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className="flex items-center justify-end gap-1 mt-1.5 pt-1 border-t border-landing-border-subtle/40 sm:opacity-60 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity"
+      >
           {totalSubtasks > 0 && onToggleSubtask && (
             <button
               type="button"
@@ -214,7 +208,7 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
               title={subtasksExpanded ? 'Hide subtasks' : 'Show subtasks'}
               className="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 p-1 rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
-              <span className="material-symbols-outlined text-lg" aria-hidden="true">
+              <span className="material-symbols-outlined text-lg w-6 h-6 overflow-hidden inline-flex items-center justify-center" aria-hidden="true">
                 {subtasksExpanded ? 'expand_less' : 'expand_more'}
               </span>
             </button>
@@ -229,7 +223,7 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
             aria-label={`Delete task: ${task.title}`}
             title="Delete task"
           >
-            <span className="material-symbols-outlined text-xl" aria-hidden="true">close</span>
+            <span className="material-symbols-outlined text-xl w-6 h-6 overflow-hidden inline-flex items-center justify-center" aria-hidden="true">close</span>
           </button>
           {onFocusTask && !task.completed && (
             <button
@@ -243,10 +237,9 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
               aria-label={`Focus on task: ${task.title}`}
               title="Focus on task"
             >
-              <span className="material-symbols-outlined text-lg" aria-hidden="true">center_focus_strong</span>
+              <span className="material-symbols-outlined text-lg w-6 h-6 overflow-hidden inline-flex items-center justify-center" aria-hidden="true">center_focus_strong</span>
             </button>
           )}
-        </div>
       </div>
 
       {subtasksExpanded && totalSubtasks > 0 && onToggleSubtask && (

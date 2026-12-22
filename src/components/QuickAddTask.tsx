@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { parseNaturalLanguage, getParseExamples, ParsedTask } from '@/utils/naturalLanguageParser'
+import { parseNaturalLanguage, getParseExamples, formatParsedDuration, ParsedTask } from '@/utils/naturalLanguageParser'
 import { format, parseISO } from 'date-fns'
 
 interface QuickAddTaskProps {
@@ -76,7 +76,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
                 setShowExamples(false)
               }
             }}
-            placeholder="Type naturally: 'Buy milk tomorrow at 3pm high priority'"
+            placeholder="Type naturally: 'Finish report tomorrow 3pm high priority 60m'"
             className="w-full px-3.5 py-2 pr-11 text-sm border border-gray-300 dark:border-gray-700 rounded-lg
                      focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white focus:border-black dark:focus:border-white
                      bg-white dark:bg-gray-950
@@ -115,17 +115,25 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
                 <div className="flex flex-wrap gap-2 text-xs">
                   <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded">
                     {format(parseISO(preview.date), 'MMM d, yyyy')}
+                    {!preview.hasExplicitDate && (
+                      <span className="ml-1 text-gray-500 dark:text-gray-400">(default)</span>
+                    )}
                   </span>
                   {preview.time && (
                     <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded tabular-nums">
                       {preview.time}
                     </span>
                   )}
+                  {preview.durationMinutes !== undefined && (
+                    <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded tabular-nums">
+                      ~{formatParsedDuration(preview.durationMinutes)}
+                    </span>
+                  )}
                   {preview.priority && (
-                    <span className={`px-2 py-0.5 rounded border capitalize ${
+                    <span className={`px-2 py-0.5 rounded-landing-badge border capitalize font-medium ${
                       preview.priority === 'high' 
-                        ? 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-200 dark:border-red-900' 
-                        : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700'
+                        ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-black border-gray-900 dark:border-gray-100'
+                        : 'bg-landing-inset text-landing-text-secondary border-landing-border-subtle'
                     }`}>
                       {preview.priority}
                     </span>

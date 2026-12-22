@@ -26,8 +26,7 @@
   }
 
   body {
-    @apply bg-white dark:bg-black text-black dark:text-white transition-colors duration-200;
-    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+    @apply bg-landing-canvas text-landing-text-primary font-landing-sans transition-colors duration-200;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -68,12 +67,12 @@
   }
 
   input, textarea, select {
-    @apply bg-white dark:bg-gray-900 text-black dark:text-white;
+    @apply bg-landing-card text-landing-text-primary;
   }
 
   /* Enhanced focus indicators for accessibility */
   *:focus-visible {
-    @apply outline-none ring-2 ring-black dark:ring-white ring-offset-2 ring-offset-white dark:ring-offset-black;
+    @apply outline-none ring-2 ring-black dark:ring-white ring-offset-2 ring-offset-landing-canvas;
   }
 }
 
@@ -110,34 +109,36 @@
 
 @layer components {
   .btn-primary {
-    @apply px-4 py-2 bg-black dark:bg-white text-white dark:text-black 
-           hover:bg-gray-800 dark:hover:bg-gray-200 
-           active:scale-95
-           transition-all duration-100
+    @apply px-4 py-2 bg-black dark:bg-white text-white dark:text-black
+           hover:bg-neutral-800 dark:hover:bg-neutral-200
+           active:scale-[0.98]
+           transition-all duration-150
            disabled:opacity-50 disabled:cursor-not-allowed
-           rounded shadow-sm hover:shadow;
+           rounded-landing-control shadow-landing-sm hover:shadow;
   }
 
   .btn-secondary {
-    @apply px-4 py-2 bg-white dark:bg-black text-black dark:text-white 
-           border border-gray-300 dark:border-gray-700 
-           hover:bg-gray-50 dark:hover:bg-gray-900
-           hover:border-gray-400 dark:hover:border-gray-600
-           active:scale-95
-           transition-all duration-100
-           rounded shadow-sm;
+    @apply px-4 py-2 bg-landing-card text-landing-text-primary
+           border border-landing-border-strong
+           hover:bg-landing-inset
+           hover:border-landing-border-highlight
+           active:scale-[0.98]
+           transition-all duration-150
+           disabled:opacity-50 disabled:cursor-not-allowed
+           rounded-landing-control shadow-landing-sm;
   }
 
   .input-base {
-    @apply w-full px-3 py-2 border border-gray-300 dark:border-gray-700 
-           rounded
-           focus:outline-none focus:ring-2 focus:ring-black dark:focus:ring-white 
-           focus:border-transparent transition-all duration-100;
+    @apply w-full px-3 py-2 bg-landing-card text-landing-text-primary
+           border border-landing-border-default
+           rounded-landing-control
+           focus:outline-none focus:ring-2 focus:ring-black dark:focus:ring-white
+           focus:border-transparent transition-all duration-150;
   }
 
   .card {
-    @apply bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 
-           rounded-lg shadow-sm transition-all duration-100;
+    @apply bg-landing-card border border-landing-border-default
+           rounded-landing-card shadow-landing-card transition-all duration-150;
   }
 }
 

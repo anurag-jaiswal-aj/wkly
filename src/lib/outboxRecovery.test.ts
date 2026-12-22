@@ -123,6 +123,26 @@ async function runTests() {
   assert(resetResynced && resetCursor === 10, `Expected resync and cursor reset to 10, got ${resetCursor}`)
   console.log('[PASS] 6. Stale client cursor triggers snapshot resync and resets cursor')
 
+  // 7. Empty events with current_last_seq > lastSeq triggers snapshot resync instead of silently skipping
+  let gapResynced = false
+  const gapCursor = await processOutboxSyncState({
+    state: {
+      current_last_seq: 25,
+      min_seq: 1,
+      needs_snapshot_resync: false,
+      events: [],
+    },
+    lastSeq: 10,
+    onApplyEvents: async () => {
+      throw new Error('Should not apply incremental events when events list is empty')
+    },
+    onSnapshotResync: async () => {
+      gapResynced = true
+    },
+  })
+  assert(gapResynced && gapCursor === 25, `Expected resync and cursor 25, got ${gapCursor}`)
+  console.log('[PASS] 7. Empty events with current_last_seq > lastSeq triggers snapshot resync')
+
   console.log('All outboxRecovery unit tests passed!')
 }
 

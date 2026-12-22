@@ -1,7 +1,7 @@
 # Wkly — Milestone 2C: Isolated Local Workspace Preview & Browser Testing Infrastructure
 
 **Date:** 2026-12-05  
-**Repository:** `/Users/anurag/Developer/wkly`  
+**Repository:** `/path/to/wkly`<br>
 **Branch / HEAD:** `chore/e2e-tests` (`477327b6e4d9f6ceeac9db78fce33bd759ab2ecb`)
 
 ## 1. Architecture Chosen

@@ -46,7 +46,7 @@ Restrained monochrome + warm-neutral editorial minimalism (`bg-landing-canvas` /
 - `src/components/landing/LandingFooter.tsx`
 
 ## 8. Light / Dark Theme Verification & Screenshots
-All captures saved under [`docs/landing-page-audit/screenshots/milestone-11-25/`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-25/):
+All captures saved under [`docs/landing-page-audit/screenshots/milestone-11-25/`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-25/):
 - Desktop: `desktop-full-1920x1080.png`, `desktop-full-1440x900.png`, `desktop-navbar-hero.png`, `desktop-product-preview.png`, `desktop-features.png`, `desktop-workflow.png`, `desktop-cta-footer.png`, `desktop-full-1440x900-dark.png`
 - Mobile: `mobile-full-430x932.png`, `mobile-full-375x812.png`, `mobile-full-320x720.png`, `mobile-hero.png`, `mobile-planner.png`, `mobile-features.png`, `mobile-workflow-cta.png`, `mobile-full-375x812-dark.png`
 

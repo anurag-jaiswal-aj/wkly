@@ -13,9 +13,9 @@
 - Both the date chip and the adjacent `High Priority` badge now sit on the exact same horizontal alignment axis in Light and Dark themes, on Desktop and Mobile.
 
 ## 3. Screenshots
-- [`desktop-features-light.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-26-8/desktop-features-light.png)
-- [`desktop-features-dark.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-26-8/desktop-features-dark.png)
-- [`mobile-features-light.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-26-8/mobile-features-light.png)
+- [`desktop-features-light.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-26-8/desktop-features-light.png)
+- [`desktop-features-dark.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-26-8/desktop-features-dark.png)
+- [`mobile-features-light.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-26-8/mobile-features-light.png)
 
 ## 4. CI Results (Node 22.23.5)
 - **`npm run ci:check`**: **Passed** (exit code `0` — `test:unit` 18/18 suites, `typecheck`, `lint`, `build`, `staging:check`).

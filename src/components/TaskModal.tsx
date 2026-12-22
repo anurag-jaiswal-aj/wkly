@@ -6,6 +6,7 @@ import { DEFAULT_TEMPLATES, TaskTemplate } from '@/data/templates'
 import { parseNaturalLanguage } from '@/utils/naturalLanguageParser'
 import { useTags } from '@/hooks/useTags'
 import TagPicker from './TagPicker'
+import { Button, Checkbox, IconButton } from './ui'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { formatReminderInstant, isValidDateString, parseTaskReminderDateTime } from '@/utils/reminderUtils'
 import {
@@ -30,9 +31,34 @@ interface TaskModalProps {
   defaultDate?: string
   defaultTime?: string
   existingSubtasks?: Subtask[]
+  projects?: { id: string; name: string; status: string }[]
+  projectId?: string | null
+  onProjectChange?: (projectId: string | null) => void
+  dependencyPrereqs?: { id: string; title: string; completed: boolean }[]
+  availableDependencyCandidates?: { id: string; title: string }[]
+  onAddDependency?: (prerequisiteTaskId: string) => { ok: true } | { ok: false; reason: string }
+  onRemoveDependency?: (prerequisiteTaskId: string) => void
 }
 
-export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, onDelete, onFocusTask, task, defaultDate, defaultTime, existingSubtasks = [] }: TaskModalProps) {
+export default function TaskModal({
+  isOpen,
+  onClose,
+  onSave,
+  onSaveAsTemplate,
+  onDelete,
+  onFocusTask,
+  task,
+  defaultDate,
+  defaultTime,
+  existingSubtasks = [],
+  projects = [],
+  projectId = null,
+  onProjectChange,
+  dependencyPrereqs = [],
+  availableDependencyCandidates = [],
+  onAddDependency,
+  onRemoveDependency,
+}: TaskModalProps) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
@@ -45,6 +71,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
   const [editingSubtaskKey, setEditingSubtaskKey] = useState<string | null>(null)
   const [editingSubtaskTitle, setEditingSubtaskTitle] = useState('')
+  const [dependencyError, setDependencyError] = useState<string | null>(null)
   const subtaskEditInputRef = useRef<HTMLInputElement>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const modalRef = useRef<HTMLDivElement>(null)
@@ -57,7 +84,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
   const [dateError, setDateError] = useState<string | null>(null)
   const [selectedTags, setSelectedTags] = useState<Tag[]>([])
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
-  const initialSnapshotRef = useRef<string>('')
+  const [baselineSnapshot, setBaselineSnapshot] = useState<string | null>(null)
   const initialSubtasksJsonRef = useRef<string>('[]')
   const initialTagIdsJsonRef = useRef<string>('[]')
   const tagsModifiedRef = useRef<boolean>(false)
@@ -95,6 +122,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
       wasOpenRef.current = false
       openTaskIdRef.current = null
       openTaskVersionRef.current = undefined
+      setBaselineSnapshot(null)
       return
     }
 
@@ -141,7 +169,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
         )
         initialTagIdsJsonRef.current = JSON.stringify(initialTags.map((t) => t.id).sort())
         // Initialize snapshot synchronously before async getTaskTags so early cancel/typing checks work accurately
-        initialSnapshotRef.current = buildSnapshot({
+        setBaselineSnapshot(buildSnapshot({
           title: task.title,
           description: task.description || '',
           date: task.date,
@@ -151,7 +179,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
           recurrence: task.recurrence || 'none',
           subtasks: initialSubtasks,
           selectedTags: initialTags,
-        })
+        }))
 
         // Skip redundant network tag fetch when offline; rely on hydrated task.tags
         if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -160,7 +188,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
             if (active && !tagError && taskTags && !tagsModifiedRef.current) {
               setSelectedTags(taskTags)
               initialTagIdsJsonRef.current = JSON.stringify(taskTags.map((t) => t.id).sort())
-              initialSnapshotRef.current = buildSnapshot({
+              setBaselineSnapshot(buildSnapshot({
                 title: task.title,
                 description: task.description || '',
                 date: task.date,
@@ -170,7 +198,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                 recurrence: task.recurrence || 'none',
                 subtasks: initialSubtasks,
                 selectedTags: taskTags,
-              })
+              }))
             }
           } catch {
             // Keep initialTags fallback
@@ -189,7 +217,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
         setSelectedTags([])
         initialSubtasksJsonRef.current = '[]'
         initialTagIdsJsonRef.current = '[]'
-        initialSnapshotRef.current = buildSnapshot({
+        setBaselineSnapshot(buildSnapshot({
           title: '',
           description: '',
           date: defaultDate,
@@ -199,7 +227,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
           recurrence: 'none',
           subtasks: [],
           selectedTags: [],
-        })
+        }))
       } else {
         const todayStr = format(new Date(), 'yyyy-MM-dd')
         setTitle('')
@@ -214,7 +242,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
         setSelectedTags([])
         initialSubtasksJsonRef.current = '[]'
         initialTagIdsJsonRef.current = '[]'
-        initialSnapshotRef.current = buildSnapshot({
+        setBaselineSnapshot(buildSnapshot({
           title: '',
           description: '',
           date: todayStr,
@@ -224,7 +252,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
           recurrence: 'none',
           subtasks: [],
           selectedTags: [],
-        })
+        }))
       }
       if (active) {
         setNewSubtaskTitle('')
@@ -309,6 +337,14 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
 
   const forceClose = useCallback(() => {
     if (saving) return // Prevent closing while saving
+    setBaselineSnapshot(null)
+    setShowTemplates(false)
+    setConfirmingDelete(false)
+    setIsDateUserEdited(false)
+    setDate('')
+    setReminderTime('')
+    setPriority(undefined)
+    setRecurrence('none')
     setSaveError(null)
     setTitleError(null)
     setDateError(null)
@@ -325,6 +361,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
   }, [saving, onClose])
 
   const isDirty = useCallback(() => {
+    if (baselineSnapshot === null) return false
     if (newSubtaskTitle.trim().length > 0 || editingSubtaskKey !== null) return true
     const current = buildSnapshot({
       title,
@@ -337,8 +374,9 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
       subtasks,
       selectedTags,
     })
-    return current !== initialSnapshotRef.current
+    return current !== baselineSnapshot
   }, [
+    baselineSnapshot,
     newSubtaskTitle,
     editingSubtaskKey,
     buildSnapshot,
@@ -468,7 +506,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={handleClose}
-          className="absolute inset-0 bg-black/50"
+          className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         />
 
         <motion.div
@@ -477,14 +515,14 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
           transition={{ type: 'spring', duration: 0.3 }}
-          className="relative w-full max-w-md card p-6 z-10 max-h-[90vh] overflow-y-auto"
+          className="relative w-full max-w-md bg-landing-card border border-landing-border-strong rounded-landing-window shadow-landing-elevated p-4 sm:p-6 z-10 max-h-[90vh] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="task-modal-title"
         >
-          <div className="flex items-center justify-between gap-3 mb-6">
+          <div className="flex items-center justify-between gap-3 mb-5">
             <div className="flex items-center gap-3">
-              <h2 id="task-modal-title" className="text-xl font-light">
+              <h2 id="task-modal-title" className="text-lg font-semibold tracking-tight text-landing-text-primary">
                 {task ? 'Edit Task' : 'New Task'}
               </h2>
               {task && (
@@ -506,22 +544,21 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1">
               {!task && (
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
                   onClick={() => setShowTemplates(!showTemplates)}
                   aria-label="Choose from task templates"
                   aria-expanded={showTemplates}
-                  className="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
                   title="Use template"
                 >
-                  <span className="material-symbols-outlined text-xl" aria-hidden="true">auto_awesome</span>
-                </button>
+                  <span className="material-symbols-outlined text-lg" aria-hidden="true">auto_awesome</span>
+                </IconButton>
               )}
               {onSaveAsTemplate && title.trim().length > 0 && (
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
                   disabled={saving || deleting}
                   onClick={() =>
                     onSaveAsTemplate({
@@ -540,18 +577,17 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                   }
                   aria-label="Create template from task"
                   title="Create template from task"
-                  className="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 transition-colors disabled:opacity-50"
                 >
-                  <span className="material-symbols-outlined text-xl" aria-hidden="true">bookmark_add</span>
-                </button>
+                  <span className="material-symbols-outlined text-lg" aria-hidden="true">bookmark_add</span>
+                </IconButton>
               )}
-              <button
+              <IconButton
+                size="sm"
                 onClick={handleClose}
                 aria-label="Close dialog"
-                className="text-gray-400 hover:text-black dark:hover:text-white"
               >
-                <span className="material-symbols-outlined text-xl" aria-hidden="true">close</span>
-              </button>
+                <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
+              </IconButton>
             </div>
           </div>
 
@@ -623,7 +659,6 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                 placeholder="e.g., 'Team meeting Friday at 2pm high priority'"
                 aria-invalid={Boolean(titleError)}
                 aria-describedby={titleError ? 'title-error' : undefined}
-                autoFocus
                 required
               />
               {titleError && (
@@ -667,11 +702,12 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                     }
                   }}
                   aria-invalid={Boolean(dateError)}
+                  aria-describedby={dateError ? 'date-error' : undefined}
                   className={`input-base ${dateError ? 'border-red-500 dark:border-red-500' : ''}`}
                   required
                 />
                 {dateError && (
-                  <p className="text-xs text-red-600 dark:text-red-400 mt-1" role="alert">
+                  <p id="date-error" className="text-xs text-red-600 dark:text-red-400 mt-1" role="alert">
                     {dateError}
                   </p>
                 )}
@@ -687,7 +723,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                       type="button"
                       onClick={() => setReminderTime('')}
                       aria-label="Clear reminder time"
-                      className="text-xs text-gray-500 hover:text-gray-900 dark:hover:text-gray-100"
+                      className="text-xs px-2 py-1 min-h-[28px] sm:min-h-0 -my-1 rounded-landing-control text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-inset transition-colors"
                     >
                       Clear
                     </button>
@@ -773,6 +809,107 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
               )}
             </div>
 
+            {/* Optional Project Association (existing tasks only; preserves task record & ID) */}
+            {task && onProjectChange && projects.length > 0 && (
+              <div>
+                <label htmlFor="task-project-select" className="block text-sm font-medium mb-1.5">
+                  Project <span className="text-gray-400 font-normal">(optional)</span>
+                </label>
+                <select
+                  id="task-project-select"
+                  value={projectId ?? ''}
+                  onChange={(e) => onProjectChange(e.target.value || null)}
+                  aria-label="Assign task to project"
+                  className="w-full px-3 py-2 text-sm rounded-landing-control bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-landing-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                >
+                  <option value="">No project</option>
+                  {projects
+                    .filter((p) => p.status !== 'archived' || p.id === projectId)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                        {p.status === 'archived'
+                          ? ' (Archived)'
+                          : p.status === 'completed'
+                            ? ' (Completed)'
+                            : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            {/* Task Dependencies (existing tasks only; reuses ProjectsGoalsState) */}
+            {task && onAddDependency && onRemoveDependency && (dependencyPrereqs.length > 0 || availableDependencyCandidates.length > 0) && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="task-dependency-select" className="block text-sm font-medium">
+                    Dependencies <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  {dependencyPrereqs.some((p) => !p.completed) && (
+                    <span className="text-[10px] font-landing-mono uppercase px-1.5 py-0.5 rounded border border-landing-border-strong bg-landing-inset text-landing-text-primary">
+                      Blocked
+                    </span>
+                  )}
+                </div>
+                {dependencyPrereqs.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {dependencyPrereqs.map((prereq) => (
+                      <span
+                        key={prereq.id}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border border-landing-border-subtle bg-landing-inset ${
+                          prereq.completed ? 'line-through text-landing-text-tertiary' : 'text-landing-text-secondary'
+                        }`}
+                      >
+                        <span>Depends on: {prereq.title}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove dependency ${prereq.title}`}
+                          onClick={() => {
+                            setDependencyError(null)
+                            onRemoveDependency(prereq.id)
+                          }}
+                          className="hover:text-landing-text-primary"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {availableDependencyCandidates.length > 0 && (
+                  <select
+                    id="task-dependency-select"
+                    aria-label="Add prerequisite task"
+                    value=""
+                    onChange={(e) => {
+                      const pid = e.target.value
+                      if (!pid) return
+                      const res = onAddDependency(pid)
+                      if (!res.ok) {
+                        setDependencyError(res.reason)
+                        return
+                      }
+                      setDependencyError(null)
+                    }}
+                    className="w-full px-3 py-2 text-sm rounded-landing-control bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-landing-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                  >
+                    <option value="">+ Add prerequisite task...</option>
+                    {availableDependencyCandidates.map((cand) => (
+                      <option key={cand.id} value={cand.id}>
+                        {cand.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {dependencyError && (
+                  <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">
+                    {dependencyError}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Tags */}
             <TagPicker
               selectedTags={selectedTags}
@@ -830,18 +967,13 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                           exit={{ opacity: 0, height: 0 }}
                           className="flex items-center gap-2 p-2 rounded bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800"
                         >
-                          <button
-                            type="button"
-                            onClick={() => toggleSubtask(index)}
+                          <Checkbox
+                            size="sm"
+                            indicator="dot"
+                            checked={Boolean(subtask.completed)}
+                            onCheckedChange={() => toggleSubtask(index)}
                             aria-label={`Toggle checklist item: ${subtaskTitle}`}
-                            aria-checked={Boolean(subtask.completed)}
-                            role="checkbox"
-                            className="relative w-4 h-4 rounded border-2 border-gray-400 dark:border-gray-600 flex items-center justify-center flex-shrink-0 hover:border-gray-900 dark:hover:border-gray-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white after:absolute after:-inset-2 after:content-['']"
-                          >
-                            {subtask.completed && (
-                              <div className="w-2 h-2 bg-gray-900 dark:bg-gray-100 rounded-sm" />
-                            )}
-                          </button>
+                          />
 
                           {isEditingItem ? (
                             <input
@@ -960,33 +1092,39 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
             {confirmingDiscard ? (
               <div
                 role="alert"
-                className="sticky bottom-0 -mx-6 px-6 -mb-6 pb-6 bg-amber-50/90 dark:bg-amber-950/40 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-gray-200 dark:border-gray-800"
+                className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mb-4 sm:-mb-6 pb-4 sm:pb-6 bg-amber-50/95 dark:bg-amber-950/60 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-landing-border-subtle"
               >
-                <span className="text-xs font-medium text-gray-800 dark:text-gray-200">
+                <span className="text-xs font-medium text-landing-text-primary">
                   Discard unsaved changes?
                 </span>
                 <div className="flex items-center gap-2 ml-auto">
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="xs"
                     onClick={() => setConfirmingDiscard(false)}
-                    className="btn-secondary text-xs px-3 py-1.5"
                   >
                     Keep Editing
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="xs"
                     onClick={forceClose}
-                    className="px-3 py-1.5 text-xs font-medium rounded bg-red-600 text-white hover:bg-red-700 transition-colors"
                   >
                     Discard
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
-            <div className="sticky bottom-0 -mx-6 px-6 -mb-6 pb-6 bg-white dark:bg-gray-950 flex flex-wrap items-center gap-3 pt-4 border-t border-gray-200 dark:border-gray-800">
+            <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mb-4 sm:-mb-6 pb-4 sm:pb-6 bg-landing-card flex flex-wrap items-center gap-3 pt-4 border-t border-landing-border-subtle">
               {task && onDelete && (
                 confirmingDelete ? (
-                  <div className="flex items-center gap-2 mr-auto">
+                  <div className="flex flex-col gap-1.5 mr-auto">
+                    {task.recurrence && task.recurrence !== 'none' && (
+                      <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">
+                        Deletes only this occurrence and stops future generation.
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2">
                     <button
                       type="button"
                       disabled={deleting || saving}
@@ -1014,6 +1152,7 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                     >
                       Cancel
                     </button>
+                    </div>
                   </div>
                 ) : (
                   <button
@@ -1045,21 +1184,25 @@ export default function TaskModal({ isOpen, onClose, onSave, onSaveAsTemplate, o
                   Focus
                 </button>
               )}
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="md"
                 onClick={handleClose}
-                className="btn-secondary flex-1"
+                className="flex-1"
                 disabled={saving || deleting}
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                className="btn-primary flex-1"
-                disabled={saving || deleting}
+                variant="primary"
+                size="md"
+                className="flex-1"
+                isLoading={saving}
+                disabled={deleting}
               >
                 {saving ? 'Saving...' : (task ? 'Save' : 'Create')}
-              </button>
+              </Button>
             </div>
             )}
           </form>

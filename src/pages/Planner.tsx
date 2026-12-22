@@ -1,8 +1,16 @@
 import { useState, useRef, useEffect, lazy, Suspense, useMemo, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import {
+  getSavedViewsStorageKey,
+  loadSavedViews,
+  saveSavedViews,
+  type SavedView,
+} from '@/utils/savedViews'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
+import AppShell, { type AppNavDestination } from '@/components/AppShell'
 import { isDemoModeAllowed, isDemoUser, resetDemoData } from '@/lib/demoMode'
 import { useTasks, type TaskSliceSyncOptions } from '@/hooks/useTasks'
+import { useProjectTasks } from '@/hooks/useProjectTasks'
 import { useTaskSlices } from '@/hooks/useTaskSlices'
 import { useTags } from '@/hooks/useTags'
 import { useTheme } from '@/hooks/useTheme'
@@ -30,6 +38,48 @@ import {
   type TaskEstimateMap,
 } from '@/utils/timeBudget'
 import DailyPlanBar from '@/components/DailyPlanBar'
+const WeeklyReviewModal = lazy(() => import('@/components/WeeklyReviewModal'))
+const CommandCenterModal = lazy(() => import('@/components/CommandCenterModal'))
+const InboxModal = lazy(() => import('@/components/InboxModal'))
+const ProjectsView = lazy(() => import('@/components/ProjectsView'))
+const GoalsView = lazy(() => import('@/components/GoalsView'))
+const RoutinesView = lazy(() => import('@/components/RoutinesView'))
+const ActivityTimelineView = lazy(() => import('@/components/ActivityTimelineView'))
+const UnifiedCalendarView = lazy(() => import('@/components/UnifiedCalendarView'))
+const GlobalCommandPalette = lazy(() => import('@/components/GlobalCommandPalette'))
+import {
+  buildUnifiedActivityTimeline,
+  computePlannedVsActual,
+  computeProductivityObservations,
+  computeRecommendedNextAction,
+} from '@/utils/productivityIntelligence'
+const SmartPlanningPanel = lazy(() => import('@/components/SmartPlanningPanel'))
+import {
+  computeWeeklyHabitInsights,
+  getHabitsRoutinesStorageKey,
+  isHabitScheduledOnDate,
+  isRoutineScheduledOnDate,
+  loadHabitsRoutinesState,
+  recordHabitCompletion,
+  removeHabitCompletion,
+  saveHabitsRoutinesState,
+  type HabitsRoutinesState,
+} from '@/utils/habitsAndRoutines'
+import { getWorkPreferencesStorageKey, loadWorkPreferences } from '@/utils/workPreferences'
+import type { CommandItem } from '@/utils/commandPalette'
+import {
+  addTaskDependency,
+  assignTaskToProject,
+  computeProjectProgress,
+  deduplicateTasks,
+  getProjectsGoalsStorageKey,
+  getTaskDependencyStatus,
+  getUpcomingMilestones,
+  loadProjectsGoalsState,
+  removeTaskDependency,
+  saveProjectsGoalsState,
+  type ProjectsGoalsState,
+} from '@/utils/projectsAndGoals'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useOfflineQueue } from '@/hooks/useOfflineQueue'
 import { analyzeUpdateConflict, formatConflictValue } from '@/utils/conflictDiff'
@@ -133,7 +183,8 @@ const FocusMode = lazy(() => import('@/components/FocusMode'))
 const KeyboardShortcutsModal = lazy(() => import('@/components/KeyboardShortcutsModal'))
 const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
 
-export default function Planner() {
+export default function Planner({ destination = 'planner' }: { destination?: AppNavDestination }) {
+  const navigate = useNavigate()
   const { user, signOut } = useAuth()
   const toast = useToast()
   const { showNotification } = useNotifications()
@@ -177,6 +228,7 @@ export default function Planner() {
     }
   }, [viewStorageKey, dateStorageKey, viewMode, weekStart])
   const [searchQuery, setSearchQuery] = useState('')
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   
   // Debounce search query for better performance
   const debouncedSearchQuery = useDebounce(searchQuery, 200)
@@ -197,6 +249,7 @@ export default function Planner() {
     discardFailedItems,
     discardQueueItem,
     rebaseQueueItem,
+    storageError: offlineStorageError,
   } = useOfflineQueue(user?.id, offlineExecutor, (remap) => remapIdRef.current?.(remap))
   const [showConflictDetails, setShowConflictDetails] = useState(false)
 
@@ -357,6 +410,36 @@ export default function Planner() {
 
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'completed'>('all')
   const [filterTag, setFilterTag] = useState<string | null>(null)
+  const [filterProject, setFilterProject] = useState<string | null>(null)
+  const savedViewsKey = getSavedViewsStorageKey(user?.id)
+  const [savedViews, setSavedViews] = useState<SavedView[]>(() =>
+    loadSavedViews(typeof window !== 'undefined' ? window.localStorage : null, savedViewsKey)
+  )
+  useEffect(() => {
+    setSavedViews(
+      loadSavedViews(typeof window !== 'undefined' ? window.localStorage : null, savedViewsKey)
+    )
+  }, [savedViewsKey])
+  useEffect(() => {
+    saveSavedViews(typeof window !== 'undefined' ? window.localStorage : null, savedViewsKey, savedViews)
+  }, [savedViewsKey, savedViews])
+  const projectsGoalsKey = getProjectsGoalsStorageKey(user?.id)
+  const projectsGoalsHydratedKeyRef = useRef<string | null>(null)
+  const [projectsGoalsState, setProjectsGoalsState] = useState<ProjectsGoalsState>(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    projectsGoalsHydratedKeyRef.current = projectsGoalsKey
+    return loadProjectsGoalsState(storage, projectsGoalsKey)
+  })
+
+  useEffect(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    if (projectsGoalsHydratedKeyRef.current !== projectsGoalsKey) {
+      projectsGoalsHydratedKeyRef.current = projectsGoalsKey
+      setProjectsGoalsState(loadProjectsGoalsState(storage, projectsGoalsKey))
+      return
+    }
+    saveProjectsGoalsState(storage, projectsGoalsKey, projectsGoalsState)
+  }, [projectsGoalsKey, projectsGoalsState])
   const [showCompleted, setShowCompleted] = useState(true)
   const [showTodayOnly, setShowTodayOnly] = useState(false)
   const [showOverdueOnly, setShowOverdueOnly] = useState(false)
@@ -567,10 +650,20 @@ export default function Planner() {
         e.preventDefault()
         handleAddTask(getLocalDateStr())
       }
-      // Ctrl/Cmd + K or /: Focus search
-      else if ((cmdOrCtrl && e.key === 'k') || e.key === '/') {
+      // Ctrl/Cmd + K: Open Global Command Center
+      else if (cmdOrCtrl && key === 'k') {
         e.preventDefault()
-        searchInputRef.current?.focus()
+        setCommandPaletteOpen((prev) => !prev)
+      }
+      // /: Focus search (open mobile Filters panel if collapsed on <768px)
+      else if (e.key === '/') {
+        e.preventDefault()
+        if (window.innerWidth < 768) {
+          setMobileFiltersOpen(true)
+          requestAnimationFrame(() => searchInputRef.current?.focus())
+        } else {
+          searchInputRef.current?.focus()
+        }
       }
       // Ctrl/Cmd + Shift + F: Toggle focus mode (preserves native Cmd/Ctrl + F find-in-page)
       else if (cmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'f') {
@@ -854,6 +947,13 @@ export default function Planner() {
       filtered = filtered.filter(t => t.tags?.some(tag => tag.id === filterTag))
     }
 
+    // Filter by project (supports '__unassigned__' or specific project ID)
+    if (filterProject === '__unassigned__') {
+      filtered = filtered.filter(t => !projectsGoalsState.taskProjectMap[t.id])
+    } else if (filterProject) {
+      filtered = filtered.filter(t => projectsGoalsState.taskProjectMap[t.id] === filterProject)
+    }
+
     // Filter by today
     if (showTodayOnly) {
       filtered = filtered.filter(t => t.date === todayStr)
@@ -865,7 +965,18 @@ export default function Planner() {
     }
 
     return filtered
-  }, [showCompleted, filterStatus, filterPriority, filterTag, showTodayOnly, showOverdueOnly, todayStr])
+  }, [showCompleted, filterStatus, filterPriority, filterTag, filterProject, projectsGoalsState.taskProjectMap, showTodayOnly, showOverdueOnly, todayStr])
+
+  // Keep active project filter valid if the selected project is deleted
+  useEffect(() => {
+    if (
+      filterProject &&
+      filterProject !== '__unassigned__' &&
+      !projectsGoalsState.projects.some((p) => p.id === filterProject)
+    ) {
+      setFilterProject(null)
+    }
+  }, [filterProject, projectsGoalsState.projects])
 
   // Keep active tag filter valid if the selected tag is deleted
   useEffect(() => {
@@ -891,6 +1002,21 @@ export default function Planner() {
   const tasksWithSyncedTags = useMemo(() => syncTasksTags(tasks), [syncTasksTags, tasks])
   const todayTasksWithSyncedTags = useMemo(() => syncTasksTags(todayTasks), [syncTasksTags, todayTasks])
   const overdueTasksWithSyncedTags = useMemo(() => syncTasksTags(overdueTasks), [syncTasksTags, overdueTasks])
+
+  const liveSliceTasks = useMemo(
+    () => deduplicateTasks([...tasksWithSyncedTags, ...todayTasksWithSyncedTags, ...overdueTasksWithSyncedTags]),
+    [tasksWithSyncedTags, todayTasksWithSyncedTags, overdueTasksWithSyncedTags]
+  )
+  const {
+    projectTasks: allProjectTasks,
+    isTruncated: projectTasksTruncated,
+    totalMappedCount: projectTasksMappedCount,
+    patchProjectTask,
+  } = useProjectTasks(
+    user?.id,
+    projectsGoalsState.taskProjectMap,
+    liveSliceTasks
+  )
 
   todayTasksRef.current = todayTasksWithSyncedTags
   overdueTasksRef.current = overdueTasksWithSyncedTags
@@ -976,6 +1102,24 @@ export default function Planner() {
     saveDailyCapacity(storage, dailyCapacityKey, dailyCapacityMinutes)
   }, [dailyCapacityKey, dailyCapacityMinutes])
 
+  const habitsRoutinesKey = getHabitsRoutinesStorageKey(user?.id)
+  const habitsRoutinesHydratedKeyRef = useRef<string | null>(null)
+  const [habitsRoutinesState, setHabitsRoutinesState] = useState<HabitsRoutinesState>(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    habitsRoutinesHydratedKeyRef.current = habitsRoutinesKey
+    return loadHabitsRoutinesState(storage, habitsRoutinesKey)
+  })
+
+  useEffect(() => {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null
+    if (habitsRoutinesHydratedKeyRef.current !== habitsRoutinesKey) {
+      habitsRoutinesHydratedKeyRef.current = habitsRoutinesKey
+      setHabitsRoutinesState(loadHabitsRoutinesState(storage, habitsRoutinesKey))
+      return
+    }
+    saveHabitsRoutinesState(storage, habitsRoutinesKey, habitsRoutinesState)
+  }, [habitsRoutinesKey, habitsRoutinesState])
+
   const dismissedCalibrationKey = getDismissedCalibrationKey(user?.id)
   const dismissedCalibrationHydratedRef = useRef<string | null>(null)
   const [dismissedCalibrations, setDismissedCalibrations] = useState<DismissedCalibrationMap>(() => {
@@ -994,12 +1138,26 @@ export default function Planner() {
     saveDismissedCalibrations(storage, dismissedCalibrationKey, dismissedCalibrations)
   }, [dismissedCalibrationKey, dismissedCalibrations])
 
-  const planningInsightsData = (() => {
+  const planningInsightsData = useMemo(() => {
+    void focusVersion
     const storage = typeof window !== 'undefined' ? window.localStorage : null
     const history = loadFocusHistory(storage, getFocusHistoryStorageKey(user?.id))
+    const seen = new Set<string>()
+    const allKnownTasks: Task[] = []
+    for (const t of [
+      ...tasksWithSyncedTags,
+      ...todayTasksWithSyncedTags,
+      ...overdueTasksWithSyncedTags,
+    ]) {
+      if (!seen.has(t.id)) {
+        seen.add(t.id)
+        allKnownTasks.push(t)
+      }
+    }
+    const calendarWeekStart = startOfWeek(weekStart, { weekStartsOn: 1 })
     const daily = computeDailyExecutionSummary(history, todayStr, taskEstimates)
-    const weekly = computeWeeklyExecutionSummary(tasksWithSyncedTags, history, weekStart, taskEstimates)
-    const accuracies = computeAllTaskEstimateAccuracies(tasksWithSyncedTags, taskEstimates, history)
+    const weekly = computeWeeklyExecutionSummary(allKnownTasks, history, calendarWeekStart, taskEstimates)
+    const accuracies = computeAllTaskEstimateAccuracies(allKnownTasks, taskEstimates, history)
     const calibrationSuggestions = accuracies.filter(
       (a) =>
         (a.status === 'too_low' || a.status === 'too_high') &&
@@ -1008,9 +1166,25 @@ export default function Planner() {
     )
     const insights = generatePlanningInsights(daily, weekly, accuracies)
     return { daily, weekly, calibrationSuggestions, insights }
-  })()
+  }, [
+    focusVersion,
+    user?.id,
+    tasksWithSyncedTags,
+    todayTasksWithSyncedTags,
+    overdueTasksWithSyncedTags,
+    todayStr,
+    weekStart,
+    taskEstimates,
+    dismissedCalibrations,
+  ])
 
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(false)
+  const [commandCenterOpen, setCommandCenterOpen] = useState(false)
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [inboxOpen, setInboxOpen] = useState(false)
+  const [focusedGoalId, setFocusedGoalId] = useState<string | null>(null)
+
   const taskTemplatesKey = getTaskTemplatesStorageKey(user?.id)
   const taskTemplatesHydratedKeyRef = useRef<string | null>(null)
   const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(() => {
@@ -1056,12 +1230,988 @@ export default function Planner() {
     highPriority: filteredTasks.filter(t => t.priority === 'high').length,
   }), [filteredTasks])
 
+  const commandPaletteItems = useMemo<CommandItem[]>(() => {
+    const base: CommandItem[] = [
+      { id: 'nav-home', label: 'Open Home', category: 'Navigation', icon: 'home', keywords: ['overview', 'dashboard'], onExecute: () => navigate('/home') },
+      { id: 'nav-inbox', label: 'Open Inbox', category: 'Navigation', icon: 'inbox', keywords: ['triage', 'capture'], onExecute: () => navigate('/inbox') },
+      { id: 'nav-planner', label: 'Open Planner', category: 'Navigation', icon: 'calendar_view_week', keywords: ['calendar', 'week', 'day', 'month'], onExecute: () => navigate('/planner') },
+      { id: 'nav-calendar', label: 'Open Calendar', category: 'Navigation', icon: 'calendar_month', keywords: ['schedule', 'life', 'month', 'week', 'day', 'milestones'], onExecute: () => navigate('/calendar') },
+      { id: 'nav-projects', label: 'Open Projects', category: 'Navigation', icon: 'folder', keywords: ['milestones', 'workspace'], onExecute: () => navigate('/projects') },
+      { id: 'nav-goals', label: 'Open Goals', category: 'Navigation', icon: 'flag', keywords: ['outcomes', 'targets'], onExecute: () => navigate('/goals') },
+      { id: 'nav-routines', label: 'Open Routines', category: 'Navigation', icon: 'repeat', keywords: ['habits', 'daily', 'streaks'], onExecute: () => navigate('/routines') },
+      { id: 'nav-focus', label: 'Start Focus Mode', category: 'Navigation', icon: 'center_focus_strong', shortcut: '⌘⇧F', keywords: ['timer', 'pomodoro'], onExecute: () => navigate('/focus') },
+      { id: 'nav-insights', label: 'Open Insights', category: 'Navigation', icon: 'analytics', keywords: ['review', 'stats', 'weekly'], onExecute: () => navigate('/insights') },
+      { id: 'nav-activity', label: 'Open Activity Timeline', category: 'Navigation', icon: 'history', keywords: ['log', 'history', 'completed', 'timeline'], onExecute: () => navigate('/activity') },
+      { id: 'nav-templates', label: 'Open Templates', category: 'Navigation', icon: 'library_books', keywords: ['reusable'], onExecute: () => navigate('/templates') },
+      { id: 'nav-settings', label: 'Open Settings', category: 'Navigation', icon: 'settings', keywords: ['backup', 'account', 'theme'], onExecute: () => navigate('/settings') },
+      { id: 'act-new-task', label: 'Create New Task', category: 'Actions', icon: 'add', shortcut: '⌘N', keywords: ['add'], onExecute: () => handleAddTask(todayStr) },
+      { id: 'act-search', label: 'Search Tasks', category: 'Actions', icon: 'search', shortcut: '/', keywords: ['find', 'filter'], onExecute: () => { navigate('/planner'); requestAnimationFrame(() => searchInputRef.current?.focus()) } },
+      { id: 'act-today', label: "View Today's Tasks", category: 'Actions', icon: 'today', onExecute: () => { setShowOverdueOnly(false); setShowTodayOnly(true); navigate('/planner') } },
+      { id: 'act-overdue', label: 'View Overdue Tasks', category: 'Actions', icon: 'schedule', onExecute: () => { setShowTodayOnly(false); setShowOverdueOnly(true); navigate('/planner') } },
+      { id: 'act-daily-plan', label: 'Toggle Daily Plan', category: 'Actions', icon: 'checklist', onExecute: () => { setDailyPlanOpen((prev) => !prev); navigate('/planner') } },
+      { id: 'act-weekly-review', label: 'Open Weekly Review', category: 'Actions', icon: 'rate_review', onExecute: () => navigate('/insights') },
+      { id: 'act-timeline', label: 'Open Time-Block Schedule', category: 'Actions', icon: 'view_timeline', onExecute: () => { setTimelineOpen(true); navigate('/planner') } },
+    ]
+    for (const sv of savedViews) {
+      base.push({
+        id: `sv-${sv.id}`,
+        label: `View: ${sv.name}`,
+        category: 'Actions',
+        icon: 'filter_list',
+        onExecute: () => {
+          setFilterPriority(sv.filterPriority)
+          setFilterStatus(sv.filterStatus)
+          setShowTodayOnly(sv.showTodayOnly)
+          setShowOverdueOnly(sv.showOverdueOnly)
+          setFilterProject(sv.filterProject === 'all' ? null : sv.filterProject)
+          navigate('/planner')
+        },
+      })
+    }
+    for (const tpl of taskTemplates) {
+      base.push({
+        id: `tpl-${tpl.id}`,
+        label: tpl.name,
+        category: 'Actions',
+        icon: 'description',
+        keywords: ['template'],
+        onExecute: () => navigate('/templates'),
+      })
+    }
+    for (const p of projectsGoalsState.projects) {
+      if (p.status === 'archived') continue
+      base.push({
+        id: `proj-${p.id}`,
+        label: p.name,
+        category: 'Projects',
+        icon: 'folder',
+        keywords: ['project'],
+        onExecute: () => { setFilterProject(p.id); navigate('/projects') },
+      })
+    }
+    for (const g of projectsGoalsState.goals) {
+      if (g.status === 'archived') continue
+      base.push({
+        id: `goal-${g.id}`,
+        label: g.title,
+        category: 'Goals',
+        icon: 'flag',
+        keywords: ['goal'],
+        onExecute: () => { setFocusedGoalId(g.id); navigate('/goals') },
+      })
+    }
+    return base
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectsGoalsState.projects, projectsGoalsState.goals, todayStr, navigate])
+
   if (!hasInitialized && loading && tasks.length === 0 && !debouncedSearchQuery && !searchQuery.trim()) {
     return <LoadingSpinner fullScreen />
   }
 
+  const handleShellNavigate = (dest: AppNavDestination) => {
+    setCommandCenterOpen(false)
+    setInboxOpen(false)
+    setWeeklyReviewOpen(false)
+    setTemplatesOpen(false)
+    setFocusMode(false)
+    navigate(`/${dest}`)
+  }
+
+  const handleInstantiateTemplate = async (
+    tpl: TaskTemplate,
+    targetDate: string,
+    onlyIndices?: number[]
+  ): Promise<{ ok: boolean; error?: string; failedIndices?: number[] }> => {
+    const planItems = buildTemplateInstantiationPlan(tpl, targetDate, tasks, allTags)
+    const indicesToRun = onlyIndices ?? planItems.map((_, idx) => idx)
+    let createdCount = 0
+    const failedIndices: number[] = []
+    for (const idx of indicesToRun) {
+      const item = planItems[idx]
+      if (!item) continue
+      const res = await createTask(
+        item.taskPayload,
+        item.subtasksPayload,
+        item.tagIds,
+        item.optimisticTags
+      )
+      if (res.error || !res.data?.id) {
+        failedIndices.push(idx)
+      } else {
+        createdCount++
+        if (item.estimatedMinutes && item.estimatedMinutes > 0) {
+          const newId = res.data.id
+          const est = item.estimatedMinutes
+          setTaskEstimates((prev) => setTaskEstimate(prev, newId, est))
+        }
+      }
+    }
+    if (failedIndices.length > 0) {
+      const msg =
+        createdCount > 0
+          ? `Created ${createdCount} of ${indicesToRun.length} tasks (${failedIndices.length} failed).`
+          : 'Failed to create tasks from template.'
+      toast.showError(msg)
+      return { ok: false, error: msg, failedIndices }
+    }
+    toast.showSuccess(`Created ${createdCount} ${createdCount === 1 ? 'task' : 'tasks'} from "${tpl.name}".`)
+    return { ok: true }
+  }
+
+  const activeDestination: AppNavDestination =
+    destination !== 'planner'
+      ? destination
+      : commandCenterOpen
+        ? 'home'
+        : inboxOpen
+          ? 'inbox'
+          : focusMode
+            ? 'focus'
+            : weeklyReviewOpen
+              ? 'insights'
+              : templatesOpen
+                ? 'templates'
+                : 'planner'
+
+  const focusHistorySnapshot = loadFocusHistory(
+    typeof window !== 'undefined' ? window.localStorage : null,
+    getFocusHistoryStorageKey(user?.id)
+  )
+
+  if (destination !== 'planner') {
+    return (
+      <AppShell
+        activeDestination={destination}
+        onNavigate={handleShellNavigate}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        inboxCount={tasks.filter((t) => !t.completed).length}
+        overdueCount={overdueTasks.filter((t) => !t.completed && t.date < todayStr).length}
+      >
+        <div className="min-h-[100dvh] flex flex-col bg-landing-canvas text-landing-text-primary font-landing-sans antialiased">
+          <Suspense fallback={<LoadingSpinner />}>
+            {destination === 'home' && (
+              <div className="flex-1 flex flex-col">
+                {(() => {
+                  const nextAction = computeRecommendedNextAction({
+                    todayTasks: todayTasksWithSyncedTags,
+                    overdueTasks: overdueTasksWithSyncedTags,
+                    timeBlocks,
+                    habitsRoutines: habitsRoutinesState,
+                    projectsGoals: projectsGoalsState,
+                    todayStr,
+                  })
+                  if (!nextAction) return null
+                  return (
+                    <div className="px-4 pt-4 sm:px-6 lg:px-8">
+                      <div className="max-w-4xl mx-auto">
+                        <div className="rounded-landing-window border border-landing-border-strong bg-landing-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-landing-mono uppercase tracking-wider text-landing-text-tertiary">
+                              Recommended Next Action
+                            </div>
+                            <div className="text-sm font-semibold text-landing-text-primary truncate">
+                              {nextAction.title}
+                            </div>
+                            <div className="text-xs text-landing-text-secondary">
+                              {nextAction.reason}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (nextAction.taskId) setFocusTaskId(nextAction.taskId)
+                              navigate(nextAction.route)
+                            }}
+                            className="shrink-0 px-3 py-1.5 rounded-landing-control bg-black text-white dark:bg-white dark:text-black text-xs font-medium hover:opacity-90 transition-opacity"
+                          >
+                            {nextAction.actionLabel}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })()}
+                <CommandCenterModal
+                  variant="page"
+                  isOpen
+                  onClose={() => navigate('/planner')}
+                  tasks={tasksWithSyncedTags}
+                  todayTasks={todayTasksWithSyncedTags}
+                  overdueTasks={overdueTasksWithSyncedTags}
+                  focusHistory={focusHistorySnapshot}
+                  timeBlocks={timeBlocks}
+                  estimates={taskEstimates}
+                  dailyCapacityMinutes={dailyCapacityMinutes}
+                  workPreferences={loadWorkPreferences(
+                    typeof window !== 'undefined' ? window.localStorage : null,
+                    getWorkPreferencesStorageKey(user?.id)
+                  )}
+                  todayStr={todayStr}
+                  weekStart={weekStart}
+                  userId={user?.id ?? null}
+                  projectsGoals={projectsGoalsState}
+                  habitsRoutines={habitsRoutinesState}
+                  onToggleHabit={(habitId, dateStr, completed) =>
+                    setHabitsRoutinesState((prev) =>
+                      completed
+                        ? recordHabitCompletion(prev, habitId, dateStr, 'completed')
+                        : removeHabitCompletion(prev, habitId, dateStr)
+                    )
+                  }
+                  onStartRoutine={(routineId, dateStr) => {
+                    setHabitsRoutinesState((prev) => {
+                      const existing = prev.sessions.find(
+                        (s) => s.routineId === routineId && s.status === 'in_progress'
+                      )
+                      if (existing) return prev
+                      const newSession = {
+                        id: `rses_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                        routineId,
+                        date: dateStr,
+                        status: 'in_progress' as const,
+                        completedStepIds: [],
+                        startedAt: new Date().toISOString(),
+                        completedAt: null,
+                      }
+                      return { ...prev, sessions: [newSession, ...prev.sessions] }
+                    })
+                    navigate('/routines')
+                  }}
+                  onOpenRoutines={() => navigate('/routines')}
+                  onQuickCapture={async (title, priority) => {
+                    await createTask({
+                      title,
+                      description: null,
+                      date: todayStr,
+                      priority,
+                      completed: false,
+                      order_index: tasks.filter((t) => t.date === todayStr).length,
+                      recurrence: null,
+                      reminder_time: null,
+                      reminder_enabled: false,
+                    })
+                  }}
+                  onToggleTask={(taskId, completed) => {
+                    patchProjectTask(taskId, { completed })
+                    void toggleTaskComplete(taskId, completed)
+                  }}
+                  onRescheduleTask={(taskId, newDate) => {
+                    void updateTask(taskId, { date: newDate })
+                  }}
+                  onFocusTask={(taskId) => {
+                    setFocusTaskId(taskId)
+                    navigate('/focus')
+                  }}
+                  onOpenInbox={() => navigate('/inbox')}
+                  onOpenCalendar={() => navigate('/calendar')}
+                  onOpenWeeklyReview={() => navigate('/insights')}
+                  onOpenTimeline={() => {
+                    setTimelineOpen(true)
+                    navigate('/planner')
+                  }}
+                  onEnterFocusMode={() => navigate('/focus')}
+                />
+                {(projectsGoalsState.projects.length > 0 || projectsGoalsState.goals.length > 0) && (
+                  <div className="px-4 pb-8 sm:px-6 lg:px-8">
+                    <div className="max-w-4xl mx-auto space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="rounded-landing-window border border-landing-border-subtle bg-landing-card p-4 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-sm font-semibold text-landing-text-primary">Active Projects</h3>
+                          <button
+                            type="button"
+                            onClick={() => navigate('/projects')}
+                            className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary"
+                          >
+                            View all
+                          </button>
+                        </div>
+                        <ul className="space-y-1.5 text-xs">
+                          {projectsGoalsState.projects
+                            .filter((p) => p.status === 'active')
+                            .slice(0, 4)
+                            .map((p) => {
+                              const pr = computeProjectProgress(
+                                p,
+                                allProjectTasks,
+                                projectsGoalsState.taskProjectMap,
+                                todayStr
+                              )
+                              return (
+                                <li key={p.id} className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-landing-text-primary">{p.name}</span>
+                                  <span className="font-landing-mono tabular-nums text-landing-text-tertiary shrink-0">
+                                    {pr.completedTasks}/{pr.totalTasks} ({pr.completionPercent}%)
+                                  </span>
+                                </li>
+                              )
+                            })}
+                        </ul>
+                      </div>
+                      <div className="rounded-landing-window border border-landing-border-subtle bg-landing-card p-4 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-sm font-semibold text-landing-text-primary">Active Goals</h3>
+                          <button
+                            type="button"
+                            onClick={() => navigate('/goals')}
+                            className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary"
+                          >
+                            View all
+                          </button>
+                        </div>
+                        <ul className="space-y-1.5 text-xs">
+                          {projectsGoalsState.goals
+                            .filter((g) => g.status === 'active')
+                            .slice(0, 4)
+                            .map((g) => (
+                              <li key={g.id} className="flex items-center justify-between gap-2">
+                                <span className="truncate text-landing-text-primary">{g.title}</span>
+                                <span className="font-landing-mono tabular-nums text-landing-text-tertiary shrink-0">
+                                  {g.metric ? `${g.metric.current}/${g.metric.target} ${g.metric.unit}` : g.targetDate ?? 'No target date'}
+                                </span>
+                              </li>
+                            ))}
+                        </ul>
+                      </div>
+                    </div>
+                    {getUpcomingMilestones(projectsGoalsState, todayStr, 14).length > 0 && (
+                      <div className="rounded-landing-window border border-landing-border-subtle bg-landing-card p-4 space-y-2">
+                        <h3 className="text-sm font-semibold text-landing-text-primary">Upcoming Milestones (14 days)</h3>
+                        <ul className="space-y-1.5 text-xs">
+                          {getUpcomingMilestones(projectsGoalsState, todayStr, 14)
+                            .slice(0, 5)
+                            .map((item) => (
+                              <li key={item.milestone.id} className="flex items-center justify-between gap-2">
+                                <span className="truncate text-landing-text-primary">
+                                  {item.milestone.title} <span className="text-landing-text-tertiary">· {item.projectName}</span>
+                                </span>
+                                <span className="font-landing-mono tabular-nums text-landing-text-tertiary shrink-0">
+                                  {item.milestone.targetDate}
+                                </span>
+                              </li>
+                            ))}
+                        </ul>
+                      </div>
+                    )}
+                    </div>
+                  </div>
+                )}
+                {(() => {
+                  const todayScheduledHabits = habitsRoutinesState.habits.filter((h) =>
+                    isHabitScheduledOnDate(h, todayStr)
+                  )
+                  const todayScheduledRoutines = habitsRoutinesState.routines.filter((rt) =>
+                    isRoutineScheduledOnDate(rt, todayStr)
+                  )
+                  if (todayScheduledHabits.length === 0 && todayScheduledRoutines.length === 0) {
+                    return null
+                  }
+                  const doneCount = todayScheduledHabits.filter((h) =>
+                    habitsRoutinesState.records.some(
+                      (r) => r.habitId === h.id && r.date === todayStr && r.status === 'completed'
+                    )
+                  ).length
+                  const nextRoutine = todayScheduledRoutines[0] ?? null
+                  return (
+                    <div className="px-4 pb-8 sm:px-6 lg:px-8">
+                      <div className="max-w-4xl mx-auto">
+                        <div className="rounded-landing-window border border-landing-border-subtle bg-landing-card p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-landing-text-primary">
+                              Today&apos;s Habits &amp; Routines
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => navigate('/routines')}
+                              className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary"
+                            >
+                              Open Routines
+                            </button>
+                          </div>
+                          {todayScheduledHabits.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-landing-mono tabular-nums text-landing-text-tertiary">
+                                {doneCount}/{todayScheduledHabits.length} habits completed today
+                              </div>
+                              <ul className="space-y-1 text-xs">
+                                {todayScheduledHabits.slice(0, 4).map((h) => {
+                                  const isDone = habitsRoutinesState.records.some(
+                                    (r) => r.habitId === h.id && r.date === todayStr && r.status === 'completed'
+                                  )
+                                  return (
+                                    <li key={h.id} className="flex items-center justify-between gap-2">
+                                      <span className={`truncate ${isDone ? 'line-through text-landing-text-tertiary' : 'text-landing-text-primary'}`}>
+                                        {h.name}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setHabitsRoutinesState((prev) =>
+                                            isDone
+                                              ? removeHabitCompletion(prev, h.id, todayStr)
+                                              : recordHabitCompletion(prev, h.id, todayStr, 'completed')
+                                          )
+                                        }
+                                        className="shrink-0 text-[11px] px-2 py-0.5 rounded border border-landing-border-subtle hover:border-landing-border-strong text-landing-text-secondary"
+                                      >
+                                        {isDone ? 'Undo' : 'Complete'}
+                                      </button>
+                                    </li>
+                                  )
+                                })}
+                              </ul>
+                            </div>
+                          )}
+                          {nextRoutine && (
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-landing-border-subtle text-xs">
+                              <span className="text-landing-text-secondary truncate">
+                                Next routine: <span className="font-medium text-landing-text-primary">{nextRoutine.name}</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => navigate('/routines')}
+                                className="shrink-0 font-medium text-landing-text-primary hover:underline"
+                              >
+                                Start
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })()}
+              </div>
+            )}
+
+            {destination === 'projects' && (
+              <div className="flex-1 flex flex-col">
+                {projectTasksTruncated && (
+                  <div
+                    role="status"
+                    className="mx-4 mt-4 sm:mx-6 lg:mx-8 rounded-landing-control border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+                  >
+                    Showing progress for the first 500 of {projectTasksMappedCount} linked project tasks. Counts may be incomplete.
+                  </div>
+                )}
+                <ProjectsView
+                  state={projectsGoalsState}
+                  onChangeState={setProjectsGoalsState}
+                  allTasks={allProjectTasks}
+                  todayStr={todayStr}
+                  onCreateTask={async (title, date, priority) => {
+                    const res = await createTask({
+                      title,
+                      description: null,
+                      date,
+                      priority,
+                      completed: false,
+                      order_index: tasks.filter((t) => t.date === date).length,
+                      recurrence: null,
+                      reminder_time: null,
+                      reminder_enabled: false,
+                    })
+                    return res.data?.id ?? null
+                  }}
+                  onToggleTask={(taskId, completed) => {
+                    patchProjectTask(taskId, { completed })
+                    void toggleTaskComplete(taskId, completed)
+                  }}
+                  onFocusTask={(taskId) => {
+                    setFocusTaskId(taskId)
+                    navigate('/focus')
+                  }}
+                  onOpenGoal={(goalId) => {
+                    setFocusedGoalId(goalId)
+                    navigate('/goals')
+                  }}
+                />
+              </div>
+            )}
+
+            {destination === 'goals' && (
+              <GoalsView
+                state={projectsGoalsState}
+                onChangeState={setProjectsGoalsState}
+                allTasks={allProjectTasks}
+                todayStr={todayStr}
+                initialGoalId={focusedGoalId}
+                onOpenProjects={() => navigate('/projects')}
+                onFocusTask={(taskId) => {
+                  setFocusTaskId(taskId)
+                  navigate('/focus')
+                }}
+              />
+            )}
+
+            {destination === 'routines' && (
+              <RoutinesView
+                state={habitsRoutinesState}
+                todayStr={todayStr}
+                onChangeState={setHabitsRoutinesState}
+                onStartFocusStep={() => {
+                  navigate('/focus')
+                }}
+              />
+            )}
+
+            {destination === 'activity' && (
+              <ActivityTimelineView
+                events={buildUnifiedActivityTimeline({
+                  tasks: [...tasksWithSyncedTags, ...todayTasksWithSyncedTags, ...overdueTasksWithSyncedTags],
+                  focusHistory: focusHistorySnapshot,
+                  habitsRoutines: habitsRoutinesState,
+                  projectsGoals: projectsGoalsState,
+                })}
+                todayStr={todayStr}
+                onNavigateRoute={(route) => navigate(route)}
+              />
+            )}
+
+            {destination === 'calendar' && (
+              <UnifiedCalendarView
+                input={{
+                  tasks: [...tasksWithSyncedTags, ...todayTasksWithSyncedTags, ...overdueTasksWithSyncedTags],
+                  timeBlocks,
+                  estimates: taskEstimates,
+                  habitsRoutines: habitsRoutinesState,
+                  projectsGoals: projectsGoalsState,
+                  workPreferences: loadWorkPreferences(
+                    typeof localStorage !== 'undefined' ? localStorage : null,
+                    getWorkPreferencesStorageKey(user?.id)
+                  ),
+                  dailyCapacityMinutes,
+                  todayStr,
+                }}
+                onNavigateRoute={(route) => navigate(route)}
+                onFocusTask={(taskId) => {
+                  setFocusTaskId(taskId)
+                  navigate('/focus')
+                }}
+                onToggleTask={(taskId, completed) => {
+                  patchProjectTask(taskId, { completed })
+                  void toggleTaskComplete(taskId, completed)
+                }}
+                onRescheduleTask={(taskId, newDate) => {
+                  void updateTask(taskId, { date: newDate })
+                }}
+                onUpdateTimeBlock={(blockId, patch) => {
+                  setTimeBlocks((prev) => updateTimeBlock(prev, blockId, patch))
+                }}
+                onDeleteTimeBlock={(blockId) => {
+                  setTimeBlocks((prev) => deleteTimeBlock(prev, blockId))
+                }}
+                onOpenTimeline={() => {
+                  setTimelineOpen(true)
+                  navigate('/planner')
+                }}
+              />
+            )}
+
+            {destination === 'inbox' && (
+              <InboxModal
+                variant="page"
+                isOpen
+                onClose={() => navigate('/planner')}
+                tasks={[...tasksWithSyncedTags, ...todayTasksWithSyncedTags, ...overdueTasksWithSyncedTags]}
+                todayStr={todayStr}
+                onCapture={async (title, priority) => {
+                  await createTask({
+                    title,
+                    description: null,
+                    date: todayStr,
+                    priority,
+                    completed: false,
+                    order_index: tasks.filter((t) => t.date === todayStr).length,
+                    recurrence: null,
+                    reminder_time: null,
+                    reminder_enabled: false,
+                  })
+                }}
+                onUpdateTask={(taskId, patch) => {
+                  void updateTask(taskId, patch)
+                }}
+                onToggleTask={(taskId, completed) => {
+                  void toggleTaskComplete(taskId, completed)
+                }}
+                onEditTask={(task) => {
+                  handleTaskEdit(task)
+                }}
+                onFocusTask={(taskId) => {
+                  setFocusTaskId(taskId)
+                  navigate('/focus')
+                }}
+              />
+            )}
+
+            {destination === 'focus' && (
+              <FocusMode
+                variant="page"
+                tasks={todayTasksWithSyncedTags}
+                tasksLoading={todayLoading}
+                pinnedTask={
+                  focusTaskId
+                    ? (tasksWithSyncedTags.find((t) => t.id === focusTaskId) ??
+                        todayTasksWithSyncedTags.find((t) => t.id === focusTaskId) ??
+                        overdueTasksWithSyncedTags.find((t) => t.id === focusTaskId) ??
+                        null)
+                    : null
+                }
+                onToggleSubtask={handleToggleSubtask}
+                userId={user?.id}
+                initialTaskId={focusTaskId}
+                estimates={taskEstimates}
+                onClose={() => {
+                  setFocusTaskId(null)
+                  navigate('/planner')
+                }}
+                onToggle={(taskId) => {
+                  const target =
+                    tasksWithSyncedTags.find((t) => t.id === taskId) ??
+                    todayTasksWithSyncedTags.find((t) => t.id === taskId) ??
+                    overdueTasksWithSyncedTags.find((t) => t.id === taskId)
+                  return toggleTaskComplete(taskId, !target?.completed)
+                }}
+                onFocusSessionRecorded={() => setFocusVersion((v) => v + 1)}
+              />
+            )}
+
+            {destination === 'insights' && (
+              <div className="flex-1 flex flex-col">
+                <WeeklyReviewModal
+                  variant="page"
+                  isOpen
+                  onClose={() => navigate('/planner')}
+                  tasks={[...tasksWithSyncedTags, ...todayTasksWithSyncedTags]}
+                  overdueTasks={overdueTasksWithSyncedTags}
+                  focusHistory={focusHistorySnapshot}
+                  weekStart={weekStart}
+                  todayStr={todayStr}
+                  onRescheduleTask={(taskId, newDate) => {
+                    void updateTask(taskId, { date: newDate })
+                  }}
+                  onFocusTask={(taskId) => {
+                    setFocusTaskId(taskId)
+                    navigate('/focus')
+                  }}
+                  onJumpToNextWeek={(nextMondayStr) => {
+                    setWeekStart(parseISO(nextMondayStr))
+                    setViewMode('week')
+                    navigate('/planner')
+                  }}
+                />
+                {(projectsGoalsState.projects.length > 0 || projectsGoalsState.goals.length > 0) && (
+                  <div className="px-4 pb-8 sm:px-6 lg:px-8">
+                    <div className="max-w-4xl mx-auto rounded-landing-window border border-landing-border-subtle bg-landing-card p-4 sm:p-5 space-y-3">
+                      <h3 className="text-sm font-semibold text-landing-text-primary">
+                        Projects &amp; Goals Summary
+                      </h3>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div>
+                          <div className="text-landing-text-tertiary">Projects Completed</div>
+                          <div className="text-base font-semibold tabular-nums">
+                            {projectsGoalsState.projects.filter((p) => p.status === 'completed').length}/
+                            {projectsGoalsState.projects.length}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-landing-text-tertiary">Milestones Done</div>
+                          <div className="text-base font-semibold tabular-nums">
+                            {projectsGoalsState.projects.reduce(
+                              (sum, p) => sum + p.milestones.filter((m) => m.completed).length,
+                              0
+                            )}
+                            /
+                            {projectsGoalsState.projects.reduce((sum, p) => sum + p.milestones.length, 0)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-landing-text-tertiary">Active Goals</div>
+                          <div className="text-base font-semibold tabular-nums">
+                            {projectsGoalsState.goals.filter((g) => g.status === 'active').length}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-landing-text-tertiary">Overdue Project Tasks</div>
+                          <div className="text-base font-semibold tabular-nums">
+                            {allProjectTasks.filter(
+                              (t) =>
+                                !t.completed &&
+                                Boolean(t.date) &&
+                                t.date < todayStr &&
+                                Boolean(projectsGoalsState.taskProjectMap[t.id])
+                            ).length}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <SmartPlanningPanel
+                  tasks={allProjectTasks}
+                  timeBlocks={timeBlocks}
+                  estimates={taskEstimates}
+                  focusHistory={focusHistorySnapshot}
+                  todayStr={todayStr}
+                  weekStart={weekStart}
+                  dailyCapacityMinutes={dailyCapacityMinutes}
+                  taskProjectMap={projectsGoalsState.taskProjectMap}
+                  projects={projectsGoalsState.projects}
+                  goals={projectsGoalsState.goals}
+                  workPreferences={loadWorkPreferences(
+                    typeof localStorage !== 'undefined' ? localStorage : null,
+                    getWorkPreferencesStorageKey(user?.id)
+                  )}
+                  onAcceptSuggestion={(s) => {
+                    const block = createTimeBlock({
+                      taskId: s.taskId,
+                      date: s.date,
+                      startMinutes: s.startMinutes,
+                      durationMinutes: s.durationMinutes,
+                    })
+                    if (block) {
+                      setTimeBlocks((prev) => [...prev, block])
+                      toast.showSuccess(`Scheduled "${s.taskTitle}" on ${s.date}.`)
+                    }
+                  }}
+                  onFocusTask={(taskId) => {
+                    setFocusTaskId(taskId)
+                    navigate('/focus')
+                  }}
+                />
+                {(() => {
+                  const weekDates: string[] = []
+                  for (let i = 0; i < 7; i++) {
+                    weekDates.push(format(addDays(weekStart, i), 'yyyy-MM-dd'))
+                  }
+                  const pva = computePlannedVsActual(
+                    [...tasksWithSyncedTags, ...todayTasksWithSyncedTags],
+                    timeBlocks,
+                    taskEstimates,
+                    focusHistorySnapshot,
+                    weekDates
+                  )
+                  const intelObs = computeProductivityObservations({
+                    tasks: [...tasksWithSyncedTags, ...todayTasksWithSyncedTags],
+                    overdueTasks: overdueTasksWithSyncedTags,
+                    timeBlocks,
+                    estimates: taskEstimates,
+                    focusHistory: focusHistorySnapshot,
+                    habitsRoutines: habitsRoutinesState,
+                    projectsGoals: projectsGoalsState,
+                    workPreferences: loadWorkPreferences(
+                      typeof localStorage !== 'undefined' ? localStorage : null,
+                      getWorkPreferencesStorageKey(user?.id)
+                    ),
+                    dailyCapacityMinutes,
+                    weekStartStr: format(weekStart, 'yyyy-MM-dd'),
+                    todayStr,
+                  })
+                  return (
+                    <div className="px-4 pb-6 sm:px-6 lg:px-8">
+                      <div className="max-w-4xl mx-auto space-y-4">
+                        <div className="rounded-landing-window border border-landing-border-subtle bg-landing-card p-4 sm:p-5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-landing-text-primary">
+                              Planned vs Actual (This Week)
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => navigate('/activity')}
+                              className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary hover:underline"
+                            >
+                              View Activity Timeline
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                            <div className="rounded-landing-control bg-landing-inset border border-landing-border-subtle p-2.5">
+                              <div className="text-[10px] font-landing-mono uppercase text-landing-text-tertiary">Scheduled</div>
+                              <div className="text-sm font-semibold font-landing-mono tabular-nums text-landing-text-primary mt-0.5">{pva.scheduledMinutes}m</div>
+                            </div>
+                            <div className="rounded-landing-control bg-landing-inset border border-landing-border-subtle p-2.5">
+                              <div className="text-[10px] font-landing-mono uppercase text-landing-text-tertiary">Est. Unblocked</div>
+                              <div className="text-sm font-semibold font-landing-mono tabular-nums text-landing-text-primary mt-0.5">{pva.estimatedUnblockedMinutes}m</div>
+                            </div>
+                            <div className="rounded-landing-control bg-landing-inset border border-landing-border-subtle p-2.5">
+                              <div className="text-[10px] font-landing-mono uppercase text-landing-text-tertiary">Recorded Focus</div>
+                              <div className="text-sm font-semibold font-landing-mono tabular-nums text-landing-text-primary mt-0.5">{pva.recordedFocusMinutes}m</div>
+                            </div>
+                            <div className="rounded-landing-control bg-landing-inset border border-landing-border-subtle p-2.5">
+                              <div className="text-[10px] font-landing-mono uppercase text-landing-text-tertiary">Unscheduled Done</div>
+                              <div className="text-sm font-semibold font-landing-mono tabular-nums text-landing-text-primary mt-0.5">{pva.completedUnscheduledCount}</div>
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-landing-text-tertiary">{pva.dataLimitation}</p>
+                        </div>
+
+                        {intelObs.length > 0 && (
+                          <div className="rounded-landing-window border border-landing-border-subtle bg-landing-card p-4 sm:p-5 space-y-2.5">
+                            <h3 className="text-sm font-semibold text-landing-text-primary">
+                              Intelligence Observations
+                            </h3>
+                            <ul className="space-y-2 text-xs">
+                              {intelObs.map((obs) => (
+                                <li
+                                  key={obs.id}
+                                  className="flex flex-wrap items-start justify-between gap-2 rounded-landing-control bg-landing-inset border border-landing-border-subtle px-3 py-2"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-medium text-landing-text-primary">{obs.title}</span>
+                                      <span className="text-[10px] font-landing-mono uppercase px-1.5 py-0.5 rounded border border-landing-border-subtle text-landing-text-tertiary">
+                                        {obs.strength}
+                                      </span>
+                                    </div>
+                                    <p className="text-landing-text-secondary mt-0.5">{obs.explanation}</p>
+                                  </div>
+                                  {obs.actionRoute && obs.actionLabel && (
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate(obs.actionRoute!)}
+                                      className="shrink-0 text-[11px] font-medium text-landing-text-primary hover:underline"
+                                    >
+                                      {obs.actionLabel}
+                                    </button>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })()}
+                {(() => {
+                  const habitInsights = computeWeeklyHabitInsights(
+                    habitsRoutinesState,
+                    format(weekStart, 'yyyy-MM-dd'),
+                    todayStr
+                  )
+                  if (habitInsights.activeHabitCount === 0 && habitInsights.weeklyRoutineSessions === 0) {
+                    return null
+                  }
+                  return (
+                    <div className="px-4 pb-10 sm:px-6 lg:px-8">
+                      <div className="max-w-4xl mx-auto">
+                        <div className="rounded-landing-window border border-landing-border-subtle bg-landing-card p-4 sm:p-5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-landing-text-primary">
+                              Habits &amp; Routines Consistency
+                            </h3>
+                            <span className="text-xs font-landing-mono tabular-nums text-landing-text-secondary">
+                              {habitInsights.weeklyCompletionRate !== null
+                                ? `${habitInsights.weeklyCompletionRate}% (${habitInsights.weeklyCompletedCount}/${habitInsights.weeklyScheduledCount})`
+                                : `${habitInsights.weeklyRoutineSessions} sessions`}
+                            </span>
+                          </div>
+                          {habitInsights.observations.length > 0 && (
+                            <ul className="space-y-1 text-xs text-landing-text-secondary">
+                              {habitInsights.observations.map((obs) => (
+                                <li key={obs} className="flex items-start gap-2">
+                                  <span aria-hidden="true" className="text-landing-text-tertiary">•</span>
+                                  <span>{obs}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })()}
+              </div>
+            )}
+
+            {destination === 'templates' && (
+              <TemplateLibraryModal
+                variant="page"
+                templates={taskTemplates}
+                defaultTargetDate={todayStr}
+                existingTasks={tasks}
+                availableTags={allTags}
+                onSaveTemplate={(tpl) => setTaskTemplates((prev) => upsertTaskTemplate(prev, tpl))}
+                onDeleteTemplate={(id) => setTaskTemplates((prev) => deleteTaskTemplate(prev, id))}
+                onInstantiate={handleInstantiateTemplate}
+                onClose={() => navigate('/planner')}
+              />
+            )}
+          </Suspense>
+
+          {isModalOpen && (
+            <Suspense fallback={null}>
+              <TaskModal
+                isOpen={isModalOpen}
+                onClose={() => {
+                  setIsModalOpen(false)
+                  setEditingTask(null)
+                  setDefaultDate('')
+                }}
+                onSave={handleSaveTask}
+                onSaveAsTemplate={(tplTask) => {
+                  const tpl = createTemplateFromTask(
+                    tplTask,
+                    tplTask.title,
+                    editingTask ? taskEstimates[editingTask.id] ?? null : null
+                  )
+                  setTaskTemplates((prev) => upsertTaskTemplate(prev, tpl))
+                  toast.showSuccess(`Saved "${tpl.name}" to templates.`)
+                }}
+                onDelete={async (id) => {
+                  const { error } = await deleteTask(id)
+                  if (error) {
+                    throw error
+                  }
+                  toast.showSuccess('Task deleted successfully')
+                }}
+                onFocusTask={(taskId) => {
+                  setIsModalOpen(false)
+                  setEditingTask(null)
+                  setDefaultDate('')
+                  setFocusTaskId(taskId)
+                  navigate('/focus')
+                }}
+                task={editingTask}
+                defaultDate={defaultDate}
+                defaultTime={defaultTime}
+                existingSubtasks={taskSubtasks}
+                projects={projectsGoalsState.projects}
+                projectId={editingTask ? projectsGoalsState.taskProjectMap[editingTask.id] ?? null : null}
+                onProjectChange={
+                  editingTask
+                    ? (nextProjectId) =>
+                        setProjectsGoalsState((prev) =>
+                          assignTaskToProject(prev, editingTask.id, nextProjectId)
+                        )
+                    : undefined
+                }
+              />
+            </Suspense>
+          )}
+          {commandPaletteOpen && (
+            <Suspense fallback={null}>
+              <GlobalCommandPalette
+                isOpen={commandPaletteOpen}
+                onClose={() => setCommandPaletteOpen(false)}
+                commands={commandPaletteItems}
+                userId={user?.id}
+              />
+            </Suspense>
+          )}
+        </div>
+      </AppShell>
+    )
+  }
+
   return (
-    <div className="h-[100dvh] flex flex-col overflow-hidden">
+    <AppShell
+      activeDestination={activeDestination}
+      onNavigate={handleShellNavigate}
+      onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+      inboxCount={tasks.filter((t) => !t.completed).length}
+      overdueCount={overdueTasks.filter((t) => !t.completed && t.date < todayStr).length}
+    >
+    <div className="h-[100dvh] flex flex-col overflow-hidden bg-landing-canvas text-landing-text-primary font-landing-sans antialiased">
       {/* Skip link for keyboard navigation */}
       <a href="#main-content" className="skip-link">
         Skip to main content
@@ -1073,11 +2223,11 @@ export default function Planner() {
       <motion.header
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="border-b border-gray-200 dark:border-gray-800 px-4 md:px-6 py-3 md:py-4 flex-shrink-0"
+        className="border-b border-landing-border-subtle bg-landing-card px-3 sm:px-4 md:px-6 py-2 md:py-4 flex-shrink-0"
       >
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 mb-3 md:mb-4">
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2 md:gap-3 mb-2 md:mb-4">
           <div className="flex flex-wrap items-center justify-between w-full lg:w-auto gap-2 sm:gap-3">
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-landing-text-primary">
               wkly
             </h1>
             <button
@@ -1090,13 +2240,13 @@ export default function Planner() {
                 setIsModalOpen(true)
               }}
               aria-label="New task"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white shadow-sm"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[36px] md:min-h-0 py-1.5 rounded-landing-control text-xs font-medium bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200 active:scale-[0.98] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white shadow-landing-sm"
             >
               <span className="material-symbols-outlined text-sm" aria-hidden="true">add</span>
               <span>New Task</span>
             </button>
             {import.meta.env.DEV && isDemoModeAllowed() && isDemoUser(user) && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-800">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-landing-badge text-xs bg-landing-inset text-landing-text-secondary border border-landing-border-subtle">
                 <span className="font-medium">Demo Mode</span>
                 <button
                   type="button"
@@ -1106,7 +2256,7 @@ export default function Planner() {
                     setFocusVersion((v) => v + 1)
                     toast.showInfo('Demo data reset to defaults.')
                   }}
-                  className="underline hover:no-underline font-medium"
+                  className="underline hover:no-underline font-medium text-landing-text-primary"
                 >
                   Reset
                 </button>
@@ -1114,7 +2264,7 @@ export default function Planner() {
             )}
 
             {/* Unified Date Navigation */}
-            <div data-tour="week-navigation" className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 rounded-lg p-1 border border-gray-200 dark:border-gray-800">
+            <div data-tour="week-navigation" className="flex flex-wrap sm:flex-nowrap items-center gap-1 min-w-0 max-w-full bg-landing-inset rounded-landing-control p-1 border border-landing-border-subtle">
               <button
                 type="button"
                 onClick={() =>
@@ -1128,13 +2278,13 @@ export default function Planner() {
                 }
                 aria-label="Previous period"
                 title="Previous period"
-                className="p-1 rounded-md text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-black transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white"
+                className="min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 inline-flex items-center justify-center rounded-landing-badge text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-card transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               >
                 <span className="material-symbols-outlined text-base" aria-hidden="true">chevron_left</span>
               </button>
               <span
                 data-testid="planner-period-label"
-                className="px-2 text-xs font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap"
+                className="px-2 text-xs font-medium font-landing-mono text-landing-text-primary whitespace-nowrap"
               >
                 {viewMode === 'day'
                   ? format(weekStart, 'EEE, MMM d, yyyy')
@@ -1142,18 +2292,37 @@ export default function Planner() {
                   ? `${format(startOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d')} – ${format(endOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d, yyyy')}`
                   : format(weekStart, 'MMMM yyyy')}
               </span>
-              <input
-                type="date"
-                aria-label="Jump to date"
-                title="Jump to date"
-                value={format(weekStart, 'yyyy-MM-dd')}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    setWeekStart(parseISO(e.target.value))
-                  }
-                }}
-                className="w-7 h-7 p-0.5 rounded-md border border-transparent hover:border-gray-300 dark:hover:border-gray-700 bg-transparent text-xs text-gray-600 dark:text-gray-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white"
-              />
+              <div className="relative inline-flex items-center justify-center w-8 h-8 sm:w-7 sm:h-7 shrink-0 overflow-hidden rounded-landing-badge border border-transparent hover:border-landing-border-default text-landing-text-secondary hover:text-landing-text-primary transition-colors">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="pointer-events-none shrink-0"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+                <input
+                  type="date"
+                  aria-label="Jump to date"
+                  title="Jump to date"
+                  value={format(weekStart, 'yyyy-MM-dd')}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setWeekStart(parseISO(e.target.value))
+                    }
+                  }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded-landing-badge"
+                />
+              </div>
               <button
                 type="button"
                 onClick={() =>
@@ -1167,7 +2336,7 @@ export default function Planner() {
                 }
                 aria-label="Next period"
                 title="Next period"
-                className="p-1 rounded-md text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-black transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white"
+                className="min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 p-1 inline-flex items-center justify-center rounded-landing-badge text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-card transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               >
                 <span className="material-symbols-outlined text-base" aria-hidden="true">chevron_right</span>
               </button>
@@ -1185,10 +2354,10 @@ export default function Planner() {
                     aria-label="Go to today"
                     aria-current={isCurrentPeriod ? 'date' : undefined}
                     title="Go to today"
-                    className={`ml-0.5 px-2 py-1 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white ${
+                    className={`ml-0.5 px-2.5 sm:px-2 min-h-[34px] sm:min-h-0 py-1 text-xs font-medium rounded-landing-badge transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
                       isCurrentPeriod
-                        ? 'bg-white dark:bg-black text-gray-900 dark:text-white shadow-sm'
-                        : 'text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-black'
+                        ? 'bg-landing-card text-landing-text-primary shadow-landing-sm'
+                        : 'text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-card'
                     }`}
                   >
                     Today
@@ -1207,16 +2376,16 @@ export default function Planner() {
             <div
               role="group"
               aria-label="Calendar view"
-              className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 rounded-lg p-1 border border-gray-200 dark:border-gray-800"
+              className="flex items-center gap-1 bg-landing-inset rounded-landing-control p-1 border border-landing-border-subtle"
             >
               <button
                 type="button"
                 onClick={() => setViewMode('day')}
                 aria-pressed={viewMode === 'day'}
-                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white ${
+                className={`flex items-center gap-1.5 px-2.5 min-h-[34px] md:min-h-0 py-1 text-xs font-medium rounded-landing-badge transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
                   viewMode === 'day'
-                    ? 'bg-white dark:bg-black text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'
+                    ? 'bg-landing-card text-landing-text-primary shadow-landing-sm'
+                    : 'text-landing-text-secondary hover:text-landing-text-primary'
                 }`}
                 aria-label="Day view"
                 title="Day view"
@@ -1228,10 +2397,10 @@ export default function Planner() {
                 type="button"
                 onClick={() => setViewMode('week')}
                 aria-pressed={viewMode === 'week'}
-                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white ${
+                className={`flex items-center gap-1.5 px-2.5 min-h-[34px] md:min-h-0 py-1 text-xs font-medium rounded-landing-badge transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
                   viewMode === 'week'
-                    ? 'bg-white dark:bg-black text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'
+                    ? 'bg-landing-card text-landing-text-primary shadow-landing-sm'
+                    : 'text-landing-text-secondary hover:text-landing-text-primary'
                 }`}
                 aria-label="Week view"
                 title="Week view"
@@ -1243,10 +2412,10 @@ export default function Planner() {
                 type="button"
                 onClick={() => setViewMode('month')}
                 aria-pressed={viewMode === 'month'}
-                className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 dark:focus-visible:ring-white ${
+                className={`flex items-center gap-1.5 px-2.5 min-h-[34px] md:min-h-0 py-1 text-xs font-medium rounded-landing-badge transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
                   viewMode === 'month'
-                    ? 'bg-white dark:bg-black text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-100'
+                    ? 'bg-landing-card text-landing-text-primary shadow-landing-sm'
+                    : 'text-landing-text-secondary hover:text-landing-text-primary'
                 }`}
                 aria-label="Month view"
                 title="Month view"
@@ -1272,13 +2441,25 @@ export default function Planner() {
               aria-expanded={dailyPlanOpen}
               aria-label="Toggle Daily Plan"
               title="Daily Plan"
-              className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
+              className={`px-2.5 min-h-[34px] md:min-h-0 py-1.5 rounded-landing-control text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
                 dailyPlanOpen
                   ? 'bg-black text-white dark:bg-white dark:text-black'
-                  : 'bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
+                  : 'bg-landing-inset text-landing-text-primary border border-landing-border-subtle hover:border-landing-border-default'
               }`}
             >
               Plan{dailyPlan.totalPendingCount > 0 ? ` (${dailyPlan.totalPendingCount})` : ''}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWeeklyReviewOpen(true)}
+              aria-expanded={weeklyReviewOpen}
+              aria-haspopup="dialog"
+              aria-label="Open weekly review"
+              title="Weekly Review"
+              className="px-2.5 min-h-[34px] md:min-h-0 py-1.5 rounded-landing-control text-xs font-medium bg-landing-inset text-landing-text-primary border border-landing-border-subtle hover:border-landing-border-default transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            >
+              Review
             </button>
 
             <button
@@ -1369,41 +2550,64 @@ export default function Planner() {
         </div>
 
         {/* Row 2: Quick Add + Search side-by-side on desktop */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
-          <div className="flex-1 min-w-0" data-tour="quick-add">
-            <QuickAddTask 
-              defaultDate={viewMode === 'day' ? format(weekStart, 'yyyy-MM-dd') : undefined}
-              onCreateTask={async (parsed) => {
-                // Convert local time string to full ISO timestamp preserving user local timezone
-                const reminderTime = parsed.time
-                  ? formatReminderInstant(parsed.date, parsed.time)
-                  : null
-                
-                const result = await createTask({
-                  title: parsed.title,
-                  description: parsed.description || null,
-                  date: parsed.date,
-                  completed: false,
-                  order_index: calculateNextOrderIndex(tasks, parsed.date),
-                  reminder_time: reminderTime,
-                  recurrence: null,
-                  recurrence_parent_id: null,
-                  priority: parsed.priority || 'medium',
-                })
-                
-                if (result.error) {
-                  toast.showError('Failed to create task')
-                  return false
-                } else {
-                  toast.showSuccess('Task created successfully')
-                  return true
-                }
-              }}
-            />
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2 md:gap-2.5">
+          <div className="flex items-center gap-2 md:flex-1 md:min-w-0">
+            <div className="flex-1 min-w-0" data-tour="quick-add">
+              <QuickAddTask
+                defaultDate={viewMode === 'day' ? format(weekStart, 'yyyy-MM-dd') : undefined}
+                onCreateTask={async (parsed) => {
+                  // Convert local time string to full ISO timestamp preserving user local timezone
+                  const reminderTime = parsed.time
+                    ? formatReminderInstant(parsed.date, parsed.time)
+                    : null
+
+                  const result = await createTask({
+                    title: parsed.title,
+                    description: parsed.description || null,
+                    date: parsed.date,
+                    completed: false,
+                    order_index: calculateNextOrderIndex(tasks, parsed.date),
+                    reminder_time: reminderTime,
+                    reminder_enabled: Boolean(reminderTime),
+                    recurrence: null,
+                    recurrence_parent_id: null,
+                    priority: parsed.priority || 'medium',
+                  })
+
+                  if (result.error) {
+                    toast.showError('Failed to create task')
+                    return false
+                  } else {
+                    const createdId = (result as { data?: { id?: string } }).data?.id
+                    if (createdId && parsed.durationMinutes) {
+                      const mins = parsed.durationMinutes
+                      setTaskEstimates((prev) => setTaskEstimate(prev, createdId, mins))
+                    }
+                    toast.showSuccess('Task created successfully')
+                    return true
+                  }
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              aria-expanded={mobileFiltersOpen}
+              aria-label="Toggle search and filters"
+              title="Search & Filters"
+              className={`md:hidden inline-flex items-center gap-1 px-2.5 min-h-[38px] rounded-landing-control border text-xs font-medium transition-colors flex-shrink-0 ${
+                mobileFiltersOpen
+                  ? 'bg-black text-white border-black dark:bg-white dark:text-black dark:border-white'
+                  : 'bg-landing-card text-landing-text-secondary border-landing-border-default hover:text-landing-text-primary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-base" aria-hidden="true">tune</span>
+              <span>Filters</span>
+            </button>
           </div>
 
           {/* Search */}
-          <div className="relative w-full md:w-72 lg:w-80 flex-shrink-0">
+          <div className={`${mobileFiltersOpen ? 'block' : 'hidden'} md:block relative w-full md:w-72 lg:w-80 flex-shrink-0`}>
             <span
               className="material-symbols-outlined text-lg text-gray-400 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
               aria-hidden="true"
@@ -1417,8 +2621,8 @@ export default function Planner() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Search tasks"
-              className="w-full pl-9 pr-9 py-2 text-sm border border-gray-300 dark:border-gray-700 
-                         rounded-lg bg-white dark:bg-gray-950 
+              className="w-full pl-9 pr-9 py-2 text-sm border border-landing-border-default
+                         rounded-landing-control bg-landing-card text-landing-text-primary
                          focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white focus:border-black dark:focus:border-white
                          transition-all"
               data-tour="search"
@@ -1429,7 +2633,7 @@ export default function Planner() {
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search"
                 title="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-black dark:hover:text-white rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] inline-flex items-center justify-center p-1 text-landing-text-muted hover:text-landing-text-primary rounded-landing-control focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               >
                 <span className="material-symbols-outlined text-base" aria-hidden="true">close</span>
               </button>
@@ -1438,7 +2642,7 @@ export default function Planner() {
         </div>
 
         {/* Quick Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 mt-3 pt-3 border-t border-gray-200 dark:border-gray-800">
+        <div className={`${mobileFiltersOpen ? 'flex' : 'hidden'} md:flex flex-wrap items-center justify-between gap-2.5 mt-2 md:mt-3 pt-2 md:pt-3 border-t border-landing-border-subtle`}>
           <div className="flex flex-wrap items-center gap-2" data-tour="filters">
             <select
               value={filterPriority}
@@ -1450,6 +2654,7 @@ export default function Planner() {
               <option value="high">High priority</option>
               <option value="medium">Medium priority</option>
               <option value="low">Low priority</option>
+              <option value="none">No priority</option>
             </select>
             <button
               type="button"
@@ -1546,9 +2751,27 @@ export default function Planner() {
                 ))}
               </select>
             )}
+            {projectsGoalsState.projects.length > 0 && (
+              <select
+                value={filterProject ?? ''}
+                onChange={(e) => setFilterProject(e.target.value || null)}
+                className="px-3 py-1.5 text-xs rounded bg-gray-100 dark:bg-gray-900 border border-gray-300 dark:border-gray-700
+                         text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800 transition-all"
+                aria-label="Filter by project"
+              >
+                <option value="">All Projects</option>
+                <option value="__unassigned__">Unassigned</option>
+                {projectsGoalsState.projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {(filterPriority !== 'all' ||
               filterStatus !== 'all' ||
               filterTag !== null ||
+              filterProject !== null ||
               showTodayOnly ||
               showOverdueOnly ||
               !showCompleted ||
@@ -1560,6 +2783,7 @@ export default function Planner() {
                   setFilterPriority('all')
                   setFilterStatus('all')
                   setFilterTag(null)
+                  setFilterProject(null)
                   setShowTodayOnly(false)
                   setShowOverdueOnly(false)
                   setShowCompleted(true)
@@ -1700,7 +2924,7 @@ export default function Planner() {
           </div>
         )}
         {searchQuery.trim() ? (
-          <div className="h-full overflow-y-auto p-6">
+          <div className="h-full overflow-y-auto p-4 sm:p-6">
             <div className="max-w-4xl mx-auto">
               {(filteredTasks.length > 0 || ((isSearchPending || loading) && !fetchError)) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -1971,6 +3195,46 @@ export default function Planner() {
           defaultDate={defaultDate}
           defaultTime={defaultTime}
           existingSubtasks={taskSubtasks}
+          projects={projectsGoalsState.projects}
+          projectId={editingTask ? projectsGoalsState.taskProjectMap[editingTask.id] ?? null : null}
+          onProjectChange={
+            editingTask
+              ? (nextProjectId) =>
+                  setProjectsGoalsState((prev) =>
+                    assignTaskToProject(prev, editingTask.id, nextProjectId)
+                  )
+              : undefined
+          }
+          {...(() => {
+            if (!editingTask) return {}
+            const allKnownTasks = deduplicateTasks([
+              ...tasksWithSyncedTags,
+              ...todayTasksWithSyncedTags,
+              ...overdueTasksWithSyncedTags,
+              ...allProjectTasks,
+            ])
+            const tasksById = new Map(allKnownTasks.map((t) => [t.id, t]))
+            const depStatus = getTaskDependencyStatus(projectsGoalsState, editingTask.id, tasksById)
+            const dependencyPrereqs = depStatus.prerequisiteIds
+              .map((pid) => tasksById.get(pid))
+              .filter((t): t is Task => Boolean(t))
+              .map((t) => ({ id: t.id, title: t.title, completed: t.completed }))
+            const availableDependencyCandidates = allKnownTasks
+              .filter((t) => t.id !== editingTask.id && !depStatus.prerequisiteIds.includes(t.id))
+              .map((t) => ({ id: t.id, title: t.title }))
+            return {
+              dependencyPrereqs,
+              availableDependencyCandidates,
+              onAddDependency: (prereqId: string) => {
+                const res = addTaskDependency(projectsGoalsState, editingTask.id, prereqId)
+                if (res.ok) setProjectsGoalsState(res.state)
+                return res.ok ? { ok: true as const } : { ok: false as const, reason: res.reason }
+              },
+              onRemoveDependency: (prereqId: string) => {
+                setProjectsGoalsState((prev) => removeTaskDependency(prev, editingTask.id, prereqId))
+              },
+            }
+          })()}
         />
       </Suspense>
 
@@ -1988,7 +3252,16 @@ export default function Planner() {
                 ])
               ).values()
             )}
-            unscheduledCandidates={dailyPlan.recommendations.map((r) => r.task)}
+            unscheduledCandidates={Array.from(
+              new Map(
+                [
+                  ...dailyPlan.recommendations.map((r) => r.task),
+                  ...todayTasksWithSyncedTags,
+                  ...overdueTasksWithSyncedTags,
+                  ...tasksWithSyncedTags,
+                ].map((t) => [t.id, t])
+              ).values()
+            )}
             estimates={taskEstimates}
             capacityMinutes={dailyCapacityMinutes}
             focusHistory={loadFocusHistory(
@@ -2023,46 +3296,10 @@ export default function Planner() {
             templates={taskTemplates}
             defaultTargetDate={todayStr}
             existingTasks={tasks}
-            availableTags={[]}
+            availableTags={allTags}
             onSaveTemplate={(tpl) => setTaskTemplates((prev) => upsertTaskTemplate(prev, tpl))}
             onDeleteTemplate={(id) => setTaskTemplates((prev) => deleteTaskTemplate(prev, id))}
-            onInstantiate={async (tpl, targetDate, onlyIndices) => {
-              const planItems = buildTemplateInstantiationPlan(tpl, targetDate, tasks, [])
-              const indicesToRun =
-                onlyIndices ?? planItems.map((_, idx) => idx)
-              let createdCount = 0
-              const failedIndices: number[] = []
-              for (const idx of indicesToRun) {
-                const item = planItems[idx]
-                if (!item) continue
-                const res = await createTask(
-                  item.taskPayload,
-                  item.subtasksPayload,
-                  item.tagIds,
-                  item.optimisticTags
-                )
-                if (res.error || !res.data?.id) {
-                  failedIndices.push(idx)
-                } else {
-                  createdCount++
-                  if (item.estimatedMinutes && item.estimatedMinutes > 0) {
-                    const newId = res.data.id
-                    const est = item.estimatedMinutes
-                    setTaskEstimates((prev) => setTaskEstimate(prev, newId, est))
-                  }
-                }
-              }
-              if (failedIndices.length > 0) {
-                const msg =
-                  createdCount > 0
-                    ? `Created ${createdCount} of ${indicesToRun.length} tasks (${failedIndices.length} failed).`
-                    : 'Failed to create tasks from template.'
-                toast.showError(msg)
-                return { ok: false, error: msg, failedIndices }
-              }
-              toast.showSuccess(`Created ${createdCount} ${createdCount === 1 ? 'task' : 'tasks'} from "${tpl.name}".`)
-              return { ok: true }
-            }}
+            onInstantiate={handleInstantiateTemplate}
             onClose={() => setTemplatesOpen(false)}
           />
         </Suspense>
@@ -2102,6 +3339,128 @@ export default function Planner() {
         </Suspense>
       )}
 
+      {/* Command Center / Overview Modal */}
+      {commandCenterOpen && (
+        <Suspense fallback={null}>
+          <CommandCenterModal
+            isOpen={commandCenterOpen}
+            onClose={() => setCommandCenterOpen(false)}
+            projectsGoals={projectsGoalsState}
+            habitsRoutines={habitsRoutinesState}
+            onToggleHabit={(habitId, dateStr, completed) =>
+              setHabitsRoutinesState((prev) =>
+                completed
+                  ? recordHabitCompletion(prev, habitId, dateStr, 'completed')
+                  : removeHabitCompletion(prev, habitId, dateStr)
+              )
+            }
+            onOpenRoutines={() => navigate('/routines')}
+            tasks={tasksWithSyncedTags}
+            todayTasks={todayTasksWithSyncedTags}
+            overdueTasks={overdueTasksWithSyncedTags}
+            focusHistory={loadFocusHistory(
+              typeof window !== 'undefined' ? window.localStorage : null,
+              getFocusHistoryStorageKey(user?.id)
+            )}
+            todayStr={todayStr}
+            weekStart={weekStart}
+            userId={user?.id ?? null}
+            onQuickCapture={async (title, priority) => {
+              await createTask({
+                title,
+                description: null,
+                date: todayStr,
+                priority,
+                completed: false,
+                order_index: tasks.filter((t) => t.date === todayStr).length,
+                recurrence: null,
+                reminder_time: null,
+                reminder_enabled: false,
+              })
+            }}
+            onToggleTask={(taskId, completed) => {
+              void toggleTaskComplete(taskId, completed)
+            }}
+            onRescheduleTask={(taskId, newDate) => {
+              void updateTask(taskId, { date: newDate })
+            }}
+            onFocusTask={(taskId) => {
+              setFocusTaskId(taskId)
+              setFocusMode(true)
+            }}
+            onOpenInbox={() => setInboxOpen(true)}
+            onOpenWeeklyReview={() => setWeeklyReviewOpen(true)}
+            onOpenTimeline={() => setTimelineOpen(true)}
+            onEnterFocusMode={() => setFocusMode(true)}
+          />
+        </Suspense>
+      )}
+
+      {/* Inbox & Triage Modal */}
+      {inboxOpen && (
+        <Suspense fallback={null}>
+          <InboxModal
+            isOpen={inboxOpen}
+            onClose={() => setInboxOpen(false)}
+            tasks={[...tasksWithSyncedTags, ...todayTasksWithSyncedTags, ...overdueTasksWithSyncedTags]}
+            todayStr={todayStr}
+            onCapture={async (title, priority) => {
+              await createTask({
+                title,
+                description: null,
+                date: todayStr,
+                priority,
+                completed: false,
+                order_index: tasks.filter((t) => t.date === todayStr).length,
+                recurrence: null,
+                reminder_time: null,
+                reminder_enabled: false,
+              })
+            }}
+            onUpdateTask={(taskId, patch) => {
+              void updateTask(taskId, patch)
+            }}
+            onToggleTask={(taskId, completed) => {
+              void toggleTaskComplete(taskId, completed)
+            }}
+            onEditTask={(task) => handleTaskEdit(task)}
+            onFocusTask={(taskId) => {
+              setFocusTaskId(taskId)
+              setFocusMode(true)
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Weekly Review Modal */}
+      {weeklyReviewOpen && (
+        <Suspense fallback={null}>
+          <WeeklyReviewModal
+            isOpen={weeklyReviewOpen}
+            onClose={() => setWeeklyReviewOpen(false)}
+            tasks={tasksWithSyncedTags}
+            overdueTasks={overdueTasksWithSyncedTags}
+            focusHistory={loadFocusHistory(
+              typeof window !== 'undefined' ? window.localStorage : null,
+              getFocusHistoryStorageKey(user?.id)
+            )}
+            weekStart={weekStart}
+            todayStr={todayStr}
+            onRescheduleTask={(taskId, newDate) => {
+              void updateTask(taskId, { date: newDate })
+            }}
+            onFocusTask={(taskId) => {
+              setFocusTaskId(taskId)
+              setFocusMode(true)
+            }}
+            onJumpToNextWeek={(nextMondayStr) => {
+              setWeekStart(parseISO(nextMondayStr))
+              setViewMode('week')
+            }}
+          />
+        </Suspense>
+      )}
+
       {/* Keyboard Shortcuts Modal */}
       <Suspense fallback={null}>
         <KeyboardShortcutsModal
@@ -2124,6 +3483,16 @@ export default function Planner() {
       </Suspense>
 
       {/* Onboarding Tour */}
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <GlobalCommandPalette
+            isOpen={commandPaletteOpen}
+            onClose={() => setCommandPaletteOpen(false)}
+            commands={commandPaletteItems}
+            userId={user?.id}
+          />
+        </Suspense>
+      )}
       {showOnboarding && (
         <OnboardingTour
           isOpen={showOnboarding}
@@ -2155,11 +3524,18 @@ export default function Planner() {
           )}
         </div>
       )}
+      {offlineStorageError && (
+        <div
+          role="alert"
+          className="fixed bottom-4 right-4 bg-landing-card text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 px-4 py-2.5 rounded-landing-control shadow-landing-elevated z-50 text-xs max-w-sm"
+        >
+          {offlineStorageError}
+        </div>
+      )}
       {isOnline && failedCount > 0 && (
         <div
           role="alert"
-          aria-live="polite"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 border border-red-300 dark:border-red-800 px-4 py-2.5 rounded-lg shadow-lg z-40 flex flex-col gap-2 max-w-[92vw] w-auto sm:min-w-[360px]"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-landing-card text-landing-text-primary border border-rose-300 dark:border-rose-800 px-4 py-2.5 rounded-landing-control shadow-landing-elevated z-40 flex flex-col gap-2 max-w-[92vw] w-auto sm:min-w-[360px]"
         >
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="text-xs sm:text-sm font-medium text-red-700 dark:text-red-400 tabular-nums">
@@ -2394,5 +3770,6 @@ export default function Planner() {
         </div>
       )}
     </div>
+    </AppShell>
   )
 }

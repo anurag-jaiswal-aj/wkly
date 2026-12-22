@@ -22,7 +22,7 @@
 
 ## 4. Responsive & Theme Verification (All 8 Viewports)
 `1920×1080`, `1440×900`, `1366×768`, `1024×768`, `768×1024`, `430×932`, `375×812`, `320×720` — **0 horizontal overflow**, **0 console errors**.
-- Screenshots saved under [`docs/landing-page-audit/screenshots/milestone-11-26-3/`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-26-3/).
+- Screenshots saved under [`docs/landing-page-audit/screenshots/milestone-11-26-3/`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-26-3/).
 
 ## 5. Final Test Results (Node 22.23.5)
 - **Corrected Browser Verification:** **Passed** (exit code `0`).

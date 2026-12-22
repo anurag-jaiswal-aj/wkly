@@ -19,7 +19,7 @@
 
 ## 4. Responsive & Theme Verification
 - **8-Viewport Check** (`1920×1080`, `1440×900`, `1366×768`, `1024×768`, `768×1024`, `430×932`, `375×812`, `320×720`): **0 horizontal overflow**, **0 console errors**.
-- **Light & Dark Themes:** Verified visually in [`desktop-footer-light.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-28/desktop-footer-light.png), [`desktop-footer-dark.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-28/desktop-footer-dark.png), [`mobile-footer-light.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-28/mobile-footer-light.png), and [`mobile-footer-dark.png`](file:///Users/anurag/Developer/wkly/docs/landing-page-audit/screenshots/milestone-11-28/mobile-footer-dark.png).
+- **Light & Dark Themes:** Verified visually in [`desktop-footer-light.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-28/desktop-footer-light.png), [`desktop-footer-dark.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-28/desktop-footer-dark.png), [`mobile-footer-light.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-28/mobile-footer-light.png), and [`mobile-footer-dark.png`](file:///path/to/wkly/docs/landing-page-audit/screenshots/milestone-11-28/mobile-footer-dark.png).
 
 ## 5. CI Results (Node 22.23.5)
 - **`npm run ci:check`**: **Passed** (exit code `0` — `test:unit` 18/18 suites, `typecheck`, `lint`, `build`, `staging:check`).

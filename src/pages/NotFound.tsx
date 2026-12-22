@@ -11,7 +11,7 @@ export default function NotFound() {
       subtitle="The page you are looking for doesn't exist or has been moved."
     >
       <div className="text-center space-y-5">
-        <div className="w-12 h-12 rounded-landing-control bg-landing-inset text-landing-text-primary mx-auto flex items-center justify-center font-mono font-semibold text-base border border-landing-border-subtle">
+        <div className="w-12 h-12 rounded-landing-control bg-landing-inset text-landing-text-primary mx-auto flex items-center justify-center font-landing-mono font-semibold text-base border border-landing-border-subtle">
           404
         </div>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">

@@ -46,6 +46,23 @@ const safeUrl = isSupabaseConfigured ? (rawUrl as string).trim() : 'https://plac
 const safeKey = isSupabaseConfigured ? (rawKey as string).trim() : 'placeholder-anon-key'
 
 /**
+ * Derives the exact Supabase localStorage auth token key for the configured URL
+ * and removes only that key (plus any PKCE code verifier) without blocking on
+ * GoTrueClient's initializePromise.
+ */
+export function clearLocalSupabaseSession(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const ref = new URL(safeUrl).hostname.split('.')[0]
+    const storageKey = `sb-${ref}-auth-token`
+    window.localStorage.removeItem(storageKey)
+    window.localStorage.removeItem(`${storageKey}-code-verifier`)
+  } catch {
+    // Ignore storage/URL errors
+  }
+}
+
+/**
  * Low-level fetch wrapper with an AbortController timeout to prevent hanging sockets
  */
 const fetchWithTimeout = (timeoutMs = 15000): typeof fetch => {

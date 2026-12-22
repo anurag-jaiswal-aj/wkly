@@ -44,6 +44,7 @@ export default function TagPicker({
         setEditingTagId(null)
         setSearchQuery('')
         setFormError(null)
+        setConfirmingDeleteId(null)
       }
     }
 
@@ -96,6 +97,7 @@ export default function TagPicker({
         resetForm()
         setIsOpen(false)
         setSearchQuery('')
+        requestAnimationFrame(() => triggerRef.current?.focus())
       } else if (formMode === 'edit' && editingTagId && onTagUpdate) {
         const result = await onTagUpdate(editingTagId, {
           name: trimmed,
@@ -133,16 +135,23 @@ export default function TagPicker({
   }
 
   const handleDropdownKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isOpen) return
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
       if (formMode !== 'none') {
         resetForm()
         requestAnimationFrame(() => searchInputRef.current?.focus())
+      } else if (
+        confirmingDeleteId !== null &&
+        filteredTags.some((t) => t.id === confirmingDeleteId)
+      ) {
+        setConfirmingDeleteId(null)
       } else {
         setIsOpen(false)
         setSearchQuery('')
         setFormError(null)
+        setConfirmingDeleteId(null)
         requestAnimationFrame(() => triggerRef.current?.focus())
       }
     }
@@ -185,6 +194,7 @@ export default function TagPicker({
         id="tag-picker-trigger"
         type="button"
         aria-expanded={isOpen}
+        aria-controls="tag-picker-dropdown"
         onClick={() => {
           const nextOpen = !isOpen
           setIsOpen(nextOpen)
@@ -193,8 +203,8 @@ export default function TagPicker({
             requestAnimationFrame(() => searchInputRef.current?.focus())
           }
         }}
-        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded
-                 hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors text-left
+        className="w-full px-3 py-2 text-sm border border-landing-border-default rounded-landing-control
+                 hover:bg-landing-inset transition-colors text-left
                  flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
       >
         <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -207,15 +217,16 @@ export default function TagPicker({
       <AnimatePresence>
         {isOpen && (
           <motion.div
+            id="tag-picker-dropdown"
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="absolute z-20 mt-2 w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg overflow-hidden"
+            className="absolute z-20 mt-2 w-full bg-landing-card border border-landing-border-default rounded-landing-card shadow-landing-elevated overflow-hidden"
           >
             {formMode === 'none' ? (
               <>
                 {/* Search */}
-                <div className="p-2 border-b border-gray-200 dark:border-gray-800">
+                <div className="p-2 border-b border-landing-border-subtle">
                   <input
                     ref={searchInputRef}
                     type="text"
@@ -223,8 +234,8 @@ export default function TagPicker({
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search tags..."
                     aria-label="Search tags"
-                    className="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-950 rounded
-                             border border-gray-200 dark:border-gray-800
+                    className="w-full px-3 py-2 text-sm bg-landing-inset text-landing-text-primary rounded-landing-control
+                             border border-landing-border-subtle
                              focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                   />
                 </div>
@@ -242,7 +253,7 @@ export default function TagPicker({
                       <div
                         key={tag.id}
                         role="listitem"
-                        className="flex items-center justify-between gap-1 px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                        className="flex items-center justify-between gap-1 px-2 py-1 hover:bg-landing-inset transition-colors"
                       >
                         <button
                           type="button"
@@ -273,7 +284,7 @@ export default function TagPicker({
                                 }}
                                 disabled={submitting}
                                 aria-label={`Edit tag ${tag.name}`}
-                                className="p-1.5 rounded text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                                className="p-1.5 rounded-landing-badge text-landing-text-tertiary hover:text-landing-text-primary hover:bg-black/10 dark:hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                               >
                                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                                   <path d="M12 20h9M16.5 3.5a2.121 2.121 0 113 3L7 19l-4 1 1-4 12.5-12.5z" />
@@ -299,7 +310,7 @@ export default function TagPicker({
                                   onClick={() => setConfirmingDeleteId(null)}
                                   disabled={submitting}
                                   aria-label={`Cancel delete tag ${tag.name}`}
-                                  className="px-1.5 py-0.5 text-[11px] font-medium rounded text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                                  className="px-1.5 py-0.5 text-[11px] font-medium rounded-landing-badge text-landing-text-secondary hover:bg-black/10 dark:hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                                 >
                                   Cancel
                                 </button>
@@ -313,7 +324,7 @@ export default function TagPicker({
                                 }}
                                 disabled={submitting}
                                 aria-label={`Delete tag ${tag.name}`}
-                                className="p-1.5 rounded text-gray-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                                className="p-1.5 rounded-landing-badge text-landing-text-tertiary hover:text-red-600 dark:hover:text-red-400 hover:bg-black/10 dark:hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                               >
                                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                                   <path d="M3 6h18M8 6V4h8v2m1 0v14a2 2 0 01-2 2H9a2 2 0 01-2-2V6h10z" />
@@ -325,18 +336,18 @@ export default function TagPicker({
                       </div>
                     ))
                   ) : searchQuery ? (
-                    <div className="px-3 py-8 text-center text-sm text-gray-500">
+                    <div className="px-3 py-8 text-center text-sm text-landing-text-tertiary">
                       No tags found
                     </div>
                   ) : (
-                    <div className="px-3 py-8 text-center text-sm text-gray-500">
+                    <div className="px-3 py-8 text-center text-sm text-landing-text-tertiary">
                       No tags available
                     </div>
                   )}
                 </div>
 
                 {/* Create New */}
-                <div className="p-2 border-t border-gray-200 dark:border-gray-800">
+                <div className="p-2 border-t border-landing-border-subtle">
                   <button
                     type="button"
                     onClick={() => {
@@ -347,8 +358,8 @@ export default function TagPicker({
                       setFormError(null)
                       requestAnimationFrame(() => nameInputRef.current?.focus())
                     }}
-                    className="w-full px-3 py-2 text-sm text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800
-                             rounded transition-colors flex items-center gap-2 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                    className="w-full px-3 py-2 text-sm text-landing-text-primary hover:bg-landing-inset
+                             rounded-landing-control transition-colors flex items-center gap-2 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                   >
                     <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                       <circle cx="12" cy="12" r="10" />
@@ -375,8 +386,8 @@ export default function TagPicker({
                   }}
                   placeholder="Tag name"
                   aria-label={formMode === 'edit' ? 'Edit tag name' : 'New tag name'}
-                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded mb-3
-                           bg-white dark:bg-gray-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                  className="w-full px-3 py-2 text-sm border border-landing-border-default rounded-landing-control mb-3
+                           bg-landing-inset text-landing-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault()
@@ -386,7 +397,7 @@ export default function TagPicker({
                 />
 
                 <div className="mb-3">
-                  <span className="text-xs text-gray-600 dark:text-gray-400 mb-2 block">
+                  <span className="text-xs text-landing-text-secondary mb-2 block">
                     Color
                   </span>
                   <div className="grid grid-cols-5 gap-2">
@@ -396,9 +407,9 @@ export default function TagPicker({
                         type="button"
                         onClick={() => setSelectedColor(color.value)}
                         aria-pressed={selectedColor === color.value}
-                        className={`w-full aspect-square rounded border-2 transition-all ${
+                        className={`w-full aspect-square rounded-landing-badge border-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white ${
                           selectedColor === color.value
-                            ? 'border-gray-900 dark:border-gray-100 scale-110'
+                            ? 'border-landing-text-primary scale-110'
                             : 'border-transparent hover:scale-105'
                         }`}
                         style={{ backgroundColor: color.value }}
@@ -420,8 +431,8 @@ export default function TagPicker({
                     type="button"
                     onClick={resetForm}
                     disabled={submitting}
-                    className="flex-1 px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded
-                             hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                    className="flex-1 px-3 py-2 text-sm border border-landing-border-default text-landing-text-primary rounded-landing-control
+                             hover:bg-landing-inset disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                   >
                     Cancel
                   </button>

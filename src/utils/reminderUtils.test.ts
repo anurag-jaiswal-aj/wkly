@@ -7,6 +7,7 @@ import {
   synchronizeReminderDate,
   parseReminderHour,
   parseTaskReminderDateTime,
+  formatReminderLocalHHMM,
 } from './reminderUtils'
 
 function assertEqual<T>(a: T, b: T, message: string) {
@@ -186,6 +187,19 @@ export function runTests() {
   assertEqual(syncReminderDate(null, '2026-11-15'), null, 'null existing reminder returns null')
   assertEqual(syncReminderDate(undefined, '2026-11-15'), null, 'undefined existing reminder returns null')
   assertEqual(syncReminderDate(baseReminder, 'invalid-date'), null, 'invalid new date returns null')
+
+  // =========================================================================
+  // 7. formatReminderLocalHHMM (ISO timestamps & legacy strings)
+  // =========================================================================
+  const isoLocal1405 = formatReminderInstant('2026-11-08', '14:05')!
+  assertEqual(formatReminderLocalHHMM(isoLocal1405), '14:05', 'ISO timestamp extracts local HH:mm')
+  const isoLocal0000 = formatReminderInstant('2026-11-08', '00:00')!
+  assertEqual(formatReminderLocalHHMM(isoLocal0000), '00:00', 'Midnight ISO extracts 00:00')
+  assertEqual(formatReminderLocalHHMM('9:05'), '09:05', 'Legacy H:mm normalized to HH:mm')
+  assertEqual(formatReminderLocalHHMM('14:30:45'), '14:30', 'Legacy HH:mm:ss truncated to HH:mm')
+  assertEqual(formatReminderLocalHHMM(null), undefined, 'null returns undefined')
+  assertEqual(formatReminderLocalHHMM(''), undefined, 'empty returns undefined')
+  assertEqual(formatReminderLocalHHMM('2026-11-08T99:00:00Z'), undefined, 'invalid ISO returns undefined')
 
   console.log('All reminderUtils unit tests passed successfully!')
 }

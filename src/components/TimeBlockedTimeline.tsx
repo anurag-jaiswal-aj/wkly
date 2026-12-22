@@ -73,7 +73,6 @@ export default function TimeBlockedTimeline({
   const [newStartTime, setNewStartTime] = useState('09:00')
   const [statusAnnouncement, setStatusAnnouncement] = useState('')
   const [nowDate, setNowDate] = useState(() => new Date())
-  const [retainedTasks, setRetainedTasks] = useState<Record<string, Task>>({})
 
   // Keep current-time indicator and past-block detection fresh every minute
   useEffect(() => {
@@ -93,14 +92,11 @@ export default function TimeBlockedTimeline({
 
   const tasksById = useMemo(() => {
     const map = new Map<string, Task>()
-    for (const t of Object.values(retainedTasks)) {
-      map.set(t.id, t)
-    }
     for (const t of tasks) {
       map.set(t.id, t)
     }
     return map
-  }, [tasks, retainedTasks])
+  }, [tasks])
 
   const blocksForDate = useMemo(
     () => blocks.filter((b) => b.date === selectedDate).sort((a, b) => a.startMinutes - b.startMinutes),
@@ -190,12 +186,12 @@ export default function TimeBlockedTimeline({
           onClose()
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
     >
       <div
         className={`w-full ${
           viewMode === 'week' ? 'max-w-6xl' : 'max-w-4xl'
-        } rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]`}
+        } rounded-landing-window border border-landing-border-strong bg-landing-card shadow-landing-elevated overflow-hidden flex flex-col max-h-[92dvh]`}
       >
         {/* Persistent screen-reader live region */}
         <div role="status" aria-live="polite" className="sr-only">
@@ -203,7 +199,7 @@ export default function TimeBlockedTimeline({
         </div>
 
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-gray-200 dark:border-gray-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 border-b border-landing-border-subtle">
           <div>
             <h2
               ref={titleRef}
@@ -269,7 +265,7 @@ export default function TimeBlockedTimeline({
                   onClick={handleJumpToday}
                   className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border ${
                     isCurrentWeek
-                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 font-medium'
+                      ? 'border-black dark:border-white bg-black dark:bg-white text-white dark:text-black font-medium'
                       : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'
                   }`}
                 >
@@ -307,7 +303,7 @@ export default function TimeBlockedTimeline({
                   onClick={handleJumpToday}
                   className={`min-h-[36px] sm:min-h-[30px] px-2.5 py-1 text-xs rounded-lg border ${
                     isToday
-                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 font-medium'
+                      ? 'border-black dark:border-white bg-black dark:bg-white text-white dark:text-black font-medium'
                       : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'
                   }`}
                 >
@@ -345,15 +341,15 @@ export default function TimeBlockedTimeline({
               type="button"
               onClick={onClose}
               aria-label="Close time-blocked schedule"
-              className="min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
+              className="min-h-[36px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] p-1.5 rounded-landing-control text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-inset transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
-              <span className="material-symbols-outlined text-[20px]">close</span>
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
             </button>
           </div>
         </div>
 
         {/* Summary Bar */}
-        <div className="flex flex-wrap items-center gap-3 px-5 py-2.5 bg-gray-50 dark:bg-gray-800/50 border-b border-gray-200 dark:border-gray-800 text-xs">
+        <div className="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-2.5 bg-landing-inset border-b border-landing-border-subtle text-xs">
           {viewMode === 'day' && summary && conflicts ? (
             <>
               <span className="text-gray-700 dark:text-gray-300">
@@ -405,7 +401,7 @@ export default function TimeBlockedTimeline({
                 </span>
               )}
               {weeklySummary.underutilizedDaysCount > 0 && (
-                <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 font-medium">
+                <span className="px-2 py-0.5 rounded-landing-badge bg-landing-accent-muted text-landing-accent-text border border-landing-accent-border font-medium">
                   Underutilized: {weeklySummary.underutilizedDaysCount}
                 </span>
               )}
@@ -414,7 +410,7 @@ export default function TimeBlockedTimeline({
         </div>
 
         {/* Body */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 p-5 overflow-y-auto flex-1">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 p-3 sm:p-5 overflow-y-auto flex-1">
           {viewMode === 'week' && weeklySummary ? (
             <div className="lg:col-span-12 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
@@ -426,23 +422,24 @@ export default function TimeBlockedTimeline({
                     <section
                       key={day.date}
                       aria-label={`Schedule for ${fullDayLabel}`}
-                      className={`rounded-lg border p-2.5 flex flex-col gap-2 min-h-[150px] ${
+                      className={`rounded-landing-control border p-2.5 flex flex-col gap-2 min-h-[150px] ${
                         day.conflicts.overCapacity
                           ? 'border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-900/10'
                           : isSelectedDay
-                          ? 'border-blue-400 dark:border-blue-600 bg-blue-50/30 dark:bg-blue-900/10'
-                          : 'border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30'
+                          ? 'border-landing-accent-border bg-landing-accent-muted/40'
+                          : 'border-landing-border-subtle bg-landing-inset/60'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1 border-b border-gray-200 dark:border-gray-800 pb-1.5">
+                      <div className="flex items-center justify-between gap-1 border-b border-landing-border-subtle pb-1.5">
                         <button
                           type="button"
+                          aria-pressed={isSelectedDay}
                           onClick={() => {
                             setSelectedDate(day.date)
                             announce(`Selected ${fullDayLabel}`)
                           }}
                           className={`min-h-[28px] px-1 text-xs font-semibold text-left hover:underline ${
-                            isSelectedDay ? 'text-blue-700 dark:text-blue-300' : 'text-gray-800 dark:text-gray-200'
+                            isSelectedDay ? 'text-landing-accent-text' : 'text-landing-text-primary'
                           }`}
                         >
                           {dayLabel}
@@ -537,7 +534,7 @@ export default function TimeBlockedTimeline({
                                         onFocusTask(task.id)
                                         onClose()
                                       }}
-                                      className="min-h-[30px] px-2 py-0.5 text-[11px] rounded bg-blue-600 text-white hover:bg-blue-700"
+                                      className="min-h-[30px] px-2 py-0.5 text-[11px] rounded bg-black dark:bg-white text-white dark:text-black hover:opacity-90"
                                     >
                                       Focus
                                     </button>
@@ -607,14 +604,10 @@ export default function TimeBlockedTimeline({
                                     type="checkbox"
                                     checked={task.completed}
                                     onChange={() => {
-                                    setRetainedTasks((prev) => ({
-                                      ...prev,
-                                      [task.id]: { ...task, completed: !task.completed },
-                                    }))
-                                    onToggleTask(task.id)
-                                  }}
+                                      onToggleTask(task.id)
+                                    }}
                                     aria-label={`Mark ${task.title} ${task.completed ? 'incomplete' : 'complete'}`}
-                                    className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                    className="h-4 w-4 rounded border-landing-border-strong accent-emerald-600 dark:accent-emerald-400 focus:ring-black dark:focus:ring-white"
                                   />
                                 </span>
                               )}
@@ -630,7 +623,7 @@ export default function TimeBlockedTimeline({
                             </div>
                             <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                               {formatMinutesOfDay(block.startMinutes)} – {endLabel} ({block.durationMinutes}m)
-                              {task ? ` • ${task.priority}` : ''}
+                              {task?.priority ? ` • ${task.priority}` : ''}
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -722,6 +715,10 @@ export default function TimeBlockedTimeline({
                                   block.startMinutes,
                                   block.id
                                 )
+                                if (nextFree === null) {
+                                  announce(`No free slot available for ${taskTitle} (${block.durationMinutes}m) on this day`)
+                                  return
+                                }
                                 onUpdateBlock(block.id, { startMinutes: nextFree })
                                 announce(`Moved ${taskTitle} to ${formatMinutesOfDay(nextFree)}`)
                                 titleRef.current?.focus()
@@ -732,7 +729,7 @@ export default function TimeBlockedTimeline({
                             </button>
                           )}
 
-                          <div className="ml-auto flex items-center gap-1.5">
+                          <div className="ml-auto flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
                               aria-label={`Move ${taskTitle} to tomorrow`}
@@ -754,7 +751,7 @@ export default function TimeBlockedTimeline({
                                   onFocusTask(task.id)
                                   onClose()
                                 }}
-                                className="min-h-[32px] px-2.5 py-1 text-xs font-medium rounded bg-blue-600 text-white hover:bg-blue-700"
+                                className="min-h-[32px] px-2.5 py-1 text-xs font-medium rounded bg-black dark:bg-white text-white dark:text-black hover:opacity-90"
                               >
                                 Focus
                               </button>
@@ -821,7 +818,7 @@ export default function TimeBlockedTimeline({
                           {task.title}
                         </div>
                         <div className="text-[11px] text-gray-500 dark:text-gray-400">
-                          {task.priority}
+                          {task.priority ?? 'normal'}
                           {typeof est === 'number' && est > 0 ? ` • est ${est}m` : ' • 30m default'}
                         </div>
                       </div>

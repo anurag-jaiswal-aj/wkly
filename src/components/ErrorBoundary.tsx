@@ -1,4 +1,5 @@
 import React, { Component, ReactNode } from 'react'
+import { Button, Card } from './ui'
 
 interface Props {
   children: ReactNode
@@ -31,23 +32,23 @@ export class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50 dark:bg-gray-950">
-          <div className="max-w-md w-full bg-white dark:bg-gray-900 rounded-xl shadow-lg p-8 text-center">
-            <span className="material-symbols-outlined text-6xl text-red-600 dark:text-red-500 mb-4">
+        <div className="min-h-screen flex items-center justify-center p-4 bg-landing-canvas">
+          <Card padding="none" className="max-w-md w-full p-6 sm:p-8 text-center">
+            <span className="material-symbols-outlined text-6xl text-rose-600 dark:text-rose-500 mb-4" aria-hidden="true">
               error
             </span>
-            <h1 className="text-2xl font-light mb-2">Something went wrong</h1>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
+            <h1 className="text-2xl font-semibold tracking-tight text-landing-text-primary mb-2">Something went wrong</h1>
+            <p className="text-sm text-landing-text-secondary mb-6">
               {this.state.error?.message || 'An unexpected error occurred'}
             </p>
-            <button
+            <Button
+              variant="primary"
+              size="md"
               onClick={() => window.location.reload()}
-              className="px-6 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-black 
-                       rounded-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors"
             >
               Reload Page
-            </button>
-          </div>
+            </Button>
+          </Card>
         </div>
       )
     }

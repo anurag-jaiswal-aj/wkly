@@ -1,13 +1,13 @@
 # Wkly — Milestone 2B: Complete Planner Experience Implementation Report
 
 **Date:** 2026-12-05  
-**Repository:** `/Users/anurag/Developer/wkly`  
+**Repository:** `/path/to/wkly`<br>
 **Branch / HEAD:** `chore/e2e-tests` (`477327b6e4d9f6ceeac9db78fce33bd759ab2ecb`)
 
 ## 1. Implementation Changes
-- **Updated [Planner.tsx](file:///Users/anurag/Developer/wkly/src/pages/Planner.tsx#L525-L549):**
+- **Updated [Planner.tsx](file:///path/to/wkly/src/pages/Planner.tsx#L525-L549):**
   - Added an inline `Clear search` button (`aria-label="Clear search"`, `title="Clear search"`) inside the search input container whenever `searchQuery` is non-empty, allowing one-click clearing without losing focus context.
-- **Preserved Milestone 2 [TaskCard.tsx](file:///Users/anurag/Developer/wkly/src/components/TaskCard.tsx#L115-L135):**
+- **Preserved Milestone 2 [TaskCard.tsx](file:///path/to/wkly/src/components/TaskCard.tsx#L115-L135):**
   - `flex-wrap` + `min-w-0 break-words` on task titles and badges, plus `aria-label="Priority: <level>"` and `title="Priority: <level>"`.
 
 ## 2. Browser & Automated Verification

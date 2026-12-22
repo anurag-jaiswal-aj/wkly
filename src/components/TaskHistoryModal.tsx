@@ -119,22 +119,22 @@ export default function TaskHistoryModal({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             className="fixed inset-4 md:inset-auto md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 
-                       md:w-full md:max-w-2xl bg-white dark:bg-black rounded-lg shadow-2xl z-50 
-                       flex flex-col max-h-[90vh] border border-gray-200 dark:border-gray-800"
+                       md:w-full md:max-w-2xl bg-landing-card rounded-landing-window shadow-landing-elevated z-50
+                       flex flex-col max-h-[90vh] border border-landing-border-strong"
           >
             {/* Header */}
-            <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-800">
+            <div className="flex items-center justify-between p-4 sm:p-6 border-b border-landing-border-subtle">
               <div>
-                <h2 id="task-history-title" className="text-xl font-light">Task History</h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{taskTitle}</p>
+                <h2 id="task-history-title" className="text-lg font-semibold tracking-tight text-landing-text-primary">Task History</h2>
+                <p className="text-sm text-landing-text-secondary mt-0.5">{taskTitle}</p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close task history"
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-900 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                className="w-8 h-8 inline-flex items-center justify-center text-landing-text-secondary hover:text-landing-text-primary hover:bg-landing-inset rounded-landing-control transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
               >
-                <span className="material-symbols-outlined">close</span>
+                <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
               </button>
             </div>
 

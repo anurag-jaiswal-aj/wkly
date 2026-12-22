@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useToast } from '@/contexts/ToastContext'
+import { Button, Card } from './ui'
 import {
   applyPersonalBackup,
   BackupPreview,
@@ -130,18 +131,20 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
   }
 
   return (
-    <section
+    <Card
+      as="section"
+      padding="none"
       aria-labelledby="backup-restore-heading"
-      className="bg-white dark:bg-gray-900 rounded-xl p-6 border border-gray-200 dark:border-gray-800 space-y-4"
+      className="p-4 sm:p-6 space-y-4"
     >
       <div>
         <h2
           id="backup-restore-heading"
-          className="text-lg font-medium text-gray-900 dark:text-white"
+          className="text-lg font-semibold tracking-tight text-landing-text-primary"
         >
           Data &amp; Backup
         </h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-landing-text-secondary mt-0.5">
           Export or restore your personal plans, duration estimates, daily capacities, focus history, and calibration settings.
         </p>
       </div>
@@ -151,13 +154,13 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="md"
           onClick={handleExport}
-          className="btn-primary text-sm px-4 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
         >
           Export Backup
-        </button>
+        </Button>
 
         <input
           ref={fileInputRef}
@@ -168,35 +171,35 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
           className="sr-only"
           aria-label="Select backup JSON file"
         />
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="md"
           onClick={() => fileInputRef.current?.click()}
           disabled={importing}
-          className="btn-secondary text-sm px-4 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white disabled:opacity-50"
         >
           Restore from File
-        </button>
+        </Button>
       </div>
 
       {lastExportMeta && (
-        <p className="text-xs text-gray-600 dark:text-gray-400 tabular-nums">{lastExportMeta}</p>
+        <p className="text-xs text-landing-text-secondary font-landing-mono tabular-nums">{lastExportMeta}</p>
       )}
 
       {parseError && (
         <div
           role="alert"
-          className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg p-3"
+          className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 rounded-landing-control p-3"
         >
           {parseError}
         </div>
       )}
 
       {preview && (
-        <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-4 space-y-3 bg-gray-50 dark:bg-gray-950/50 text-xs">
-          <div className="font-medium text-gray-900 dark:text-gray-100">
+        <Card variant="inset" padding="md" className="space-y-3 text-xs">
+          <div className="font-semibold text-landing-text-primary">
             Backup Preview
           </div>
-          <div className="grid grid-cols-2 gap-2 text-gray-600 dark:text-gray-400 tabular-nums">
+          <div className="grid grid-cols-2 gap-2 text-landing-text-secondary font-landing-mono tabular-nums">
             <span>Exported: {preview.exportedAt.slice(0, 10)}</span>
             <span>Source: {preview.sourceUserId}</span>
             <span>Personal plans: {preview.counts.personalPlans}</span>
@@ -205,6 +208,22 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
             <span>Focus sessions: {preview.counts.focusHistory}</span>
             <span>Dismissed calibrations: {preview.counts.dismissedCalibrations}</span>
             <span>Task templates: {preview.counts.taskTemplates}</span>
+            <span>Time blocks: {preview.counts.timeBlocks}</span>
+            <span>
+              Projects: {preview.backup.data.projectsAndGoals?.projects.length ?? 0}
+            </span>
+            <span>
+              Goals: {preview.backup.data.projectsAndGoals?.goals.length ?? 0}
+            </span>
+            <span>
+              Habits: {preview.backup.data.habitsAndRoutines?.habits.length ?? 0}
+            </span>
+            <span>
+              Routines: {preview.backup.data.habitsAndRoutines?.routines.length ?? 0}
+            </span>
+            <span>
+              Work preferences: {preview.counts.workPreferences > 0 ? 'Included' : 'None'}
+            </span>
             {preview.invalidRecordCount > 0 && (
               <span className="text-amber-600 dark:text-amber-400">
                 Skipped invalid: {preview.invalidRecordCount}
@@ -253,28 +272,29 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
           </fieldset>
 
           <div className="flex items-center gap-2 pt-1">
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="xs"
               onClick={handleRestoreClick}
+              isLoading={importing}
               disabled={importing || (preview.crossAccountMismatch && !confirmCrossAccount)}
-              className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               {importing ? 'Restoring...' : 'Confirm Restore'}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
               onClick={() => {
                 setPreview(null)
                 setParseError(null)
                 setConfirmCrossAccount(false)
                 setStrategy('merge')
               }}
-              className="btn-secondary text-xs px-3 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
             >
               Cancel
-            </button>
+            </Button>
           </div>
-        </div>
+        </Card>
       )}
 
       <Suspense fallback={null}>
@@ -285,12 +305,12 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
           }}
           onConfirm={executeRestore}
           title="Replace Personal Data?"
-          message="This will overwrite your existing personal plans, task estimates, daily capacities, focus history, and calibration dismissals for this account. Authentication and unrelated settings will be preserved."
+          message="This will overwrite your existing personal plans, task estimates, daily capacities, focus history, calibration dismissals, task templates, and time blocks for this account. Authentication and unrelated settings will be preserved."
           confirmText="Replace Data"
           cancelText="Cancel"
           isLoading={importing}
         />
       </Suspense>
-    </section>
+    </Card>
   )
 }

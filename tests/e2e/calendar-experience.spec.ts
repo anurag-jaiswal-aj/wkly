@@ -18,10 +18,12 @@ test.describe('Calendar Experience (M129)', () => {
     const quickInput = page.locator('input[placeholder*="Type naturally"]')
     await quickInput.fill('Calendar Task Alpha')
     await quickInput.press('Enter')
+    await expect(quickInput).toHaveValue('')
     await expect(page.getByText('Calendar Task Alpha').first()).toBeVisible({ timeout: 5000 })
 
     await quickInput.fill('Calendar Task Beta')
     await quickInput.press('Enter')
+    await expect(quickInput).toHaveValue('')
     await expect(page.getByText('Calendar Task Beta').first()).toBeVisible({ timeout: 5000 })
 
     // Open Time-Blocked Schedule
@@ -73,7 +75,7 @@ test.describe('Calendar Experience (M129)', () => {
 
     // 6. Start Focus Mode from a scheduled block
     await dialog.getByRole('button', { name: 'Focus on Calendar Task Beta' }).click()
-    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Daily Time-Blocked Schedule' })).toBeHidden()
     await expect(page.getByRole('button', { name: /exit focus/i })).toBeVisible()
 
     // 7. Reload persistence
