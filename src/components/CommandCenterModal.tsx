@@ -763,6 +763,70 @@ export default function CommandCenterModal({
             </Button>
           </div>
 
+          {/* Next Best Action */}
+          {(() => {
+            const topPriority = workspaceSummary.priorities[0] ?? null
+            const topOverdue = !topPriority ? (data.activeOverdue[0] ?? null) : null
+            const recommendedTask = topPriority?.task ?? topOverdue
+            const reasonText = topPriority
+              ? (topPriority.reasons.length > 0 ? topPriority.reasons.join(' · ') : 'Highest priority for selected date')
+              : topOverdue
+                ? `Overdue since ${topOverdue.date}`
+                : null
+
+            return (
+              <Card className="p-4 space-y-2" data-testid="daily-workspace-next-action">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-landing-text-primary">
+                    Next Best Action
+                  </h3>
+                  {recommendedTask && (
+                    <span className="text-xs font-landing-mono text-landing-text-tertiary">
+                      Recommended
+                    </span>
+                  )}
+                </div>
+                {recommendedTask ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-landing-text-primary truncate">
+                        {recommendedTask.title}
+                      </p>
+                      {reasonText && (
+                        <p className="text-xs text-landing-text-tertiary truncate">
+                          {reasonText}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => onToggleTask(recommendedTask.id, true)}
+                      >
+                        Done
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        onClick={() => {
+                          onClose()
+                          onFocusTask(recommendedTask.id)
+                        }}
+                      >
+                        Start Focus
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-landing-text-tertiary">
+                    No open unblocked tasks for this date. Add a task or review upcoming work.
+                  </p>
+                )}
+              </Card>
+            )
+          })()}
+
           {/* Today's Priorities */}
           {workspaceSummary.priorities.length > 0 && (
             <Card className="p-4 space-y-2.5" data-testid="daily-workspace-priorities">
