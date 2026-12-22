@@ -763,8 +763,57 @@ export default function CommandCenterModal({
             </Button>
           </div>
 
+          {/* Today's Priorities */}
+          {workspaceSummary.priorities.length > 0 && (
+            <Card className="p-4 space-y-2.5" data-testid="daily-workspace-priorities">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-landing-text-primary">
+                  Today&apos;s Priorities
+                </h3>
+                <span className="text-xs font-landing-mono tabular-nums text-landing-text-tertiary">
+                  Top {Math.min(5, workspaceSummary.priorities.length)} of {workspaceSummary.priorities.length}
+                </span>
+              </div>
+              <ul className="divide-y divide-landing-border-subtle">
+                {workspaceSummary.priorities.slice(0, 5).map((item) => (
+                  <li key={item.task.id} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-landing-text-primary truncate">
+                        {item.task.title}
+                      </p>
+                      {item.reasons.length > 0 && (
+                        <p className="text-xs text-landing-text-tertiary truncate">
+                          {item.reasons.join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => onToggleTask(item.task.id, true)}
+                      >
+                        Done
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => {
+                          onClose()
+                          onFocusTask(item.task.id)
+                        }}
+                      >
+                        Focus
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
           {/* Daily Capacity Snapshot */}
-          {(data.smartCapacity.totalWorkloadMinutes > 0 || (data.effectiveCapacity !== null && data.effectiveCapacity > 0)) && (
+          {homeSections.capacity && (data.smartCapacity.totalWorkloadMinutes > 0 || (data.effectiveCapacity !== null && data.effectiveCapacity > 0)) && (
             <div className="rounded-landing-control bg-landing-inset border border-landing-border-subtle px-3 py-2.5 text-xs space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold uppercase tracking-wider font-landing-mono text-landing-text-tertiary">
