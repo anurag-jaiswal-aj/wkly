@@ -942,6 +942,11 @@ export default function CommandCenterModal({
                 <span className="font-landing-mono tabular-nums text-landing-text-secondary">
                   {formatFocusedDuration(data.smartCapacity.totalWorkloadMinutes * 60)} planned
                   {data.effectiveCapacity ? ` / ${formatFocusedDuration(data.effectiveCapacity * 60)} capacity` : ''}
+                  {data.smartCapacity.remainingCapacityMinutes !== null && !data.smartCapacity.isOverloaded && (
+                    <span className="ml-2 text-landing-text-tertiary">
+                      ({formatFocusedDuration(data.smartCapacity.remainingCapacityMinutes * 60)} left)
+                    </span>
+                  )}
                   {data.smartCapacity.isOverloaded && (
                     <span className="ml-2 px-1.5 py-0.5 rounded bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 font-semibold">
                       Over capacity
@@ -967,6 +972,16 @@ export default function CommandCenterModal({
           )}
 
           {/* Today's Time Blocks */}
+          {data.todayBlocks.length === 0 && (
+            <div className="rounded-landing-control border border-landing-border-subtle px-3 py-2.5 flex items-center justify-between gap-3 text-xs text-landing-text-tertiary">
+              <span>No time blocks scheduled for this date.</span>
+              {onOpenCalendar && (
+                <Button size="xs" variant="secondary" onClick={() => { onClose(); onOpenCalendar() }}>
+                  Open Calendar
+                </Button>
+              )}
+            </div>
+          )}
           {data.todayBlocks.length > 0 && (
             <div>
               <div className="flex items-center justify-between gap-2 mb-2">
