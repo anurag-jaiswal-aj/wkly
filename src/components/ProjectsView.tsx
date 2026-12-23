@@ -38,6 +38,8 @@ interface ProjectsViewProps {
   onToggleTask: (taskId: string, completed: boolean) => void
   onFocusTask: (taskId: string) => void
   onOpenGoal: (goalId: string) => void
+  onMoveToToday?: (task: Task) => void
+  onEditTask?: (task: Task) => void
   initialProjectId?: string | null
 }
 
@@ -50,6 +52,8 @@ export default function ProjectsView({
   onToggleTask,
   onFocusTask,
   onOpenGoal,
+  onMoveToToday,
+  onEditTask,
   initialProjectId = null,
 }: ProjectsViewProps) {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialProjectId)
@@ -531,15 +535,19 @@ export default function ProjectsView({
                         )
                         return (
                           <li key={t.id} className="py-2 space-y-1.5">
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
                               <Checkbox
                                 checked={t.completed}
                                 onCheckedChange={() => onToggleTask(t.id, true)}
                                 aria-label={`Mark "${t.title}" as complete`}
                               />
-                              <span className="flex-1 min-w-0 text-sm text-landing-text-primary truncate">
+                              <button
+                                type="button"
+                                onClick={() => onEditTask?.(t)}
+                                className="flex-1 min-w-0 text-left text-sm text-landing-text-primary hover:underline truncate"
+                              >
                                 {t.title}
-                              </span>
+                              </button>
                               {depStatus.isBlocked && (
                                 <span className="shrink-0 text-[10px] font-landing-mono uppercase px-1.5 py-0.5 rounded border border-landing-border-strong bg-landing-inset text-landing-text-primary">
                                   Blocked ({depStatus.blockingIds.length})
@@ -548,17 +556,24 @@ export default function ProjectsView({
                               <span className="text-xs font-landing-mono text-landing-text-tertiary tabular-nums">
                                 {t.date}
                               </span>
-                              <Button size="xs" variant="ghost" onClick={() => onFocusTask(t.id)}>
-                                Focus
-                              </Button>
-                              <Button
-                                size="xs"
-                                variant="ghost"
-                                onClick={() => onChangeState(assignTaskToProject(state, t.id, null))}
-                                title="Remove from project (keeps task)"
-                              >
-                                Unlink
-                              </Button>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {onMoveToToday && t.date !== todayStr && (
+                                  <Button size="xs" variant="secondary" onClick={() => onMoveToToday(t)}>
+                                    Today
+                                  </Button>
+                                )}
+                                <Button size="xs" variant="ghost" onClick={() => onFocusTask(t.id)}>
+                                  Focus
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="ghost"
+                                  onClick={() => onChangeState(assignTaskToProject(state, t.id, null))}
+                                  title="Remove from project (keeps task)"
+                                >
+                                  Unlink
+                                </Button>
+                              </div>
                             </div>
                             {(depStatus.prerequisiteIds.length > 0 || candidatePrereqs.length > 0) && (
                               <div className="pl-7 flex flex-wrap items-center gap-1.5 text-[11px]">

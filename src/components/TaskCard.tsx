@@ -6,6 +6,7 @@ import { format, parseISO } from 'date-fns'
 import { parseTaskReminderDateTime } from '@/utils/reminderUtils'
 import { useState, memo, lazy, Suspense } from 'react'
 import { getTagContrastColor } from '@/utils/tagUtils'
+import { getProjectSwatchClass, type ProjectSwatchId } from '@/utils/projectsAndGoals'
 import { Checkbox } from './ui'
 
 const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
@@ -18,10 +19,26 @@ interface TaskCardProps {
   onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   onFocusTask?: (taskId: string) => void
   showDate?: boolean
+  projectName?: string | null
+  projectSwatch?: ProjectSwatchId | null
+  isBlocked?: boolean
+  blockingCount?: number
 }
 
 // Memoize TaskCard to prevent unnecessary re-renders
-const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onToggleSubtask, onFocusTask, showDate }: TaskCardProps) {
+const TaskCard = memo(function TaskCard({
+  task,
+  onEdit,
+  onToggle,
+  onDelete,
+  onToggleSubtask,
+  onFocusTask,
+  showDate,
+  projectName,
+  projectSwatch,
+  isBlocked = false,
+  blockingCount = 0,
+}: TaskCardProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [subtasksExpanded, setSubtasksExpanded] = useState(false)
   const [togglingSubtaskId, setTogglingSubtaskId] = useState<string | null>(null)
@@ -170,6 +187,23 @@ const TaskCard = memo(function TaskCard({ task, onEdit, onToggle, onDelete, onTo
                   {tag.name}
                 </span>
               ))}
+            </div>
+          )}
+          {(projectName || isBlocked) && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+              {projectName && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-landing-inset border border-landing-border-subtle text-landing-text-secondary max-w-[160px] truncate">
+                  {projectSwatch && (
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getProjectSwatchClass(projectSwatch)}`} aria-hidden="true" />
+                  )}
+                  <span className="truncate">{projectName}</span>
+                </span>
+              )}
+              {isBlocked && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-landing-mono uppercase border border-landing-border-strong bg-landing-inset text-landing-text-primary shrink-0">
+                  Blocked{blockingCount > 1 ? ` (${blockingCount})` : ''}
+                </span>
+              )}
             </div>
           )}
           {totalSubtasks > 0 && (

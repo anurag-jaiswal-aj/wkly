@@ -1,5 +1,13 @@
 import { Task } from '@/types'
 import TaskCard from './TaskCard'
+import type { ProjectSwatchId } from '@/utils/projectsAndGoals'
+
+export interface TaskCardContext {
+  projectName?: string | null
+  projectSwatch?: ProjectSwatchId | null
+  isBlocked?: boolean
+  blockingCount?: number
+}
 import EmptyState from './EmptyState'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -16,6 +24,7 @@ interface DayColumnProps {
   onFocusTask?: (taskId: string) => void
   onAddTask: (date: string) => void
   showDatesOnTasks?: boolean
+  getTaskContext?: (taskId: string) => TaskCardContext | undefined
 }
 
 // Memoize DayColumn to prevent unnecessary re-renders
@@ -29,6 +38,7 @@ const DayColumn = memo(function DayColumn({
   onFocusTask,
   onAddTask,
   showDatesOnTasks,
+  getTaskContext,
 }: DayColumnProps) {
   const dateStr = format(date, 'yyyy-MM-dd')
   const { setNodeRef, isOver } = useDroppable({
@@ -80,18 +90,25 @@ const DayColumn = memo(function DayColumn({
 
       <div className="p-2 sm:p-2 md:p-3 flex-1 min-h-0 overflow-y-auto">
         <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
-          {tasks.map((task) => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              onEdit={onTaskEdit}
-              onToggle={onTaskToggle}
-              onDelete={onTaskDelete}
-              onToggleSubtask={onToggleSubtask}
-              onFocusTask={onFocusTask}
-              showDate={showDatesOnTasks}
-            />
-          ))}
+          {tasks.map((task) => {
+            const ctx = getTaskContext?.(task.id)
+            return (
+              <TaskCard
+                key={task.id}
+                task={task}
+                onEdit={onTaskEdit}
+                onToggle={onTaskToggle}
+                onDelete={onTaskDelete}
+                onToggleSubtask={onToggleSubtask}
+                onFocusTask={onFocusTask}
+                showDate={showDatesOnTasks}
+                projectName={ctx?.projectName}
+                projectSwatch={ctx?.projectSwatch}
+                isBlocked={ctx?.isBlocked}
+                blockingCount={ctx?.blockingCount}
+              />
+            )
+          })}
         </SortableContext>
 
         {tasks.length === 0 && !isOver && (
