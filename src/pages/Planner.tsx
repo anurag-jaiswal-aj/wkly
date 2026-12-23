@@ -7,6 +7,7 @@ import {
   type SavedView,
 } from '@/utils/savedViews'
 import { Link, useNavigate } from 'react-router-dom'
+import { scheduleWorkspaceCategorySync } from '@/lib/workspaceSyncScheduler'
 import { useAuth } from '@/hooks/useAuth'
 import AppShell, { type AppNavDestination } from '@/components/AppShell'
 import { isDemoModeAllowed, isDemoUser, resetDemoData } from '@/lib/demoMode'
@@ -440,7 +441,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveSavedViews(storage, savedViewsKey, savedViews)
-  }, [savedViewsKey, savedViews])
+    scheduleWorkspaceCategorySync(user?.id, 'saved_views', savedViews)
+  }, [savedViewsKey, savedViews, user?.id])
   const projectsGoalsKey = getProjectsGoalsStorageKey(user?.id)
   const projectsGoalsHydratedKeyRef = useRef<string | null>(null)
   const [projectsGoalsState, setProjectsGoalsState] = useState<ProjectsGoalsState>(() => {
@@ -457,7 +459,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveProjectsGoalsState(storage, projectsGoalsKey, projectsGoalsState)
-  }, [projectsGoalsKey, projectsGoalsState])
+    scheduleWorkspaceCategorySync(user?.id, 'projects_goals', projectsGoalsState)
+  }, [projectsGoalsKey, projectsGoalsState, user?.id])
 
   const [insightsWeekStart, setInsightsWeekStart] = useState<Date>(() =>
     startOfWeek(new Date(), { weekStartsOn: 1 })
@@ -480,7 +483,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveInboxTriageIds(storage, inboxTriageKey, inboxTriageIds)
-  }, [inboxTriageKey, inboxTriageIds])
+    scheduleWorkspaceCategorySync(user?.id, 'inbox_triage', Array.from(inboxTriageIds))
+  }, [inboxTriageKey, inboxTriageIds, user?.id])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -1204,7 +1208,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveTaskEstimates(storage, taskEstimatesKey, taskEstimates)
-  }, [taskEstimatesKey, taskEstimates])
+    scheduleWorkspaceCategorySync(user?.id, 'task_estimates', taskEstimates)
+  }, [taskEstimatesKey, taskEstimates, user?.id])
 
   const dailyCapacityKey = getDailyCapacityStorageKey(user?.id, todayStr)
   const dailyCapacityHydratedKeyRef = useRef<string | null>(null)
@@ -1240,7 +1245,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveHabitsRoutinesState(storage, habitsRoutinesKey, habitsRoutinesState)
-  }, [habitsRoutinesKey, habitsRoutinesState])
+    scheduleWorkspaceCategorySync(user?.id, 'habits_routines_defs', {
+      schemaVersion: habitsRoutinesState.schemaVersion,
+      habits: habitsRoutinesState.habits,
+      routines: habitsRoutinesState.routines,
+    })
+  }, [habitsRoutinesKey, habitsRoutinesState, user?.id])
 
   const dismissedCalibrationKey = getDismissedCalibrationKey(user?.id)
   const dismissedCalibrationHydratedRef = useRef<string | null>(null)
@@ -1258,7 +1268,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveDismissedCalibrations(storage, dismissedCalibrationKey, dismissedCalibrations)
-  }, [dismissedCalibrationKey, dismissedCalibrations])
+    scheduleWorkspaceCategorySync(user?.id, 'dismissed_calibrations', dismissedCalibrations)
+  }, [dismissedCalibrationKey, dismissedCalibrations, user?.id])
 
   const planningInsightsData = useMemo(() => {
     void focusVersion
@@ -1432,7 +1443,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveTaskTemplates(storage, taskTemplatesKey, taskTemplates)
-  }, [taskTemplatesKey, taskTemplates])
+    scheduleWorkspaceCategorySync(user?.id, 'task_templates', { version: 1, templates: taskTemplates })
+  }, [taskTemplatesKey, taskTemplates, user?.id])
 
   const [timelineOpen, setTimelineOpen] = useState(false)
   const timeBlocksKey = getTimeBlocksStorageKey(user?.id)
