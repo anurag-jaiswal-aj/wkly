@@ -1,12 +1,17 @@
 import {
+  getWorkspaceBaseSnapshot,
+  getWorkspaceVersionMeta,
+  listWorkspaceState,
   upsertWorkspaceStateWithMerge,
   type WorkspaceCategory,
   type WorkspaceRpcClient,
 } from '@/lib/workspaceStateRepo'
-import type { WorkspaceConflict } from '@/lib/workspaceMerge'
+import { mergeWorkspaceCategory, type WorkspaceConflict } from '@/lib/workspaceMerge'
 import { DEMO_USER_ID } from '@/lib/demoMode'
 
 const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const inFlightChains = new Map<string, Promise<unknown>>()
+const latestPendingData = new Map<string, unknown>()
 const activeEpochs = new Map<string, number>()
 const unresolvedConflicts = new Map<string, Map<WorkspaceCategory, WorkspaceConflict[]>>()
 
@@ -18,12 +23,23 @@ export function getWorkspaceConflicts(userId: string): Map<WorkspaceCategory, Wo
   return unresolvedConflicts.get(userId) ?? new Map()
 }
 
+export function hasPendingWorkspaceSync(userId: string, category: WorkspaceCategory): boolean {
+  const key = getKey(userId, category)
+  return pendingTimers.has(key) || inFlightChains.has(key)
+}
+
 export function cancelWorkspaceSync(userId: string): void {
   activeEpochs.set(userId, (activeEpochs.get(userId) ?? 0) + 1)
   for (const [key, timer] of pendingTimers.entries()) {
     if (key.startsWith(`${userId}:`)) {
       clearTimeout(timer)
       pendingTimers.delete(key)
+      latestPendingData.delete(key)
+    }
+  }
+  for (const key of Array.from(inFlightChains.keys())) {
+    if (key.startsWith(`${userId}:`)) {
+      inFlightChains.delete(key)
     }
   }
   unresolvedConflicts.delete(userId)
@@ -89,14 +105,66 @@ export function scheduleWorkspaceCategorySync(
   if (!uid || uid === DEMO_USER_ID) return
 
   const key = getKey(uid, category)
+  latestPendingData.set(key, localData)
   const existing = pendingTimers.get(key)
   if (existing) clearTimeout(existing)
 
   const delay = options.debounceMs ?? 1000
   const timer = setTimeout(() => {
     pendingTimers.delete(key)
-    void flushWorkspaceCategorySync(uid, category, localData, options)
+    const snapshotToFlush = latestPendingData.get(key) ?? localData
+    const prev = inFlightChains.get(key) ?? Promise.resolve()
+    const next = prev.then(() => flushWorkspaceCategorySync(uid, category, snapshotToFlush, options))
+    const settled = next.then(
+      () => undefined,
+      () => undefined
+    )
+    inFlightChains.set(key, settled)
+    void settled.then(() => {
+      if (inFlightChains.get(key) === settled) {
+        inFlightChains.delete(key)
+      }
+    })
   }, delay)
 
   pendingTimers.set(key, timer)
+}
+
+export async function reconcileRemoteWorkspaceCategory(
+  userId: string,
+  category: WorkspaceCategory,
+  remoteVersion: number | null,
+  options: { client?: WorkspaceRpcClient } = {}
+): Promise<{ status: 'skipped' | 'reconciled' | 'conflict' | 'error'; conflicts: WorkspaceConflict[] }> {
+  const localMeta = getWorkspaceVersionMeta(userId, category)
+  if (remoteVersion !== null && localMeta && remoteVersion <= localMeta.version) {
+    return { status: 'skipped', conflicts: [] }
+  }
+  const baseSnapshot = getWorkspaceBaseSnapshot(userId, category) ?? {}
+  const { rows, error } = await listWorkspaceState(userId, [category], options.client)
+  if (error || !rows[0]) {
+    return { status: 'error', conflicts: [] }
+  }
+  const remoteRow = rows[0]
+  const key = getKey(userId, category)
+  if (!hasPendingWorkspaceSync(userId, category)) {
+    return { status: 'reconciled', conflicts: [] }
+  }
+  const localData = latestPendingData.get(key)
+  const mergeRes = mergeWorkspaceCategory(category, baseSnapshot, localData, remoteRow.data, {
+    remoteDeletedAt: remoteRow.deleted_at,
+  })
+  if (mergeRes.conflicts.length > 0) {
+    let userMap = unresolvedConflicts.get(userId)
+    if (!userMap) {
+      userMap = new Map()
+      unresolvedConflicts.set(userId, userMap)
+    }
+    userMap.set(category, mergeRes.conflicts)
+    return { status: 'conflict', conflicts: mergeRes.conflicts }
+  }
+  if (mergeRes.needsWrite) {
+    await flushWorkspaceCategorySync(userId, category, mergeRes.merged, options)
+  }
+  return { status: 'reconciled', conflicts: [] }
 }
