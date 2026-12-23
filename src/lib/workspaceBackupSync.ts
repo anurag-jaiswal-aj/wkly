@@ -35,6 +35,8 @@ export function mapBackupDataToWorkspaceCategories(
   if (d.workPreferences !== undefined) mapped.work_preferences = d.workPreferences
   if (d.projectsAndGoals !== undefined) mapped.projects_goals = d.projectsAndGoals
   if (d.habitsAndRoutines !== undefined) mapped.habits_routines_defs = d.habitsAndRoutines
+  if (d.homeSections !== undefined) mapped.home_sections = d.homeSections
+  if (d.savedViews !== undefined) mapped.saved_views = d.savedViews
   return mapped
 }
 
