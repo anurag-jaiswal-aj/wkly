@@ -10,6 +10,7 @@ import {
   type WorkPreferences,
 } from '@/utils/workPreferences'
 import { Button, Card, Checkbox, IconButton } from './ui'
+import { scheduleWorkspaceCategorySync } from '@/lib/workspaceSyncScheduler'
 
 interface WorkPreferencesSectionProps {
   userId: string | null | undefined
@@ -33,6 +34,7 @@ export default function WorkPreferencesSection({ userId, onSaved }: WorkPreferen
   const commit = (next: WorkPreferences) => {
     setPrefs(next)
     saveWorkPreferences(typeof localStorage !== 'undefined' ? localStorage : null, storageKey, next)
+    scheduleWorkspaceCategorySync(userId, 'work_preferences', next)
     setErrorMsg(null)
   }
 
