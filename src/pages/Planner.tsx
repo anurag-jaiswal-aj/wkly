@@ -8,6 +8,7 @@ import {
 } from '@/utils/savedViews'
 import { Link, useNavigate } from 'react-router-dom'
 import { scheduleWorkspaceCategorySync } from '@/lib/workspaceSyncScheduler'
+import { useWorkspaceSyncLifecycle } from '@/hooks/useWorkspaceSyncLifecycle'
 import { useAuth } from '@/hooks/useAuth'
 import AppShell, { type AppNavDestination } from '@/components/AppShell'
 import { isDemoModeAllowed, isDemoUser, resetDemoData } from '@/lib/demoMode'
@@ -199,6 +200,7 @@ const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
 export default function Planner({ destination = 'planner' }: { destination?: AppNavDestination }) {
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
+  useWorkspaceSyncLifecycle(user?.id, user?.id === DEMO_USER_ID)
   const toast = useToast()
   const { showNotification } = useNotifications()
   const handleTaskReminder = useCallback((task: Task) => {
@@ -1190,7 +1192,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     savePersonalPlanIds(storage, personalPlanKey, personalPlanIds)
-  }, [personalPlanKey, personalPlanIds])
+    scheduleWorkspaceCategorySync(user?.id, 'daily_plans', { [todayStr]: personalPlanIds })
+  }, [personalPlanKey, personalPlanIds, todayStr, user?.id])
 
   const taskEstimatesKey = getTaskEstimatesStorageKey(user?.id)
   const taskEstimatesHydratedKeyRef = useRef<string | null>(null)
@@ -1227,7 +1230,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveDailyCapacity(storage, dailyCapacityKey, dailyCapacityMinutes)
-  }, [dailyCapacityKey, dailyCapacityMinutes])
+    scheduleWorkspaceCategorySync(user?.id, 'daily_capacities', { [todayStr]: dailyCapacityMinutes })
+  }, [dailyCapacityKey, dailyCapacityMinutes, todayStr, user?.id])
 
   const habitsRoutinesKey = getHabitsRoutinesStorageKey(user?.id)
   const habitsRoutinesHydratedKeyRef = useRef<string | null>(null)
@@ -3854,6 +3858,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             setShowOnboarding(false)
             if (user?.id) {
               localStorage.setItem(`wkly_onboarding_seen_${user.id}`, 'true')
+              scheduleWorkspaceCategorySync(user.id, 'onboarding_state', { seen: true })
             }
           }}
         />
