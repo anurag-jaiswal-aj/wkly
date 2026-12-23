@@ -1,0 +1,108 @@
+import { reconcileBackupWithWorkspaceSync } from './workspaceBackupSync'
+import {
+  getWorkspaceVersionMeta,
+  type WorkspaceRpcClient,
+} from './workspaceStateRepo'
+import { DEMO_USER_ID } from './demoMode'
+
+function assert(cond: unknown, message: string): void {
+  if (!cond) throw new Error(message)
+}
+
+async function runTests() {
+  // 1. Demo user is a no-op
+  {
+    const res = await reconcileBackupWithWorkspaceSync(DEMO_USER_ID, {
+      work_preferences: { dailyGoalMinutes: 240 },
+    })
+    assert(res.syncedCategories.length === 0, 'demo user should not sync')
+    console.log('[PASS] 1. Demo user skipped')
+  }
+
+  // 2. Empty account restore & existing account restore
+  {
+    const mockClient: WorkspaceRpcClient = {
+      rpc: async (fn: string, params?: Record<string, unknown>) => {
+        if (fn === 'list_workspace_state') {
+          return {
+            data: [
+              {
+                category: 'work_preferences',
+                data: { dailyGoalMinutes: 300 },
+                schema_version: 1,
+                version: 2,
+                updated_at: new Date().toISOString(),
+                deleted_at: null,
+              },
+              {
+                category: 'saved_views',
+                data: { views: [] },
+                schema_version: 1,
+                version: 1,
+                updated_at: new Date().toISOString(),
+                deleted_at: new Date().toISOString(),
+              },
+            ],
+            error: null,
+          }
+        }
+        if (fn === 'upsert_workspace_state') {
+          return {
+            data: [
+              {
+                category: params?.p_category,
+                data: params?.p_data,
+                schema_version: 1,
+                version: ((params?.p_expected_version as number) ?? 0) + 1,
+                updated_at: new Date().toISOString(),
+                deleted_at: null,
+              },
+            ],
+            error: null,
+          }
+        }
+        return { data: null, error: null }
+      },
+    }
+
+    const res = await reconcileBackupWithWorkspaceSync(
+      'user-restore-1',
+      {
+        work_preferences: { dailyGoalMinutes: 240 },
+        home_sections: { order: ['today'] },
+        saved_views: { views: ['resurrect'] },
+      },
+      { client: mockClient }
+    )
+
+    assert(res.syncedCategories.includes('work_preferences'), 'expected work_preferences synced: ' + JSON.stringify(res))
+    assert(res.syncedCategories.includes('home_sections'), 'expected home_sections synced')
+    assert(res.skippedTombstones.includes('saved_views'), 'expected saved_views tombstone skipped')
+    assert(getWorkspaceVersionMeta('user-restore-1', 'saved_views')?.deletedAt !== null, 'expected tombstone meta preserved')
+    console.log('[PASS] 2. Empty account, existing account, and tombstone protection verified')
+  }
+
+  // 3. Offline failure preserves local restore without false success
+  {
+    const offlineClient: WorkspaceRpcClient = {
+      rpc: async () => ({ data: null, error: new Error('Network offline') }),
+    }
+
+    const res = await reconcileBackupWithWorkspaceSync(
+      'user-restore-offline',
+      { daily_capacities: { '2026-12-23': 240 } },
+      { client: offlineClient }
+    )
+
+    assert(res.syncedCategories.length === 0, 'expected 0 synced categories when offline')
+    assert(res.failedCategories.length === 1, 'expected 1 failed category when offline')
+    console.log('[PASS] 3. Offline restore failure reported without false success')
+  }
+
+  console.log('All workspaceBackupSync unit tests passed!')
+}
+
+runTests().catch((err) => {
+  console.error(err)
+  throw err
+})
