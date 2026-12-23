@@ -814,6 +814,19 @@ export default function CommandCenterModal({
                       )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {topPriority && !topPriority.scheduledBlock && onScheduleTimeBlock && workspaceSummary.scheduleGaps[0] && (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => {
+                            const gap = workspaceSummary.scheduleGaps[0]
+                            const dur = Math.min(topPriority.estimatedMinutes ?? 30, gap.durationMinutes)
+                            onScheduleTimeBlock(recommendedTask.id, workspaceSummary.dateStr, gap.startMinutes, dur)
+                          }}
+                        >
+                          Schedule {formatClock(workspaceSummary.scheduleGaps[0].startMinutes)}
+                        </Button>
+                      )}
                       <Button
                         size="xs"
                         variant="secondary"
