@@ -3,6 +3,8 @@ import {
   getSavedViewsStorageKey,
   loadSavedViews,
   saveSavedViews,
+  upsertSavedView,
+  deleteSavedView,
   type SavedView,
 } from '@/utils/savedViews'
 import { Link, useNavigate } from 'react-router-dom'
@@ -431,12 +433,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   })
   useEffect(() => {
     const storage = typeof window !== 'undefined' ? window.localStorage : null
-    savedViewsHydratedKeyRef.current = savedViewsKey
-    setSavedViews(loadSavedViews(storage, savedViewsKey))
-  }, [savedViewsKey])
-  useEffect(() => {
-    if (savedViewsHydratedKeyRef.current !== savedViewsKey) return
-    saveSavedViews(typeof window !== 'undefined' ? window.localStorage : null, savedViewsKey, savedViews)
+    if (savedViewsHydratedKeyRef.current !== savedViewsKey) {
+      savedViewsHydratedKeyRef.current = savedViewsKey
+      setSavedViews(loadSavedViews(storage, savedViewsKey))
+      return
+    }
+    saveSavedViews(storage, savedViewsKey, savedViews)
   }, [savedViewsKey, savedViews])
   const projectsGoalsKey = getProjectsGoalsStorageKey(user?.id)
   const projectsGoalsHydratedKeyRef = useRef<string | null>(null)
@@ -1236,6 +1238,35 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   ])
 
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const applySavedView = useCallback((sv: SavedView) => {
+    setFilterPriority(sv.filterPriority)
+    setFilterStatus(sv.filterStatus)
+    setShowTodayOnly(sv.showTodayOnly)
+    setShowOverdueOnly(sv.showOverdueOnly)
+    setFilterProject(sv.filterProject === 'all' ? null : sv.filterProject)
+    setFilterTag(sv.filterTag ?? null)
+    setShowCompleted(sv.showCompleted ?? true)
+    setSortByPriority(sv.sortByPriority ?? false)
+    if (sv.viewMode) setViewMode(sv.viewMode)
+    if (sv.showTodayOnly) {
+      setViewMode('day')
+      setWeekStart(new Date())
+    }
+    setSearchQuery('')
+  }, [setViewMode])
+
+  const clearAllFilters = useCallback(() => {
+    setFilterPriority('all')
+    setFilterStatus('all')
+    setFilterTag(null)
+    setFilterProject(null)
+    setShowTodayOnly(false)
+    setShowOverdueOnly(false)
+    setSortByPriority(false)
+    setShowCompleted(true)
+    setSearchQuery('')
+  }, [])
+
   const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(false)
 
   const projectById = useMemo(
@@ -1396,11 +1427,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         category: 'Actions',
         icon: 'filter_list',
         onExecute: () => {
-          setFilterPriority(sv.filterPriority)
-          setFilterStatus(sv.filterStatus)
-          setShowTodayOnly(sv.showTodayOnly)
-          setShowOverdueOnly(sv.showOverdueOnly)
-          setFilterProject(sv.filterProject === 'all' ? null : sv.filterProject)
+          applySavedView(sv)
           navigate('/planner')
         },
       })
@@ -2832,6 +2859,62 @@ export default function Planner({ destination = 'planner' }: { destination?: App
           </div>
         </div>
 
+        {/* Saved Views Strip */}
+        <div className="hidden md:flex items-center gap-1.5 flex-wrap mt-2" role="group" aria-label="Saved views">
+          <span className="text-[11px] font-landing-mono uppercase tracking-wider text-landing-text-tertiary mr-1">
+            Views:
+          </span>
+          {savedViews.map((sv) => {
+            const isDefault = sv.id.startsWith('sv_')
+            return (
+              <span key={sv.id} className="inline-flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => applySavedView(sv)}
+                  className="px-2 py-0.5 text-xs rounded-landing-control border border-landing-border-subtle bg-landing-inset hover:bg-landing-card text-landing-text-primary transition-colors"
+                >
+                  {sv.name}
+                </button>
+                {!isDefault && (
+                  <button
+                    type="button"
+                    onClick={() => setSavedViews((prev) => deleteSavedView(prev, sv.id))}
+                    aria-label={`Delete saved view ${sv.name}`}
+                    className="text-[11px] text-landing-text-muted hover:text-landing-text-primary px-1"
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            )
+          })}
+          <button
+            type="button"
+            onClick={() => {
+              const name = window.prompt('Save current view as:')
+              if (!name || !name.trim()) return
+              setSavedViews((prev) =>
+                upsertSavedView(prev, {
+                  id: `custom_${Date.now()}`,
+                  name: name.trim(),
+                  filterPriority: filterPriority === 'none' ? 'all' : filterPriority,
+                  filterStatus,
+                  showTodayOnly,
+                  showOverdueOnly,
+                  filterProject: filterProject ?? 'all',
+                  filterTag,
+                  showCompleted,
+                  sortByPriority,
+                  viewMode,
+                })
+              )
+            }}
+            className="px-2 py-0.5 text-xs rounded-landing-control border border-dashed border-landing-border text-landing-text-secondary hover:text-landing-text-primary transition-colors"
+          >
+            + Save view
+          </button>
+        </div>
+
         {/* Quick Filters */}
         <div className={`${mobileFiltersOpen ? 'flex' : 'hidden'} md:flex flex-wrap items-center justify-between gap-2.5 mt-2 md:mt-3 pt-2 md:pt-3 border-t border-landing-border-subtle`}>
           <div className="flex flex-wrap items-center gap-2" data-tour="filters">
@@ -2871,6 +2954,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 setShowTodayOnly(next)
                 if (next) {
                   setShowOverdueOnly(false)
+                  setViewMode('day')
                   setWeekStart(new Date())
                 }
               }}
@@ -3064,6 +3148,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
           (filterPriority !== 'all' ||
             filterStatus !== 'all' ||
             filterTag !== null ||
+            filterProject !== null ||
             showTodayOnly ||
             !showCompleted) && (
             <div
@@ -3075,13 +3160,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setFilterPriority('all');
-                  setFilterStatus('all');
-                  setFilterTag(null);
-                  setShowTodayOnly(false);
-                  setShowCompleted(true);
-                }}
+                onClick={clearAllFilters}
                 className="text-xs font-medium px-2.5 py-1 rounded bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/60 dark:hover:bg-amber-900 text-amber-900 dark:text-amber-100 transition-colors flex-shrink-0"
               >
                 Clear filters

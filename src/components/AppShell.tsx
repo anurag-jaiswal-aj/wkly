@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { formatFocusClock, getFocusStorageKey, tickFocusTimer, type FocusTimerState } from '@/utils/focusTimer'
+import { formatFocusClock, getFocusStorageKey, loadFocusState, tickFocusTimer, type FocusTimerState } from '@/utils/focusTimer'
 
 export type AppNavDestination =
   | 'home'
@@ -72,14 +72,10 @@ export default function AppShell({
     const key = getFocusStorageKey(userId)
     const readTimer = () => {
       try {
-        const raw = window.localStorage.getItem(key)
-        if (!raw) {
-          setMiniTimer(null)
-          return
-        }
-        const parsed = JSON.parse(raw) as FocusTimerState
-        if (parsed && (parsed.status === 'running' || parsed.status === 'paused')) {
-          setMiniTimer(tickFocusTimer(parsed, Date.now()).state)
+        const { state: loaded } = loadFocusState(window.localStorage, key)
+        if (loaded.status === 'running' || loaded.status === 'paused') {
+          const ticked = tickFocusTimer(loaded, Date.now()).state
+          setMiniTimer(ticked.status === 'running' || ticked.status === 'paused' ? ticked : null)
         } else {
           setMiniTimer(null)
         }
@@ -92,23 +88,31 @@ export default function AppShell({
     const onStorage = (e: StorageEvent) => {
       if (e.key === key) readTimer()
     }
+    const onSameTabUpdate = () => readTimer()
     window.addEventListener('storage', onStorage)
+    window.addEventListener('wkly-focus-state-updated', onSameTabUpdate)
 
     let bc: BroadcastChannel | null = null
     if (typeof BroadcastChannel !== 'undefined') {
       bc = new BroadcastChannel('wkly-focus-sync')
-      bc.onmessage = () => readTimer()
+      bc.onmessage = (e) => {
+        if (!e.data?.userId || e.data.userId === userId) {
+          readTimer()
+        }
+      }
     }
 
     const interval = window.setInterval(() => {
       setMiniTimer((prev) => {
         if (!prev || prev.status !== 'running') return prev
-        return tickFocusTimer(prev, Date.now()).state
+        const next = tickFocusTimer(prev, Date.now()).state
+        return next.status === 'running' || next.status === 'paused' ? next : null
       })
     }, 1000)
 
     return () => {
       window.removeEventListener('storage', onStorage)
+      window.removeEventListener('wkly-focus-state-updated', onSameTabUpdate)
       bc?.close()
       window.clearInterval(interval)
     }
