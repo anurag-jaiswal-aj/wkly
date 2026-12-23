@@ -79,6 +79,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/m81_remediation_verification_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/m99_tag_validation_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/reorder_concurrency_test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/workspace_state_rpc_test.sql
       - name: Verify Upgrade Replay (001-017 -> 018-027)
         run: |
           createdb -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" wkly_upgrade
