@@ -109,7 +109,7 @@ const tDone = makeTask('t2', 'Old done task', '2026-12-20', 'low', true)
 const tOverdue = makeTask('t3', 'Late task', '2026-12-18', 'high', false)
 
 const input: UnifiedCalendarInput = {
-  tasks: [t1, t1, tDone, tOverdue], // duplicate t1 included intentionally
+  tasks: [t1, t1, tDone, tDone, tOverdue], // duplicates included intentionally
   timeBlocks: [{ id: 'blk-1', taskId: 't1', date: '2026-12-20', startMinutes: 540, durationMinutes: 90 }],
   estimates: { t1: 60, tOverdue: 30 },
   habitsRoutines: hr,
@@ -125,8 +125,9 @@ assert(allEvents.some((e) => e.type === 'task'), 'Includes task')
 assert(allEvents.some((e) => e.type === 'habit'), 'Includes habit')
 assert(allEvents.some((e) => e.type === 'routine'), 'Includes routine')
 assert(allEvents.some((e) => e.type === 'milestone'), 'Includes milestone')
-assertEqual(allEvents.filter((e) => e.type === 'task' && e.taskId === 't1').length, 1, 'Duplicate task deduplicated')
-console.log('[PASS] 2. Generates all 5 event types with task deduplication')
+assertEqual(allEvents.filter((e) => e.taskId === 't1').length, 1, 'TimeBlocked task emits only 1 event (no duplicate task event)')
+assertEqual(allEvents.filter((e) => e.type === 'task' && e.taskId === 't2').length, 1, 'Duplicate unblocked task deduplicated')
+console.log('[PASS] 2. Generates all 5 event types with task & time_block deduplication')
 
 // 3. Filtering (completed, overdue, projectId, event types)
 const noCompleted = buildCalendarEvents(input, weekRange.dates, { ...DEFAULT_CALENDAR_FILTERS, completed: false })
@@ -216,4 +217,30 @@ assert(
 )
 console.log('[PASS] 5. Placement validation enforces working days, hours, breaks, overlaps, and self-edit exclusion')
 
-console.log('\nAll 5 Unified Calendar test groups passed!')
+// 6. TimeBlock + reminder_time deduplication & reminder-only startMinutes
+{
+  const remTask = { ...makeTask('t-rem', 'Call dentist', '2026-12-20', 'medium', false), reminder_time: '14:30', reminder_enabled: true }
+  const remDisabled = { ...makeTask('t-rem-off', 'Disabled reminder', '2026-12-20', 'low', false), reminder_time: '16:00', reminder_enabled: false }
+  const bothTask = { ...makeTask('t-both', 'Blocked + reminder', '2026-12-20', 'high', false), reminder_time: '09:00', reminder_enabled: true }
+  const events6 = buildCalendarEvents(
+    {
+      ...input,
+      tasks: [remTask, remDisabled, bothTask],
+      timeBlocks: [{ id: 'blk-both', taskId: 't-both', date: '2026-12-20', startMinutes: 600, durationMinutes: 45 }],
+    },
+    ['2026-12-20'],
+    DEFAULT_CALENDAR_FILTERS
+  )
+  const remEv = events6.find((e) => e.taskId === 't-rem')
+  assertEqual(remEv?.startMinutes, 14 * 60 + 30, 'Reminder-only task retains startMinutes')
+  assert(remEv?.subtitle.includes('14:30'), 'Reminder-only task includes time in subtitle')
+  const remOffEv = events6.find((e) => e.taskId === 't-rem-off')
+  assertEqual(remOffEv?.startMinutes, null, 'Disabled reminder does not set startMinutes')
+  const bothEvents = events6.filter((e) => e.taskId === 't-both')
+  assertEqual(bothEvents.length, 1, 'Task with both TimeBlock and reminder_time emits only 1 event')
+  assertEqual(bothEvents[0].type, 'time_block', 'TimeBlock is authoritative over reminder_time')
+  assertEqual(bothEvents[0].startMinutes, 600, 'Uses TimeBlock startMinutes')
+  console.log('[PASS] 6. TimeBlock + reminder_time deduplication and reminder-only startMinutes')
+}
+
+console.log('\nAll 6 Unified Calendar test groups passed!')

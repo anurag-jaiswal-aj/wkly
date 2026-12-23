@@ -1,5 +1,6 @@
 import { addDays, addMonths, format, parseISO, startOfMonth, startOfWeek, endOfMonth, endOfWeek } from 'date-fns'
 import type { Task } from '@/types'
+import { formatReminderLocalHHMM } from './reminderUtils'
 import type { TimeBlock } from './timeBlocks'
 import type { TaskEstimateMap } from './timeBudget'
 import type { HabitsRoutinesState } from './habitsAndRoutines'
@@ -159,6 +160,13 @@ export function buildCalendarEvents(
     }
   }
 
+  const timeBlockedTaskIds = new Set<string>()
+  for (const blk of input.timeBlocks) {
+    if (dateSet.has(blk.date)) {
+      timeBlockedTaskIds.add(blk.taskId)
+    }
+  }
+
   // 1. Time blocks
   if (filters.timeBlocks) {
     for (const blk of input.timeBlocks) {
@@ -190,23 +198,29 @@ export function buildCalendarEvents(
   if (filters.tasks) {
     for (const t of uniqueTasks) {
       if (!t.date || !dateSet.has(t.date)) continue
+      if (timeBlockedTaskIds.has(t.id)) continue
       const projectId = input.projectsGoals.taskProjectMap[t.id] ?? null
       if (filters.projectId && projectId !== filters.projectId) continue
       const overdue = !t.completed && t.date < input.todayStr
       if (t.completed && !filters.completed) continue
       if (overdue && !filters.overdue) continue
       const est = input.estimates[t.id]
+      const reminderHHMM =
+        t.reminder_time && t.reminder_enabled !== false
+          ? formatReminderLocalHHMM(t.reminder_time)
+          : undefined
+      const startMinutes = reminderHHMM ? parseTimeToMinutes(reminderHHMM) : null
       events.push({
         id: `cal-task-${t.id}`,
         type: 'task',
         date: t.date,
         title: t.title,
         subtitle: overdue
-          ? `Overdue task${est ? ` · ~${est}m` : ''}`
+          ? `Overdue task${reminderHHMM ? ` · ${reminderHHMM}` : ''}${est ? ` · ~${est}m` : ''}`
           : t.completed
             ? 'Completed task'
-            : `Task${t.priority ? ` · ${t.priority}` : ''}${est ? ` · ~${est}m` : ''}`,
-        startMinutes: null,
+            : `Task${reminderHHMM ? ` · ${reminderHHMM}` : ''}${t.priority ? ` · ${t.priority}` : ''}${est ? ` · ~${est}m` : ''}`,
+        startMinutes,
         durationMinutes: typeof est === 'number' && est > 0 ? est : null,
         completed: t.completed,
         overdue,
