@@ -1,5 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { formatFocusClock, getFocusStorageKey, tickFocusTimer, type FocusTimerState } from '@/utils/focusTimer'
 
 export type AppNavDestination =
   | 'home'
@@ -22,6 +23,7 @@ interface AppShellProps {
   onOpenCommandPalette?: () => void
   inboxCount?: number
   overdueCount?: number
+  userId?: string | null
 }
 
 interface NavItem {
@@ -59,10 +61,58 @@ export default function AppShell({
   onOpenCommandPalette,
   inboxCount = 0,
   overdueCount = 0,
+  userId = null,
 }: AppShellProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
+  const [miniTimer, setMiniTimer] = useState<FocusTimerState | null>(null)
+
+  useEffect(() => {
+    const key = getFocusStorageKey(userId)
+    const readTimer = () => {
+      try {
+        const raw = window.localStorage.getItem(key)
+        if (!raw) {
+          setMiniTimer(null)
+          return
+        }
+        const parsed = JSON.parse(raw) as FocusTimerState
+        if (parsed && (parsed.status === 'running' || parsed.status === 'paused')) {
+          setMiniTimer(tickFocusTimer(parsed, Date.now()).state)
+        } else {
+          setMiniTimer(null)
+        }
+      } catch {
+        setMiniTimer(null)
+      }
+    }
+
+    readTimer()
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === key) readTimer()
+    }
+    window.addEventListener('storage', onStorage)
+
+    let bc: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel('wkly-focus-sync')
+      bc.onmessage = () => readTimer()
+    }
+
+    const interval = window.setInterval(() => {
+      setMiniTimer((prev) => {
+        if (!prev || prev.status !== 'running') return prev
+        return tickFocusTimer(prev, Date.now()).state
+      })
+    }, 1000)
+
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      bc?.close()
+      window.clearInterval(interval)
+    }
+  }, [userId])
 
   const resolvedActive: AppNavDestination = activeDestination ?? destinationFromPath(location.pathname)
   const overflowItems = NAV_ITEMS.filter((i) => !i.mobile)
@@ -175,6 +225,22 @@ export default function AppShell({
       <div className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">
         {children}
       </div>
+
+      {miniTimer && (miniTimer.status === 'running' || miniTimer.status === 'paused') && resolvedActive !== 'focus' && (
+        <button
+          type="button"
+          onClick={() => (onNavigate ? onNavigate('focus') : navigate('/focus'))}
+          data-testid="persistent-mini-timer"
+          aria-label={`Return to Focus Mode (${formatFocusClock(miniTimer.remainingMs)} remaining)`}
+          className="fixed bottom-20 right-4 lg:bottom-5 lg:right-5 z-30 inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-landing-border bg-white/95 dark:bg-zinc-900/95 text-landing-text-primary shadow-md backdrop-blur-sm hover:border-black dark:hover:border-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+        >
+          <span className="material-symbols-outlined text-base" aria-hidden="true">timer</span>
+          <span className="text-xs font-semibold tabular-nums">{formatFocusClock(miniTimer.remainingMs)}</span>
+          {miniTimer.status === 'paused' && (
+            <span className="text-[11px] text-landing-text-muted">Paused</span>
+          )}
+        </button>
+      )}
 
       {/* Compact mobile bottom navigation with More menu for Insights & Templates */}
       <nav

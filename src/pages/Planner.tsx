@@ -1390,6 +1390,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         inboxCount={tasks.filter((t) => !t.completed).length}
         overdueCount={overdueTasks.filter((t) => !t.completed && t.date < todayStr).length}
+        userId={user?.id}
       >
         <div className="min-h-[100dvh] flex flex-col bg-landing-canvas text-landing-text-primary font-landing-sans antialiased">
           <Suspense fallback={<LoadingSpinner />}>
@@ -1839,6 +1840,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                     ? (tasksWithSyncedTags.find((t) => t.id === focusTaskId) ??
                         todayTasksWithSyncedTags.find((t) => t.id === focusTaskId) ??
                         overdueTasksWithSyncedTags.find((t) => t.id === focusTaskId) ??
+                        allProjectTasks.find((t) => t.id === focusTaskId) ??
                         null)
                     : null
                 }
@@ -2202,6 +2204,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       inboxCount={tasks.filter((t) => !t.completed).length}
       overdueCount={overdueTasks.filter((t) => !t.completed && t.date < todayStr).length}
+      userId={user?.id}
     >
     <div className="h-[100dvh] flex flex-col overflow-hidden bg-landing-canvas text-landing-text-primary font-landing-sans antialiased">
       {/* Skip link for keyboard navigation */}
@@ -3111,6 +3114,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             onToggleSubtask={handleToggleSubtask}
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}
+            onFocusTask={(taskId) => {
+              setFocusTaskId(taskId)
+              setFocusMode(true)
+            }}
             sortByPriority={sortByPriority}
             workPreferences={loadWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id))}
           />
