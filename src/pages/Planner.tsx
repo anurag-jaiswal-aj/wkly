@@ -84,6 +84,7 @@ import {
   deduplicateTasks,
   getProjectsGoalsStorageKey,
   getTaskDependencyStatus,
+  remapProjectsGoalsTaskIds,
   getUpcomingMilestones,
   loadProjectsGoalsState,
   removeTaskDependency,
@@ -554,6 +555,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       )
       setInboxTriageIds((prev) => remapInboxTriageId(prev, oldId, newId))
     }
+    setProjectsGoalsState((prev) => remapProjectsGoalsTaskIds(prev, remap))
   }
   const [confirmingBulkMove, setConfirmingBulkMove] = useState(false)
   const [isBulkMovingOverdue, setIsBulkMovingOverdue] = useState(false)
@@ -763,7 +765,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [focusMode, isModalOpen, showOnboarding, showShortcuts, showSignOutConfirm, statsOpen, viewMode, toggleTheme, handleAddTask, goToToday])
 
-  const handleSaveTask = async (taskData: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[]) => {
+  const handleSaveTask = async (taskData: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[], projectId?: string | null) => {
     try {
       if (editingTask) {
         const updates: Partial<Task> = { ...taskData }
@@ -856,6 +858,11 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         if (result.error) {
           toast.showError('Failed to create task')
           throw result.error
+        }
+
+        const createdId = result.data?.id
+        if (createdId && projectId) {
+          setProjectsGoalsState((prev) => assignTaskToProject(prev, createdId, projectId))
         }
 
         toast.showSuccess('Task created successfully')
@@ -1231,6 +1238,38 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(false)
 
+  const projectById = useMemo(
+    () => new Map(projectsGoalsState.projects.map((p) => [p.id, p])),
+    [projectsGoalsState.projects]
+  )
+  const allKnownTasksById = useMemo(
+    () =>
+      new Map(
+        deduplicateTasks([
+          ...tasksWithSyncedTags,
+          ...todayTasksWithSyncedTags,
+          ...overdueTasksWithSyncedTags,
+          ...allProjectTasks,
+        ]).map((t) => [t.id, t])
+      ),
+    [tasksWithSyncedTags, todayTasksWithSyncedTags, overdueTasksWithSyncedTags, allProjectTasks]
+  )
+  const getTaskContext = useCallback(
+    (taskId: string) => {
+      const pid = projectsGoalsState.taskProjectMap[taskId]
+      const project = pid ? projectById.get(pid) : undefined
+      const dep = getTaskDependencyStatus(projectsGoalsState, taskId, allKnownTasksById)
+      if (!project && !dep.isBlocked) return undefined
+      return {
+        projectName: project?.name ?? null,
+        projectSwatch: project?.swatch ?? null,
+        isBlocked: dep.isBlocked,
+        blockingCount: dep.blockingIds.length,
+      }
+    },
+    [projectsGoalsState, projectById, allKnownTasksById]
+  )
+
   useEffect(() => {
     if (!user?.id) return
     if (destination !== 'insights' && !weeklyReviewOpen) return
@@ -1281,6 +1320,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [inboxOpen, setInboxOpen] = useState(false)
   const [focusedGoalId, setFocusedGoalId] = useState<string | null>(null)
+  const [focusedProjectId, setFocusedProjectId] = useState<string | null>(null)
 
   const taskTemplatesKey = getTaskTemplatesStorageKey(user?.id)
   const taskTemplatesHydratedKeyRef = useRef<string | null>(null)
@@ -1804,7 +1844,9 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 )}
                 <ProjectsView
                   state={projectsGoalsState}
-                  initialProjectId={filterProject && filterProject !== '__unassigned__' ? filterProject : null}
+                  initialProjectId={focusedProjectId ?? (filterProject && filterProject !== '__unassigned__' ? filterProject : null)}
+                  onMoveToToday={handleMoveToToday}
+                  onEditTask={handleTaskEdit}
                   onChangeState={setProjectsGoalsState}
                   allTasks={allProjectTasks}
                   todayStr={todayStr}
@@ -1845,7 +1887,14 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 allTasks={allProjectTasks}
                 todayStr={todayStr}
                 initialGoalId={focusedGoalId}
-                onOpenProjects={() => navigate('/projects')}
+                onOpenProjects={() => {
+                  setFocusedProjectId(null)
+                  navigate('/projects')
+                }}
+                onOpenProject={(projectId) => {
+                  setFocusedProjectId(projectId)
+                  navigate('/projects')
+                }}
                 onFocusTask={(taskId) => {
                   setFocusTaskId(taskId)
                   navigate('/focus')
@@ -2692,6 +2741,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             <div className="flex-1 min-w-0" data-tour="quick-add">
               <QuickAddTask
                 defaultDate={viewMode === 'day' ? format(weekStart, 'yyyy-MM-dd') : undefined}
+                projects={projectsGoalsState.projects}
+                defaultProjectId={filterProject && filterProject !== '__unassigned__' ? filterProject : null}
                 onCreateTask={async (parsed) => {
                   // Convert local time string to full ISO timestamp preserving user local timezone
                   const reminderTime = parsed.time
@@ -2719,6 +2770,9 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                     if (createdId && parsed.durationMinutes) {
                       const mins = parsed.durationMinutes
                       setTaskEstimates((prev) => setTaskEstimate(prev, createdId, mins))
+                    }
+                    if (createdId && parsed.projectId) {
+                      setProjectsGoalsState((prev) => assignTaskToProject(prev, createdId, parsed.projectId!))
                     }
                     toast.showSuccess('Task created successfully')
                     return true
@@ -3269,6 +3323,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
               ...overdueTasksWithSyncedTags,
             ])}
             onDeleteTimeBlock={(blockId) => setTimeBlocks((prev) => deleteTimeBlock(prev, blockId))}
+            getTaskContext={getTaskContext}
           />
         ) : viewMode === 'week' ? (
           <WeekView
@@ -3287,6 +3342,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             onWeekChange={setWeekStart}
             isSearching={false}
             sortByPriority={sortByPriority}
+            getTaskContext={getTaskContext}
           />
         ) : (
           <MonthView

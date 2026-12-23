@@ -933,3 +933,69 @@ export function computeProjectHealth(
   }
   return { status: 'on_track', label: 'On Track', reasons: [], overdueMilestones, overdueTasks, blockedTasks }
 }
+
+/**
+ * Remaps temporary offline task IDs to server-assigned task IDs across
+ * `taskProjectMap` and `taskDependencies` while preserving invariants.
+ */
+export function remapProjectsGoalsTaskIds(
+  state: ProjectsGoalsState,
+  remap: Record<string, string>
+): ProjectsGoalsState {
+  const entries = Object.entries(remap).filter(
+    ([oldId, newId]) =>
+      Boolean(oldId) &&
+      Boolean(newId) &&
+      oldId !== newId &&
+      !UNSAFE_MAP_KEYS.has(oldId) &&
+      !UNSAFE_MAP_KEYS.has(newId)
+  )
+  if (entries.length === 0) return state
+
+  const remapMap = new Map(entries)
+  let changed = false
+
+  const nextTaskProjectMap: Record<string, string> = {}
+  for (const [taskId, projectId] of Object.entries(state.taskProjectMap)) {
+    const mappedId = remapMap.get(taskId)
+    if (mappedId) {
+      changed = true
+      if (!nextTaskProjectMap[mappedId]) {
+        nextTaskProjectMap[mappedId] = projectId
+      }
+    } else if (!nextTaskProjectMap[taskId]) {
+      nextTaskProjectMap[taskId] = projectId
+    }
+  }
+
+  let nextTaskDependencies: Record<string, string[]> | undefined
+  if (state.taskDependencies) {
+    const rebuilt: Record<string, string[]> = {}
+    for (const [taskId, prereqIds] of Object.entries(state.taskDependencies)) {
+      const mappedTaskId = remapMap.get(taskId) ?? taskId
+      if (mappedTaskId !== taskId) changed = true
+      const existing = rebuilt[mappedTaskId] ?? []
+      const seen = new Set(existing)
+      for (const depId of prereqIds) {
+        const mappedDepId = remapMap.get(depId) ?? depId
+        if (mappedDepId !== depId) changed = true
+        if (!mappedDepId || mappedDepId === mappedTaskId || UNSAFE_MAP_KEYS.has(mappedDepId)) continue
+        if (!seen.has(mappedDepId)) {
+          seen.add(mappedDepId)
+          existing.push(mappedDepId)
+        }
+      }
+      if (existing.length > 0) {
+        rebuilt[mappedTaskId] = existing
+      }
+    }
+    nextTaskDependencies = Object.keys(rebuilt).length > 0 ? rebuilt : undefined
+  }
+
+  if (!changed) return state
+  return {
+    ...state,
+    taskProjectMap: nextTaskProjectMap,
+    taskDependencies: nextTaskDependencies,
+  }
+}

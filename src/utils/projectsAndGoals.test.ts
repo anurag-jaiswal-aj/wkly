@@ -312,3 +312,58 @@ assertEqual(onTrackHealth.status, 'on_track', 'Project without blockers or overd
 const idleHealth = computeProjectHealth(projH, [], depState, '2026-12-20')
 assertEqual(idleHealth.status, 'idle', 'Project with no active tasks or milestones is idle')
 console.log('[PASS] 7. Task dependencies, cycle rejection, unblocking, and project health')
+
+// 8. Offline temporary task ID remapping
+{
+  const { remapProjectsGoalsTaskIds } = await import('./projectsAndGoals')
+  let offlineState = createEmptyProjectsGoalsState()
+  offlineState = {
+    ...offlineState,
+    projects: [
+      {
+        id: 'proj-1',
+        name: 'Offline Project',
+        description: '',
+        status: 'active',
+        swatch: 'ink',
+        goalId: null,
+        startDate: '2026-12-01',
+        targetDate: null,
+        milestones: [],
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ],
+  }
+  offlineState = assignTaskToProject(offlineState, 'temp-a', 'proj-1')
+  offlineState = assignTaskToProject(offlineState, 'temp-b', 'proj-1')
+  const depRes = addTaskDependency(offlineState, 'temp-b', 'temp-a')
+  if (depRes.ok) offlineState = depRes.state
+
+  assertEqual(
+    remapProjectsGoalsTaskIds(offlineState, {}),
+    offlineState,
+    'Empty remap returns same state reference'
+  )
+
+  const remapped = remapProjectsGoalsTaskIds(offlineState, {
+    'temp-a': 'srv-a',
+    'temp-b': 'srv-b',
+  })
+  assertEqual(remapped.taskProjectMap['temp-a'], undefined, 'Removes old temp-a from taskProjectMap')
+  assertEqual(remapped.taskProjectMap['srv-a'], 'proj-1', 'Maps srv-a to proj-1')
+  assertEqual(remapped.taskProjectMap['srv-b'], 'proj-1', 'Maps srv-b to proj-1')
+  assertEqual(remapped.taskDependencies?.['temp-b'], undefined, 'Removes old temp-b dependency key')
+  assertEqual(remapped.taskDependencies?.['srv-b']?.[0], 'srv-a', 'Remaps both taskId and dependsOnTaskId')
+
+  const remappedTasks = new Map([
+    ['srv-a', makeTask('srv-a', 'Prereq', '2026-12-20', false)],
+    ['srv-b', makeTask('srv-b', 'Dependent', '2026-12-20', false)],
+  ])
+  assertEqual(
+    getTaskDependencyStatus(remapped, 'srv-b', remappedTasks).isBlocked,
+    true,
+    'Remapped dependency still blocks srv-b when srv-a is incomplete'
+  )
+  console.log('[PASS] 8. Offline temporary task ID remapping preserves project & dependency links')
+}

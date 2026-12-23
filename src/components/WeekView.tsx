@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Task } from '@/types'
-import DayColumn from './DayColumn'
+import DayColumn, { type TaskCardContext } from './DayColumn'
 import {
   addDays,
   startOfWeek,
@@ -38,6 +38,7 @@ interface WeekViewProps {
   onWeekChange: (date: Date) => void
   isSearching?: boolean
   sortByPriority?: boolean
+  getTaskContext?: (taskId: string) => TaskCardContext | undefined
 }
 
 export default function WeekView({
@@ -52,6 +53,7 @@ export default function WeekView({
   onAddTask,
   isSearching,
   sortByPriority = false,
+  getTaskContext,
 }: WeekViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
   const { registerDragStart, registerDragEnd, registerDragCancel } = useDndFocusRestore(tasks)
@@ -185,6 +187,7 @@ export default function WeekView({
                   onFocusTask={onFocusTask}
                   onAddTask={onAddTask}
                   showDatesOnTasks={isSearching}
+                  getTaskContext={getTaskContext}
                 />
               )
             })}

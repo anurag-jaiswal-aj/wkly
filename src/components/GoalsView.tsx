@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import type { Task } from '@/types'
 import {
   computeGoalProgress,
@@ -27,6 +27,7 @@ interface GoalsViewProps {
   todayStr: string
   initialGoalId?: string | null
   onOpenProjects: () => void
+  onOpenProject?: (projectId: string) => void
   onFocusTask: (taskId: string) => void
 }
 
@@ -50,9 +51,15 @@ export default function GoalsView({
   todayStr,
   initialGoalId = null,
   onOpenProjects,
+  onOpenProject,
   onFocusTask,
 }: GoalsViewProps) {
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(initialGoalId)
+  useEffect(() => {
+    if (initialGoalId) {
+      setSelectedGoalId(initialGoalId)
+    }
+  }, [initialGoalId])
   const [statusFilter, setStatusFilter] = useState<'all' | GoalStatus>('all')
   const [draft, setDraft] = useState<GoalDraft | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -284,7 +291,13 @@ export default function GoalsView({
                     <div key={project.id} className="py-2.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-landing-text-primary truncate">{project.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => (onOpenProject ? onOpenProject(project.id) : onOpenProjects())}
+                            className="text-sm font-medium text-landing-text-primary hover:underline truncate text-left"
+                          >
+                            {project.name}
+                          </button>
                           <span className="text-[11px] px-2 py-0.5 rounded-full bg-landing-inset border border-landing-border-subtle text-landing-text-secondary">
                             {PROJECT_STATUS_LABELS[project.status]}
                           </span>
@@ -392,7 +405,13 @@ export default function GoalsView({
                 <ul className="space-y-1.5 text-sm">
                   {linkedProjects.map((p) => (
                     <li key={p.id} className="flex items-center justify-between gap-2">
-                      <span className="truncate">{p.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => (onOpenProject ? onOpenProject(p.id) : onOpenProjects())}
+                        className="truncate text-left hover:underline text-landing-text-primary"
+                      >
+                        {p.name}
+                      </button>
                       <span className="text-xs text-landing-text-tertiary">{p.status}</span>
                     </li>
                   ))}

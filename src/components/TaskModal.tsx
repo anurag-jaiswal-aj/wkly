@@ -23,7 +23,7 @@ import {
 interface TaskModalProps {
   isOpen: boolean
   onClose: () => void
-  onSave: (task: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[]) => Promise<void>
+  onSave: (task: Partial<Task>, subtasks?: Partial<Subtask>[], tags?: Tag[], projectId?: string | null) => Promise<void>
   onSaveAsTemplate?: (task: Pick<Task, 'title' | 'description' | 'priority' | 'subtasks' | 'tags'>) => void
   onDelete?: (id: string) => Promise<void>
   onFocusTask?: (id: string) => void
@@ -84,6 +84,7 @@ export default function TaskModal({
   const [dateError, setDateError] = useState<string | null>(null)
   const [selectedTags, setSelectedTags] = useState<Tag[]>([])
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(projectId)
   const [baselineSnapshot, setBaselineSnapshot] = useState<string | null>(null)
   const initialSubtasksJsonRef = useRef<string>('[]')
   const initialTagIdsJsonRef = useRef<string>('[]')
@@ -210,6 +211,7 @@ export default function TaskModal({
         setDate(defaultDate)
         setReminderTime(defaultTime || '')
         setIsDateUserEdited(false)
+      setSelectedProjectId(projectId)
         setPriority(undefined)
         setCompleted(false)
         setRecurrence('none')
@@ -235,6 +237,7 @@ export default function TaskModal({
         setDate(todayStr)
         setReminderTime(defaultTime || '')
         setIsDateUserEdited(false)
+      setSelectedProjectId(projectId)
         setPriority(undefined)
         setCompleted(false)
         setRecurrence('none')
@@ -318,7 +321,7 @@ export default function TaskModal({
         priority: priority ?? null,
         recurrence: recurrence === 'none' ? null : recurrence,
         recurrence_parent_id: task?.recurrence_parent_id || null,
-      }, subtasksArg, tagsArg)
+      }, subtasksArg, tagsArg, selectedProjectId)
 
       if (appendedDraft) {
         setSubtasks(appendedDraft)
@@ -817,14 +820,18 @@ export default function TaskModal({
                 </label>
                 <select
                   id="task-project-select"
-                  value={projectId ?? ''}
-                  onChange={(e) => onProjectChange(e.target.value || null)}
+                  value={(task ? projectId : selectedProjectId) ?? ''}
+                  onChange={(e) => {
+                    const nextId = e.target.value || null
+                    setSelectedProjectId(nextId)
+                    onProjectChange(nextId)
+                  }}
                   aria-label="Assign task to project"
                   className="w-full px-3 py-2 text-sm rounded-landing-control bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-landing-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
                 >
                   <option value="">No project</option>
                   {projects
-                    .filter((p) => p.status !== 'archived' || p.id === projectId)
+                    .filter((p) => p.status !== 'archived' || p.id === ((task ? projectId : selectedProjectId) ?? null))
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}

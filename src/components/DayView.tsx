@@ -8,6 +8,7 @@ import { sortableKeyboardCoordinates, useSortable, SortableContext, verticalList
 import { CSS } from '@dnd-kit/utilities'
 import { useDroppable } from '@dnd-kit/core'
 import TaskCard from './TaskCard'
+import type { TaskCardContext } from './DayColumn'
 import { Checkbox } from './ui'
 import { useState, useEffect, useRef } from 'react'
 import { formatReminderLocalHHMM } from '@/utils/reminderUtils'
@@ -33,6 +34,7 @@ interface DayViewProps {
   timeBlocks?: TimeBlock[]
   knownTasks?: Task[]
   onDeleteTimeBlock?: (blockId: string) => void
+  getTaskContext?: (taskId: string) => TaskCardContext | undefined
 }
 
 interface DayTimedTaskItemProps {
@@ -440,6 +442,7 @@ export default function DayView({
   timeBlocks = [],
   knownTasks,
   onDeleteTimeBlock,
+  getTaskContext,
 }: DayViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
   const [currentTime, setCurrentTime] = useState(new Date())
@@ -628,18 +631,25 @@ export default function DayView({
                   </p>
                 ) : (
                   <SortableContext items={untimedTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
-                    {untimedTasks.map(task => (
-                      <TaskCard
-                        key={task.id}
-                        task={task}
-                        onEdit={onTaskEdit}
-                        onToggle={onTaskToggle}
-                        onDelete={onTaskDelete}
-                        onToggleSubtask={onToggleSubtask}
-                        onFocusTask={onFocusTask}
-                        showDate={false}
-                      />
-                    ))}
+                    {untimedTasks.map(task => {
+                      const ctx = getTaskContext?.(task.id)
+                      return (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          onEdit={onTaskEdit}
+                          onToggle={onTaskToggle}
+                          onDelete={onTaskDelete}
+                          onToggleSubtask={onToggleSubtask}
+                          onFocusTask={onFocusTask}
+                          showDate={false}
+                          projectName={ctx?.projectName}
+                          projectSwatch={ctx?.projectSwatch}
+                          isBlocked={ctx?.isBlocked}
+                          blockingCount={ctx?.blockingCount}
+                        />
+                      )
+                    })}
                   </SortableContext>
                 )}
               </div>
