@@ -10,11 +10,32 @@ import {
 import type { WorkspaceConflict } from '@/lib/workspaceMerge'
 import { DEMO_USER_ID } from '@/lib/demoMode'
 
+import type { PersonalBackupV1 } from '@/utils/personalBackup'
+
 export interface WorkspaceBackupReconcileResult {
   syncedCategories: WorkspaceCategory[]
   conflicts: Array<{ category: WorkspaceCategory; conflicts: WorkspaceConflict[] }>
   skippedTombstones: WorkspaceCategory[]
   failedCategories: Array<{ category: WorkspaceCategory; error: unknown }>
+}
+
+/**
+ * Maps PersonalBackupV1 data fields to the corresponding server-synced WorkspaceCategory keys.
+ */
+export function mapBackupDataToWorkspaceCategories(
+  backup: PersonalBackupV1
+): Partial<Record<WorkspaceCategory, unknown>> {
+  const mapped: Partial<Record<WorkspaceCategory, unknown>> = {}
+  const d = backup.data
+  if (d.personalPlans !== undefined) mapped.daily_plans = d.personalPlans
+  if (d.taskEstimates !== undefined) mapped.task_estimates = d.taskEstimates
+  if (d.dailyCapacities !== undefined) mapped.daily_capacities = d.dailyCapacities
+  if (d.dismissedCalibrations !== undefined) mapped.dismissed_calibrations = d.dismissedCalibrations
+  if (d.taskTemplates !== undefined) mapped.task_templates = d.taskTemplates
+  if (d.workPreferences !== undefined) mapped.work_preferences = d.workPreferences
+  if (d.projectsAndGoals !== undefined) mapped.projects_goals = d.projectsAndGoals
+  if (d.habitsAndRoutines !== undefined) mapped.habits_routines_defs = d.habitsAndRoutines
+  return mapped
 }
 
 /**

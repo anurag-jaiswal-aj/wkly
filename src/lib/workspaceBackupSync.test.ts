@@ -1,4 +1,7 @@
-import { reconcileBackupWithWorkspaceSync } from './workspaceBackupSync'
+import {
+  mapBackupDataToWorkspaceCategories,
+  reconcileBackupWithWorkspaceSync,
+} from './workspaceBackupSync'
 import {
   getWorkspaceVersionMeta,
   type WorkspaceRpcClient,
@@ -97,6 +100,43 @@ async function runTests() {
     assert(res.syncedCategories.length === 0, 'expected 0 synced categories when offline')
     assert(res.failedCategories.length === 1, 'expected 1 failed category when offline')
     console.log('[PASS] 3. Offline restore failure reported without false success')
+  }
+
+  // 4. mapBackupDataToWorkspaceCategories maps all 8 server-synced backup categories
+  {
+    const mapped = mapBackupDataToWorkspaceCategories({
+      format: 'wkly-personal-backup',
+      schemaVersion: 2,
+      app: 'wkly',
+      exportedAt: new Date().toISOString(),
+      sourceUserId: 'u1',
+      categories: ['personalPlans', 'taskEstimates', 'dailyCapacities', 'dismissedCalibrations', 'taskTemplates', 'workPreferences', 'projectsAndGoals', 'habitsAndRoutines'],
+      data: {
+        personalPlans: { '2026-12-23': ['t1'] },
+        taskEstimates: { t1: 30 },
+        dailyCapacities: { '2026-12-23': 240 },
+        focusHistory: [],
+        dismissedCalibrations: {},
+        taskTemplates: [],
+        workPreferences: {
+          workingHoursStart: 9 * 60,
+          workingHoursEnd: 17 * 60,
+          workingDays: [1, 2, 3, 4, 5],
+          breakMinutes: 60,
+        } as never,
+        projectsAndGoals: { schemaVersion: 1, projects: [], goals: [], taskProjectMap: {} },
+        habitsAndRoutines: { schemaVersion: 1, habits: [], routines: [] } as never,
+      },
+    })
+    assert('daily_plans' in mapped, 'expected daily_plans')
+    assert('task_estimates' in mapped, 'expected task_estimates')
+    assert('daily_capacities' in mapped, 'expected daily_capacities')
+    assert('dismissed_calibrations' in mapped, 'expected dismissed_calibrations')
+    assert('task_templates' in mapped, 'expected task_templates')
+    assert('work_preferences' in mapped, 'expected work_preferences')
+    assert('projects_goals' in mapped, 'expected projects_goals')
+    assert('habits_routines_defs' in mapped, 'expected habits_routines_defs')
+    console.log('[PASS] 4. mapBackupDataToWorkspaceCategories maps all 8 server-synced backup categories')
   }
 
   console.log('All workspaceBackupSync unit tests passed!')
