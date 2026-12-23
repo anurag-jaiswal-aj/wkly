@@ -437,6 +437,11 @@ BEGIN
         )
         RETURNING id INTO v_next_id;
 
+        INSERT INTO public.subtasks (task_id, user_id, title, completed, order_index, version)
+        SELECT v_next_id, v_user_id, title, false, order_index, 1
+        FROM public.subtasks
+        WHERE task_id = p_id AND user_id = v_user_id;
+
         IF p_next_task ? 'tag_ids' AND jsonb_typeof(p_next_task->'tag_ids') = 'array' THEN
           INSERT INTO public.task_tags (task_id, tag_id)
           SELECT v_next_id, (elem)::UUID
