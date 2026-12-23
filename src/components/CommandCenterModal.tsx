@@ -797,7 +797,9 @@ export default function CommandCenterModal({
                   </h3>
                   {recommendedTask && (
                     <span className="text-xs font-landing-mono text-landing-text-tertiary">
-                      Recommended
+                      {topPriority?.scheduledBlock
+                        ? `Scheduled ${formatClock(topPriority.scheduledBlock.startMinutes)}`
+                        : 'Recommended'}
                     </span>
                   )}
                 </div>
@@ -810,6 +812,7 @@ export default function CommandCenterModal({
                       {reasonText && (
                         <p className="text-xs text-landing-text-tertiary truncate">
                           {reasonText}
+                          {topPriority?.estimatedMinutes ? ` · ${topPriority.estimatedMinutes}m` : ''}
                         </p>
                       )}
                     </div>
