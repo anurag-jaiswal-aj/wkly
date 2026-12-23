@@ -24,12 +24,18 @@ export function createSupabaseOfflineExecutor(client: RpcClient): OfflineQueueEx
     let rpcName: string
     let rpcParams: Record<string, unknown>
 
+    const mutationId =
+      typeof payload.p_mutation_id === 'string' && payload.p_mutation_id.trim().length > 0
+        ? payload.p_mutation_id.trim()
+        : undefined
+
     if (item.action === 'create') {
       rpcName = 'create_task'
       rpcParams = {
         p_task: payload.p_task ?? payload,
         p_subtasks: payload.p_subtasks ?? [],
         p_tag_ids: payload.p_tag_ids ?? [],
+        ...(mutationId ? { p_mutation_id: mutationId } : {}),
       }
     } else if (item.action === 'delete') {
       rpcName = 'delete_task'
@@ -44,6 +50,12 @@ export function createSupabaseOfflineExecutor(client: RpcClient): OfflineQueueEx
         p_expected_version: payload.p_expected_version ?? 1,
         p_completed: payload.p_completed,
         p_next_task: payload.p_next_task ?? null,
+        ...(mutationId ? { p_mutation_id: mutationId } : {}),
+      }
+    } else if (item.action === 'update' && payload.rpc === 'reorder_tasks_occ') {
+      rpcName = 'reorder_tasks_occ'
+      rpcParams = {
+        p_updates: Array.isArray(payload.p_updates) ? payload.p_updates : [],
       }
     } else if (item.action === 'update') {
       rpcName = 'update_task'
@@ -53,6 +65,7 @@ export function createSupabaseOfflineExecutor(client: RpcClient): OfflineQueueEx
         p_patch: payload.p_patch ?? {},
         p_subtasks: payload.p_subtasks ?? null,
         p_tag_ids: payload.p_tag_ids ?? null,
+        ...(mutationId ? { p_mutation_id: mutationId } : {}),
       }
     } else {
       throw Object.assign(new Error(`Unsupported offline action: ${item.action}`), { status: 400 })
