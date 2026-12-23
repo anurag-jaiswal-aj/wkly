@@ -44,6 +44,7 @@ const localSeed: Record<string, string> = {
   [`wkly_habits_routines_${targetUser}`]: '{"habits":[{"id":"h1"}]}',
   [`wkly_work_prefs_${targetUser}`]: '{"defaultDurationMinutes":30}',
   [`wkly_recent_commands_${targetUser}`]: '["nav-planner"]',
+  [`wkly_inbox_triage_v1:${targetUser}`]: '["t1"]',
   // Target user prefix keys
   [`wkly_personal_plan_${targetUser}_2026-12-20`]: '["t1"]',
   [`wkly_daily_capacity_${targetUser}_2026-12-20`]: '240',
@@ -54,6 +55,7 @@ const localSeed: Record<string, string> = {
   [`wkly_habits_routines_${otherUser}`]: '{"habits":[{"id":"h2"}]}',
   [`wkly_work_prefs_${otherUser}`]: '{"defaultDurationMinutes":60}',
   [`wkly_recent_commands_${otherUser}`]: '["nav-goals"]',
+  [`wkly_inbox_triage_v1:${otherUser}`]: '["t2"]',
   [`wkly_personal_plan_${otherUser}_2026-12-20`]: '["t2"]',
   // Demo & anon & unrelated browser storage (must NOT be removed)
   wkly_demo_tasks: '[]',
@@ -95,6 +97,7 @@ assert(ls.getItem(`wkly_projects_goals_${otherUser}`) !== null, 'Other user proj
 assert(ls.getItem(`wkly_habits_routines_${otherUser}`) !== null, 'Other user habits & routines preserved')
 assert(ls.getItem(`wkly_work_prefs_${otherUser}`) !== null, 'Other user work prefs preserved')
 assert(ls.getItem(`wkly_recent_commands_${otherUser}`) !== null, 'Other user recent commands preserved')
+assert(ls.getItem(`wkly_inbox_triage_v1:${otherUser}`) !== null, 'Other user inbox triage preserved')
 assert(ls.getItem(`wkly_personal_plan_${otherUser}_2026-12-20`) !== null, 'Other user plan preserved')
 assert(ss.getItem(`wkly_planner_view_${otherUser}`) === 'day', 'Other user session view preserved')
 

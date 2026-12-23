@@ -184,7 +184,10 @@ WITH expected_rpcs(proname, arg_types, expect_secdef, expect_auth_exec) AS (
     ('update_tag',           'uuid, text, text',                       true,  true),
     ('delete_tag',           'uuid',                                   true,  true),
     ('get_outbox_sync_state','bigint, integer',                        true,  true),
-    ('reorder_tasks',        'jsonb',                                  false, false)
+    ('reorder_tasks',        'jsonb',                                  false, false),
+    ('upsert_workspace_state', 'text, jsonb, integer, bigint, text',   true,  true),
+    ('batch_upsert_workspace_state', 'jsonb, text',                    true,  true),
+    ('delete_workspace_state', 'text, bigint, text',                   true,  true)
 ),
 actual_rpcs AS (
   SELECT
