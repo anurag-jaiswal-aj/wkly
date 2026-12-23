@@ -442,12 +442,11 @@ BEGIN
         FROM public.subtasks
         WHERE task_id = p_id AND user_id = v_user_id;
 
-        IF p_next_task ? 'tag_ids' AND jsonb_typeof(p_next_task->'tag_ids') = 'array' THEN
-          INSERT INTO public.task_tags (task_id, tag_id)
-          SELECT v_next_id, (elem)::UUID
-          FROM jsonb_array_elements_text(p_next_task->'tag_ids') AS elem
-          ON CONFLICT DO NOTHING;
-        END IF;
+        INSERT INTO public.task_tags (task_id, tag_id)
+        SELECT v_next_id, tag_id
+        FROM public.task_tags
+        WHERE task_id = p_id
+        ON CONFLICT DO NOTHING;
       END IF;
     END IF;
   END IF;
