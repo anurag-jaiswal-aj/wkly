@@ -259,7 +259,7 @@ const TaskCard = memo(function TaskCard({
           >
             <span className="material-symbols-outlined text-xl w-6 h-6 overflow-hidden inline-flex items-center justify-center" aria-hidden="true">close</span>
           </button>
-          {onFocusTask && !task.completed && (
+          {onFocusTask && !task.completed && !isBlocked && (
             <button
               type="button"
               onClick={(e) => {
