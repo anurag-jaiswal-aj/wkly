@@ -187,7 +187,8 @@ WITH expected_rpcs(proname, arg_types, expect_secdef, expect_auth_exec) AS (
     ('reorder_tasks',        'jsonb',                                  false, false),
     ('upsert_workspace_state', 'text, jsonb, integer, bigint, text',   true,  true),
     ('batch_upsert_workspace_state', 'jsonb, text',                    true,  true),
-    ('delete_workspace_state', 'text, bigint, text',                   true,  true)
+    ('delete_workspace_state', 'text, bigint, text',                   true,  true),
+    ('list_workspace_state',   'text[]',                               true,  true)
 ),
 actual_rpcs AS (
   SELECT
