@@ -8,6 +8,10 @@ export interface SavedView {
   showTodayOnly: boolean
   showOverdueOnly: boolean
   filterProject: string
+  filterTag?: string | null
+  showCompleted?: boolean
+  sortByPriority?: boolean
+  viewMode?: 'day' | 'week' | 'month'
 }
 
 export const DEFAULT_SAVED_VIEWS: SavedView[] = [

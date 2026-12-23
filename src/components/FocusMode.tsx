@@ -209,7 +209,19 @@ export default function FocusMode({
     if (timerBundle.ownerKey !== storageKey) return
     const storage = typeof window !== 'undefined' ? window.localStorage : null
     saveFocusState(storage, storageKey, timerBundle.state)
-  }, [storageKey, timerBundle])
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('wkly-focus-state-updated', { detail: { userId } }))
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel('wkly-focus-sync')
+        bc.postMessage({ type: 'focus-state-updated', userId })
+        bc.close()
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
+    }
+  }, [storageKey, timerBundle, userId])
 
   // Clear focusedTaskId if the associated task is deleted (wait until todayTasks finishes loading)
   useEffect(() => {
