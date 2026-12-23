@@ -1,4 +1,5 @@
 import { supabase, normalizeMutationError } from '@/lib/supabase'
+import { mergeWorkspaceCategory, type WorkspaceConflict } from '@/lib/workspaceMerge'
 
 export const WORKSPACE_CATEGORIES = [
   'work_preferences',
@@ -37,6 +38,20 @@ export interface WorkspaceRpcClient {
 }
 
 const versionCache = new Map<string, Map<WorkspaceCategory, WorkspaceVersionMeta>>()
+const baseSnapshotCache = new Map<string, Map<WorkspaceCategory, unknown>>()
+
+export function getWorkspaceBaseSnapshot(userId: string, category: WorkspaceCategory): unknown | undefined {
+  return baseSnapshotCache.get(userId)?.get(category)
+}
+
+export function setWorkspaceBaseSnapshot(userId: string, category: WorkspaceCategory, data: unknown): void {
+  let userMap = baseSnapshotCache.get(userId)
+  if (!userMap) {
+    userMap = new Map()
+    baseSnapshotCache.set(userId, userMap)
+  }
+  userMap.set(category, data)
+}
 
 export function getWorkspaceVersionMeta(userId: string, category: WorkspaceCategory): WorkspaceVersionMeta | undefined {
   return versionCache.get(userId)?.get(category)
@@ -54,8 +69,10 @@ export function setWorkspaceVersionMeta(userId: string, category: WorkspaceCateg
 export function clearWorkspaceVersionCache(userId?: string): void {
   if (userId) {
     versionCache.delete(userId)
+    baseSnapshotCache.delete(userId)
   } else {
     versionCache.clear()
+    baseSnapshotCache.clear()
   }
 }
 
@@ -95,6 +112,7 @@ export async function listWorkspaceState(
       schemaVersion: row.schema_version,
       deletedAt: row.deleted_at,
     })
+    setWorkspaceBaseSnapshot(userId, row.category, row.data)
     rows.push(row)
   }
   return { rows, error: null }
@@ -141,5 +159,72 @@ export async function upsertWorkspaceState(
     schemaVersion: row.schema_version,
     deletedAt: row.deleted_at,
   })
+  setWorkspaceBaseSnapshot(userId, row.category, row.data)
   return { row, error: null }
+}
+
+export async function upsertWorkspaceStateWithMerge(
+  userId: string,
+  category: WorkspaceCategory,
+  localData: unknown,
+  options: {
+    schemaVersion?: number
+    maxRetries?: number
+    mutationId?: string
+    isCancelled?: () => boolean
+  } = {},
+  client: WorkspaceRpcClient = supabase as unknown as WorkspaceRpcClient
+): Promise<{
+  row: WorkspaceStateRow | null
+  conflicts: WorkspaceConflict[]
+  error: ReturnType<typeof normalizeMutationError> | null
+}> {
+  const maxRetries = options.maxRetries ?? 2
+  let attempt = 0
+  let expectedVersion = getWorkspaceVersionMeta(userId, category)?.version ?? 0
+  let payloadToWrite = localData
+
+  while (attempt <= maxRetries) {
+    if (options.isCancelled?.()) {
+      return { row: null, conflicts: [], error: null }
+    }
+    const { row, error } = await upsertWorkspaceState(
+      userId,
+      category,
+      payloadToWrite,
+      {
+        schemaVersion: options.schemaVersion ?? 1,
+        expectedVersion,
+        mutationId: options.mutationId ? `${options.mutationId}:a${attempt}` : undefined,
+      },
+      client
+    )
+    if (!error && row) {
+      return { row, conflicts: [], error: null }
+    }
+    if (error?.kind !== 'conflict' || attempt >= maxRetries) {
+      return { row: null, conflicts: [], error }
+    }
+
+    const baseSnapshot = getWorkspaceBaseSnapshot(userId, category) ?? {}
+    const { rows, error: listErr } = await listWorkspaceState(userId, [category], client)
+    if (listErr || !rows[0]) {
+      return { row: null, conflicts: [], error: listErr ?? error }
+    }
+    const remoteRow = rows[0]
+    const mergeRes = mergeWorkspaceCategory(category, baseSnapshot, localData, remoteRow.data, {
+      remoteDeletedAt: remoteRow.deleted_at,
+    })
+    if (mergeRes.conflicts.length > 0) {
+      return { row: remoteRow, conflicts: mergeRes.conflicts, error: null }
+    }
+    if (!mergeRes.needsWrite) {
+      return { row: remoteRow, conflicts: [], error: null }
+    }
+    payloadToWrite = mergeRes.merged
+    expectedVersion = remoteRow.version
+    attempt += 1
+  }
+
+  return { row: null, conflicts: [], error: null }
 }
