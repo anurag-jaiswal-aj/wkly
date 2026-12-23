@@ -883,9 +883,22 @@ export default function CommandCenterModal({
                 <h3 className="text-sm font-semibold text-landing-text-primary">
                   Blocked &amp; At-Risk Work
                 </h3>
-                <span className="text-xs font-landing-mono tabular-nums text-landing-text-tertiary">
-                  {workspaceSummary.blockedTasks.length} blocked · {data.activeOverdue.length} overdue
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-landing-mono tabular-nums text-landing-text-tertiary">
+                    {workspaceSummary.blockedTasks.length} blocked · {data.activeOverdue.length} overdue
+                  </span>
+                  {data.activeOverdue.length > 1 && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => {
+                        data.activeOverdue.forEach((task) => onRescheduleTask(task.id, todayStr))
+                      }}
+                    >
+                      Move all to Today
+                    </Button>
+                  )}
+                </div>
               </div>
               <ul className="divide-y divide-landing-border-subtle">
                 {workspaceSummary.blockedTasks.slice(0, 3).map((b) => (
@@ -1102,51 +1115,6 @@ export default function CommandCenterModal({
             )}
           </div>
 
-          {/* Overdue Attention */}
-          {data.activeOverdue.length > 0 && (
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider font-landing-mono text-amber-700 dark:text-amber-300">
-                  Needs Attention — Overdue ({data.activeOverdue.length})
-                </h3>
-                {data.activeOverdue.length > 1 && (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => {
-                      data.activeOverdue.forEach((task) => onRescheduleTask(task.id, todayStr))
-                    }}
-                  >
-                    Move all to Today
-                  </Button>
-                )}
-              </div>
-              <ul className="space-y-1.5">
-                {data.activeOverdue.slice(0, 4).map((task) => (
-                  <li
-                    key={task.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-landing-control bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-medium text-landing-text-primary truncate block">
-                        {task.title}
-                      </span>
-                      <span className="text-[11px] font-landing-mono text-landing-text-tertiary tabular-nums">
-                        {task.date}
-                      </span>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      onClick={() => onRescheduleTask(task.id, todayStr)}
-                    >
-                      Move to Today
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
         </div>
       </div>
     </div>
