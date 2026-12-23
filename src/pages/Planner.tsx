@@ -64,6 +64,8 @@ import {
   saveHabitsRoutinesState,
   type HabitsRoutinesState,
 } from '@/utils/habitsAndRoutines'
+import { getWeekBounds, doesRangeCoverWeek } from '@/utils/taskSlices'
+import { DEMO_USER_ID, loadDemoTasks } from '@/lib/demoMode'
 import { getWorkPreferencesStorageKey, loadWorkPreferences } from '@/utils/workPreferences'
 import {
   getInboxTriageStorageKey,
@@ -452,6 +454,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     }
     saveProjectsGoalsState(storage, projectsGoalsKey, projectsGoalsState)
   }, [projectsGoalsKey, projectsGoalsState])
+
+  const [insightsWeekStart, setInsightsWeekStart] = useState<Date>(() =>
+    startOfWeek(new Date(), { weekStartsOn: 1 })
+  )
+  const [insightsWeekTasks, setInsightsWeekTasks] = useState<Task[]>([])
+  const insightsWeekBounds = useMemo(() => getWeekBounds(insightsWeekStart), [insightsWeekStart])
 
   const inboxTriageKey = getInboxTriageStorageKey(user?.id)
   const [inboxTriageIds, setInboxTriageIds] = useState<Set<string>>(() => {
@@ -1222,6 +1230,53 @@ export default function Planner({ destination = 'planner' }: { destination?: App
 
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(false)
+
+  useEffect(() => {
+    if (!user?.id) return
+    if (destination !== 'insights' && !weeklyReviewOpen) return
+    const { weekStartStr, weekEndStr } = insightsWeekBounds
+    if (doesRangeCoverWeek(dateRange.startDate, dateRange.endDate, insightsWeekStart, debouncedSearchQuery)) {
+      setInsightsWeekTasks(tasksWithSyncedTags.filter((t) => t.date >= weekStartStr && t.date <= weekEndStr))
+      return
+    }
+    if (user.id === DEMO_USER_ID && isDemoModeAllowed()) {
+      setInsightsWeekTasks(
+        loadDemoTasks().filter((t) => t.date >= weekStartStr && t.date <= weekEndStr)
+      )
+      return
+    }
+    let cancelled = false
+    const loadWeek = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('tasks')
+          .select('*, task_tags(tag_id, tags(*)), subtasks(*)')
+          .eq('user_id', user.id)
+          .gte('date', weekStartStr)
+          .lte('date', weekEndStr)
+          .order('date', { ascending: true })
+          .order('order_index', { ascending: true })
+        if (cancelled || error || !data) return
+        setInsightsWeekTasks(data as Task[])
+      } catch {
+        // Degrade gracefully
+      }
+    }
+    void loadWeek()
+    return () => {
+      cancelled = true
+    }
+  }, [
+    user?.id,
+    destination,
+    weeklyReviewOpen,
+    insightsWeekBounds,
+    insightsWeekStart,
+    dateRange.startDate,
+    dateRange.endDate,
+    debouncedSearchQuery,
+    tasksWithSyncedTags,
+  ])
   const [commandCenterOpen, setCommandCenterOpen] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [inboxOpen, setInboxOpen] = useState(false)
@@ -1960,10 +2015,13 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                   variant="page"
                   isOpen
                   onClose={() => navigate('/planner')}
-                  tasks={[...tasksWithSyncedTags, ...todayTasksWithSyncedTags]}
+                  tasks={insightsWeekTasks}
                   overdueTasks={overdueTasksWithSyncedTags}
                   focusHistory={focusHistorySnapshot}
-                  weekStart={weekStart}
+                  weekStart={insightsWeekStart}
+                  onPrevWeek={() => setInsightsWeekStart((prev) => addDays(prev, -7))}
+                  onNextWeek={() => setInsightsWeekStart((prev) => addDays(prev, 7))}
+                  onCurrentWeek={() => setInsightsWeekStart(startOfWeek(new Date(), { weekStartsOn: 1 }))}
                   todayStr={todayStr}
                   onRescheduleTask={(taskId, newDate) => {
                     void updateTask(taskId, { date: newDate })
@@ -2060,17 +2118,17 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 {(() => {
                   const weekDates: string[] = []
                   for (let i = 0; i < 7; i++) {
-                    weekDates.push(format(addDays(weekStart, i), 'yyyy-MM-dd'))
+                    weekDates.push(format(addDays(insightsWeekStart, i), 'yyyy-MM-dd'))
                   }
                   const pva = computePlannedVsActual(
-                    [...tasksWithSyncedTags, ...todayTasksWithSyncedTags],
+                    insightsWeekTasks,
                     timeBlocks,
                     taskEstimates,
                     focusHistorySnapshot,
                     weekDates
                   )
                   const intelObs = computeProductivityObservations({
-                    tasks: [...tasksWithSyncedTags, ...todayTasksWithSyncedTags],
+                    tasks: insightsWeekTasks,
                     overdueTasks: overdueTasksWithSyncedTags,
                     timeBlocks,
                     estimates: taskEstimates,
@@ -2082,7 +2140,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                       getWorkPreferencesStorageKey(user?.id)
                     ),
                     dailyCapacityMinutes,
-                    weekStartStr: format(weekStart, 'yyyy-MM-dd'),
+                    weekStartStr: insightsWeekBounds.weekStartStr,
                     todayStr,
                   })
                   return (
@@ -3204,6 +3262,13 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             }}
             sortByPriority={sortByPriority}
             workPreferences={loadWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id))}
+            timeBlocks={timeBlocks}
+            knownTasks={deduplicateTasks([
+              ...tasksWithSyncedTags,
+              ...todayTasksWithSyncedTags,
+              ...overdueTasksWithSyncedTags,
+            ])}
+            onDeleteTimeBlock={(blockId) => setTimeBlocks((prev) => deleteTimeBlock(prev, blockId))}
           />
         ) : viewMode === 'week' ? (
           <WeekView

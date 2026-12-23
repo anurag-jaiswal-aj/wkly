@@ -18,6 +18,9 @@ interface WeeklyReviewModalProps {
   onRescheduleTask: (taskId: string, newDate: string) => void
   onFocusTask: (taskId: string) => void
   onJumpToNextWeek: (nextMondayStr: string) => void
+  onPrevWeek?: () => void
+  onNextWeek?: () => void
+  onCurrentWeek?: () => void
 }
 
 export default function WeeklyReviewModal({
@@ -32,6 +35,9 @@ export default function WeeklyReviewModal({
   onRescheduleTask,
   onFocusTask,
   onJumpToNextWeek,
+  onPrevWeek,
+  onNextWeek,
+  onCurrentWeek,
 }: WeeklyReviewModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
@@ -85,18 +91,35 @@ export default function WeeklyReviewModal({
               {rangeLabel}
             </p>
           </div>
-          {!isPage && (
-            <IconButton
-              ref={closeBtnRef}
-              size="sm"
-              onClick={onClose}
-              aria-label="Close weekly review"
-            >
-            <span className="material-symbols-outlined text-lg" aria-hidden="true">
-              close
-            </span>
-            </IconButton>
-          )}
+          <div className="flex items-center gap-1.5">
+            {onPrevWeek && onNextWeek && (
+              <div className="flex items-center gap-1" role="group" aria-label="Week navigation">
+                <Button variant="secondary" size="xs" onClick={onPrevWeek} aria-label="Previous week">
+                  &lt;
+                </Button>
+                {onCurrentWeek && (
+                  <Button variant="ghost" size="xs" onClick={onCurrentWeek}>
+                    This week
+                  </Button>
+                )}
+                <Button variant="secondary" size="xs" onClick={onNextWeek} aria-label="Next week">
+                  &gt;
+                </Button>
+              </div>
+            )}
+            {!isPage && (
+              <IconButton
+                ref={closeBtnRef}
+                size="sm"
+                onClick={onClose}
+                aria-label="Close weekly review"
+              >
+                <span className="material-symbols-outlined text-lg" aria-hidden="true">
+                  close
+                </span>
+              </IconButton>
+            )}
+          </div>
         </div>
 
         {/* Body */}

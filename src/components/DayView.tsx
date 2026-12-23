@@ -15,6 +15,7 @@ import { encodeSlotId, encodeUntimedId, parseReminderHour, resolveDayDropTarget,
 import { sortTasksByPriority } from '@/utils/priorityUtils'
 import { useDndFocusRestore } from '@/hooks/useDndFocusRestore'
 import { WorkPreferences, getDayScheduleForDate } from '@/utils/workPreferences'
+import { formatMinutesOfDay, type TimeBlock } from '@/utils/timeBlocks'
 
 interface DayViewProps {
   currentDate: Date
@@ -29,6 +30,9 @@ interface DayViewProps {
   onFocusTask?: (taskId: string) => void
   sortByPriority?: boolean
   workPreferences?: WorkPreferences
+  timeBlocks?: TimeBlock[]
+  knownTasks?: Task[]
+  onDeleteTimeBlock?: (blockId: string) => void
 }
 
 interface DayTimedTaskItemProps {
@@ -287,9 +291,12 @@ interface TimeSlotProps {
   onAddTask: (date: string, time: string) => void
   sortByPriority?: boolean
   currentTime?: Date | null
+  timeBlocks?: TimeBlock[]
+  taskById?: Map<string, Task>
+  onDeleteTimeBlock?: (blockId: string) => void
 }
 
-function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, onToggleSubtask, onFocusTask, onAddTask, sortByPriority = false, currentTime = null }: TimeSlotProps) {
+function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, onToggleSubtask, onFocusTask, onAddTask, sortByPriority = false, currentTime = null, timeBlocks = [], taskById, onDeleteTimeBlock }: TimeSlotProps) {
   const timeStr = `${hour.toString().padStart(2, '0')}:00`
   const dateStr = format(date, 'yyyy-MM-dd')
   const slotId = encodeSlotId(dateStr, timeStr)
@@ -301,6 +308,7 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, o
   // Filter tasks for this hour
   const rawHourTasks = tasks.filter(task => parseReminderHour(task.reminder_time) === hour)
   const hourTasks = sortByPriority ? sortTasksByPriority(rawHourTasks) : sortTasks(rawHourTasks)
+  const slotBlocks = timeBlocks.filter((b) => Math.floor(b.startMinutes / 60) === hour)
 
   return (
     <div
@@ -335,6 +343,62 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, o
           {format(new Date().setHours(hour, 0, 0, 0), 'h:mm a')}
         </div>
         <div className="flex-1 min-w-0 space-y-1">
+          {slotBlocks.map((block) => {
+            const linked = taskById?.get(block.taskId)
+            return (
+              <div
+                key={block.id}
+                data-testid={`dayview-timeblock-${block.id}`}
+                className="group/block flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-landing-border bg-landing-inset text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {linked && (
+                    <Checkbox
+                      checked={linked.completed}
+                      onCheckedChange={(checked) => onTaskToggle(linked.id, Boolean(checked))}
+                      aria-label={`Mark "${linked.title}" as ${linked.completed ? 'incomplete' : 'complete'}`}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => linked && onTaskEdit(linked)}
+                    className={`text-left truncate font-medium ${
+                      linked?.completed ? 'line-through text-landing-text-muted' : 'text-landing-text-primary'
+                    }`}
+                  >
+                    {linked?.title ?? 'Scheduled block'}
+                  </button>
+                  <span className="text-[11px] font-landing-mono text-landing-text-tertiary shrink-0 tabular-nums">
+                    {formatMinutesOfDay(block.startMinutes)}–{formatMinutesOfDay(block.startMinutes + block.durationMinutes)} ({block.durationMinutes}m)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {linked && onFocusTask && !linked.completed && (
+                    <button
+                      type="button"
+                      onClick={() => onFocusTask(linked.id)}
+                      className="text-landing-text-muted hover:text-landing-text-primary p-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                      aria-label={`Focus on task: ${linked.title}`}
+                      title="Start focus session"
+                    >
+                      <span className="material-symbols-outlined text-base" aria-hidden="true">timer</span>
+                    </button>
+                  )}
+                  {onDeleteTimeBlock && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTimeBlock(block.id)}
+                      className="text-landing-text-muted hover:text-landing-text-primary p-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+                      aria-label="Remove scheduled block"
+                      title="Remove scheduled block"
+                    >
+                      <span className="material-symbols-outlined text-base" aria-hidden="true">close</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
           <SortableContext items={hourTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
             {hourTasks.map(task => (
               <DayTimedTaskItem
@@ -373,6 +437,9 @@ export default function DayView({
   onFocusTask,
   sortByPriority = false,
   workPreferences,
+  timeBlocks = [],
+  knownTasks,
+  onDeleteTimeBlock,
 }: DayViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
   const [currentTime, setCurrentTime] = useState(new Date())
@@ -420,11 +487,17 @@ export default function DayView({
   }, [currentDate, workPreferences])
 
   const dateStr = format(currentDate, 'yyyy-MM-dd')
+  const blocksForDate = timeBlocks
+    .filter((b) => b.date === dateStr)
+    .sort((a, b) => a.startMinutes - b.startMinutes)
+  const blockedTaskIdsOnDate = new Set(blocksForDate.map((b) => b.taskId))
+  const taskById = new Map((knownTasks ?? tasks).map((t) => [t.id, t]))
+
   const dayTasks = tasks.filter(t => t.date === dateStr)
 
-  // Separate timed and untimed tasks
-  const timedTasks = dayTasks.filter(t => t.reminder_time)
-  const rawUntimed = dayTasks.filter(t => !t.reminder_time)
+  // Separate reminder-only timed tasks and untimed tasks (excluding tasks already represented by a TimeBlock)
+  const timedTasks = dayTasks.filter(t => t.reminder_time && !blockedTaskIdsOnDate.has(t.id))
+  const rawUntimed = dayTasks.filter(t => !t.reminder_time && !blockedTaskIdsOnDate.has(t.id))
   const untimedTasks = sortByPriority ? sortTasksByPriority(rawUntimed) : sortTasks(rawUntimed)
 
   const hours = Array.from({ length: 24 }, (_, i) => i)
@@ -520,6 +593,9 @@ export default function DayView({
                     onAddTask={onAddTask}
                     sortByPriority={sortByPriority}
                     currentTime={isToday(currentDate) && hour === currentTime.getHours() ? currentTime : null}
+                    timeBlocks={blocksForDate}
+                    taskById={taskById}
+                    onDeleteTimeBlock={onDeleteTimeBlock}
                   />
                 ))}
               </div>
