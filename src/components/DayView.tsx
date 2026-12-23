@@ -14,6 +14,7 @@ import { formatReminderLocalHHMM } from '@/utils/reminderUtils'
 import { encodeSlotId, encodeUntimedId, parseReminderHour, resolveDayDropTarget, sortTasks, createDndAnnouncements, isReorderNoop } from '@/utils/dndUtils'
 import { sortTasksByPriority } from '@/utils/priorityUtils'
 import { useDndFocusRestore } from '@/hooks/useDndFocusRestore'
+import { WorkPreferences, getDayScheduleForDate } from '@/utils/workPreferences'
 
 interface DayViewProps {
   currentDate: Date
@@ -26,6 +27,7 @@ interface DayViewProps {
   onAddTask: (date: string, time?: string) => void
   onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
   sortByPriority?: boolean
+  workPreferences?: WorkPreferences
 }
 
 interface DayTimedTaskItemProps {
@@ -351,6 +353,7 @@ export default function DayView({
   onAddTask,
   onTaskReorder,
   sortByPriority = false,
+  workPreferences,
 }: DayViewProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
   const [currentTime, setCurrentTime] = useState(new Date())
@@ -382,15 +385,20 @@ export default function DayView({
     return () => clearInterval(timer)
   }, [])
 
-  // Scroll to current hour on mount
+  const hasInitializedScrollRef = useRef(false)
+
+  // Initialize scroll position near configured working-hour start once on mount
   useEffect(() => {
-    if (scrollContainerRef.current && isToday(currentDate)) {
-      const currentHour = new Date().getHours()
-      const slotEl = scrollContainerRef.current.querySelector<HTMLElement>(`[data-hour="${currentHour}"]`)
-      const scrollPosition = slotEl ? slotEl.offsetTop - 200 : currentHour * 80 - 200
-      scrollContainerRef.current.scrollTop = Math.max(0, scrollPosition)
-    }
-  }, [currentDate])
+    if (hasInitializedScrollRef.current || !scrollContainerRef.current) return
+    hasInitializedScrollRef.current = true
+    const dateKey = format(currentDate, 'yyyy-MM-dd')
+    const daySchedule = workPreferences ? getDayScheduleForDate(workPreferences, dateKey) : null
+    const startMinutes = daySchedule?.startMinutes ?? 9 * 60
+    const targetHour = Math.max(0, Math.min(23, Math.floor(startMinutes / 60)))
+    const slotEl = scrollContainerRef.current.querySelector<HTMLElement>(`[data-hour="${targetHour}"]`)
+    const scrollPosition = slotEl ? slotEl.offsetTop - 40 : targetHour * 80 - 40
+    scrollContainerRef.current.scrollTop = Math.max(0, scrollPosition)
+  }, [currentDate, workPreferences])
 
   const dateStr = format(currentDate, 'yyyy-MM-dd')
   const dayTasks = tasks.filter(t => t.date === dateStr)

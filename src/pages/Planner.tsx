@@ -3112,6 +3112,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}
             sortByPriority={sortByPriority}
+            workPreferences={loadWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id))}
           />
         ) : viewMode === 'week' ? (
           <WeekView

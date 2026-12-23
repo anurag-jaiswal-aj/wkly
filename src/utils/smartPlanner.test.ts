@@ -186,3 +186,26 @@ assertEqual(activeInsights[0].id, 'overloaded-days', 'Highlights overloaded day'
 assertEqual(activeInsights[1].id, 'unscheduled-high-priority', 'Highlights unscheduled high-priority tasks')
 assertEqual(activeInsights[2].message.includes('2026-12-15'), true, 'Identifies strongest completion day')
 console.log('[PASS] 6. Data-backed planning insights cover empty, overloaded, unscheduled, and strongest-day states')
+
+// 7. computeSmartDailyCapacity: no double-counting, excludes completed tasks, handles missing estimates & overload
+{
+  const day = '2026-12-23'
+  const tasks = [
+    { id: 't1', title: 'Blocked active', date: day, completed: false, order_index: 0, created_at: '', user_id: 'u1' },
+    { id: 't2', title: 'Unblocked estimated', date: day, completed: false, order_index: 1, created_at: '', user_id: 'u1' },
+    { id: 't3', title: 'Blocked completed', date: day, completed: true, order_index: 2, created_at: '', user_id: 'u1' },
+    { id: 't4', title: 'Unblocked no estimate', date: day, completed: false, order_index: 3, created_at: '', user_id: 'u1' },
+  ] as Parameters<typeof computeSmartDailyCapacity>[0]
+  const blocks = [
+    { id: 'b1', taskId: 't1', date: day, startMinutes: 540, durationMinutes: 60 },
+    { id: 'b2', taskId: 't3', date: day, startMinutes: 600, durationMinutes: 45 },
+  ] as Parameters<typeof computeSmartDailyCapacity>[1]
+  const estimates = { t1: 90, t2: 30, t3: 45 }
+  const cap = computeSmartDailyCapacity(tasks, blocks, estimates, [], day, 80)
+  assertEqual(cap.blockedMinutes, 60, 'Excludes completed task time blocks from blockedMinutes')
+  assertEqual(cap.estimatedUnblockedMinutes, 30, 'Does not double-count t1 or invent duration for t4')
+  assertEqual(cap.totalWorkloadMinutes, 90, 'Sums active blocked + unblocked estimated minutes')
+  assertEqual(cap.remainingCapacityMinutes, -10, 'Computes negative remaining capacity on overload')
+  assertEqual(cap.isOverloaded, true, 'Flags overloaded day')
+  console.log('[PASS] 7. computeSmartDailyCapacity excludes completed tasks, avoids double-counting, and detects overload')
+}
