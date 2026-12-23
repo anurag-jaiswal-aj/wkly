@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, type MutableRefObject } from 'react'
 import { supabase, normalizeMutationError } from '@/lib/supabase'
+import { reconcileTasksWithPending } from '@/utils/taskReconciliation'
 
 function generateMutationId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -49,6 +50,7 @@ export interface TaskSliceSyncOptions {
   onSliceTombstoneClear?: (ids?: string[]) => void
   onSliceRefetch?: () => void
   onSliceSubtreeDetach?: (rootId: string) => void
+  pendingQueueRef?: React.MutableRefObject<OfflineQueueItem[]>
 }
 
 const TASKS_PAGE_SIZE = 500
@@ -169,6 +171,11 @@ export function useTasks(
       updateTaskSeqRef.current.clear()
       inFlightToggles.current.clear()
       inFlightDeletes.current.clear()
+      inFlightTags.current.clear()
+      inFlightSubtasks.current.clear()
+      taskMutationQueueRef.current.clear()
+      inFlightUpdatesRef.current.clear()
+      inFlightTogglePatchesRef.current.clear()
       setHasInitialized(!userId)
       setLoading(Boolean(userId))
       setFetchError(null)
@@ -176,7 +183,7 @@ export function useTasks(
       setRangeTruncated(false)
       setTasks([])
     }
-  }, [userId, startDate, endDate, searchQuery, setTasks])
+  }, [userId, startDate, endDate, searchQuery, setTasks, isTaskInPrimaryScope])
 
   const fetchTasks = useCallback(async (options?: { abortSignal?: AbortSignal; background?: boolean }): Promise<{ success: boolean; truncated?: boolean; error?: unknown }> => {
     const fetchOpId = reorderOpCount.current
@@ -408,7 +415,20 @@ export function useTasks(
         }
 
         const hydrated = sortTasks(Array.from(mergedById.values()).map(hydrateTaskRow))
-        setTasks(hydrated)
+        const reconciledSearch = sortTasks(
+          reconcileTasksWithPending(
+            hydrated,
+            sliceOptionsRef.current?.pendingQueueRef?.current ?? [],
+            {
+              deletes: inFlightDeletes.current,
+              toggles: inFlightTogglePatchesRef.current,
+              updates: inFlightUpdatesRef.current,
+            },
+            tasksRef.current,
+            isTaskInPrimaryScope
+          )
+        )
+        setTasks(reconciledSearch)
         setFetchError(null)
         setSearchTruncated(truncated)
         setRangeTruncated(false)
@@ -462,7 +482,20 @@ export function useTasks(
       }
 
       const tasksWithRelations = sortTasks(rangeRows.map(hydrateTaskRow))
-      setTasks(tasksWithRelations)
+      const reconciledRange = sortTasks(
+        reconcileTasksWithPending(
+          tasksWithRelations,
+          sliceOptionsRef.current?.pendingQueueRef?.current ?? [],
+          {
+            deletes: inFlightDeletes.current,
+            toggles: inFlightTogglePatchesRef.current,
+            updates: inFlightUpdatesRef.current,
+          },
+          tasksRef.current,
+          isTaskInPrimaryScope
+        )
+      )
+      setTasks(reconciledRange)
       setFetchError(null)
       setSearchTruncated(false)
       setRangeTruncated(rangeTruncatedFlag)
@@ -485,7 +518,7 @@ export function useTasks(
         setLoading(false)
       }
     }
-  }, [userId, startDate, endDate, searchQuery, setTasks])
+  }, [userId, startDate, endDate, searchQuery, setTasks, isTaskInPrimaryScope])
 
   const fetchTasksRef = useRef(fetchTasks)
   fetchTasksRef.current = fetchTasks
@@ -493,6 +526,25 @@ export function useTasks(
   const inFlightTags = useRef<Map<string, boolean>>(new Map())
   const inFlightToggles = useRef<Set<string>>(new Set())
   const inFlightDeletes = useRef<Set<string>>(new Set())
+  const taskMutationQueueRef = useRef<Map<string, Promise<unknown>>>(new Map())
+  const inFlightUpdatesRef = useRef<Map<string, Partial<Task>>>(new Map())
+  const inFlightTogglePatchesRef = useRef<Map<string, { completed: boolean }>>(new Map())
+
+  const enqueueTaskMutation = useCallback(<T,>(taskId: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = taskMutationQueueRef.current.get(taskId) ?? Promise.resolve()
+    const next = prev.then(fn, fn)
+    const settled = next.then(
+      () => undefined,
+      () => undefined
+    )
+    taskMutationQueueRef.current.set(taskId, settled)
+    void settled.then(() => {
+      if (taskMutationQueueRef.current.get(taskId) === settled) {
+        taskMutationQueueRef.current.delete(taskId)
+      }
+    })
+    return next
+  }, [])
 
   const fetchTaskTags = useCallback(async (taskId: string) => {
     const opUserId = prevUserIdRef.current
@@ -810,7 +862,7 @@ export function useTasks(
 
           // Fallback for DELETE when old row only contains primary key under DEFAULT replica identity
           if (!targetTaskId && payload.eventType === 'DELETE' && payload.old?.id) {
-            const deletedId = payload.old.id
+            const deletedId = String(payload.old.id)
             const foundTask =
               tasksRef.current.find(t => t.subtasks?.some(st => st.id === deletedId)) ||
               sliceOptionsRef.current?.extraTasksRef?.current.find(t =>
@@ -818,6 +870,28 @@ export function useTasks(
               )
             if (foundTask) {
               targetTaskId = foundTask.id
+            } else {
+              void (async () => {
+                try {
+                  const { data: evRows } = await supabase
+                    .from('user_events')
+                    .select('metadata')
+                    .eq('user_id', activeUserId)
+                    .eq('entity_type', 'subtask')
+                    .eq('event_type', 'subtask.deleted')
+                    .eq('entity_id', deletedId)
+                    .order('seq', { ascending: false })
+                    .limit(1)
+                  if (!isMounted || prevUserIdRef.current !== activeUserId) return
+                  const resolvedTaskId = (evRows?.[0]?.metadata as { task_id?: unknown } | undefined)?.task_id
+                  if (typeof resolvedTaskId === 'string' && isKnownTask(resolvedTaskId)) {
+                    void fetchTaskSubtasks(resolvedTaskId)
+                  }
+                } catch {
+                  // Ignore lookup errors on unfiltered DELETE
+                }
+              })()
+              return
             }
           }
 
@@ -1140,13 +1214,13 @@ export function useTasks(
     }
   }, [isTaskInPrimaryScope, setTasks])
 
-  const updateTask = useCallback(async (
+  const updateTask = useCallback((
     id: string,
     updates: Partial<Task>,
     subtasks?: Array<{ title: string; completed: boolean; order_index: number }>,
     _tagIds?: string[],
     optimisticTags?: import('@/types').Tag[]
-  ) => {
+  ) => enqueueTaskMutation(id, async () => {
     if (id.startsWith('offline-next-')) {
       onInfoRef.current?.('This upcoming recurring task will sync once you reconnect.')
       return { data: null, error: new Error('Unsynced recurring occurrence') }
@@ -1378,7 +1452,7 @@ export function useTasks(
       rollbackTask()
       return { data: null, error: err }
     }
-  }, [findKnownTask, isTaskInPrimaryScope, setTasks])
+  }), [enqueueTaskMutation, findKnownTask, isTaskInPrimaryScope, setTasks])
 
   const deleteTask = useCallback(async (id: string) => {
     if (id.startsWith('offline-next-')) {

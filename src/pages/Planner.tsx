@@ -262,6 +262,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     discardQueueItem,
     rebaseQueueItem,
     storageError: offlineStorageError,
+    queueRef: offlineQueueRef,
   } = useOfflineQueue(user?.id, offlineExecutor, (remap) => remapIdRef.current?.(remap))
   const [showConflictDetails, setShowConflictDetails] = useState(false)
 
@@ -283,8 +284,9 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       onSliceTombstoneClear: (ids) => sliceCallbacksRef.current.onSliceTombstoneClear?.(ids),
       onSliceRefetch: () => sliceCallbacksRef.current.onSliceRefetch?.(),
       onSliceSubtreeDetach: (rootId) => sliceCallbacksRef.current.onSliceSubtreeDetach?.(rootId),
+      pendingQueueRef: offlineQueueRef,
     }),
-    []
+    [offlineQueueRef]
   )
   
   const {
