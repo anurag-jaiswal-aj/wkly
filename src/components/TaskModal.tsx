@@ -810,7 +810,7 @@ export default function TaskModal({
             </div>
 
             {/* Optional Project Association (existing tasks only; preserves task record & ID) */}
-            {task && onProjectChange && projects.length > 0 && (
+            {onProjectChange && projects.length > 0 && (
               <div>
                 <label htmlFor="task-project-select" className="block text-sm font-medium mb-1.5">
                   Project <span className="text-gray-400 font-normal">(optional)</span>

@@ -26,6 +26,7 @@ interface DayViewProps {
   onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
   onAddTask: (date: string, time?: string) => void
   onTaskReorder: (taskId: string, newDate: string, newOrderIndex: number, newTime?: string | null, overTaskId?: string) => void
+  onFocusTask?: (taskId: string) => void
   sortByPriority?: boolean
   workPreferences?: WorkPreferences
 }
@@ -36,9 +37,10 @@ interface DayTimedTaskItemProps {
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
   onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
+  onFocusTask?: (taskId: string) => void
 }
 
-function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete, onToggleSubtask }: DayTimedTaskItemProps) {
+function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete, onToggleSubtask, onFocusTask }: DayTimedTaskItemProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [subtasksExpanded, setSubtasksExpanded] = useState(false)
   const [togglingSubtaskId, setTogglingSubtaskId] = useState<string | null>(null)
@@ -175,6 +177,20 @@ function DayTimedTaskItem({ task, onTaskEdit, onTaskToggle, onTaskDelete, onTogg
             </span>
           </button>
         )}
+        {onFocusTask && !task.completed && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onFocusTask(task.id)
+            }}
+            className="opacity-60 sm:opacity-0 sm:group-hover/task:opacity-100 focus-visible:opacity-100 text-landing-text-muted hover:text-landing-text-primary p-1.5 min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 sm:p-1 inline-flex items-center justify-center rounded-landing-control focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white flex-shrink-0"
+            aria-label={`Focus on task: ${task.title}`}
+            title="Start focus session"
+          >
+            <span className="material-symbols-outlined text-base" aria-hidden="true">timer</span>
+          </button>
+        )}
         <button
           onClick={(e) => {
             e.stopPropagation()
@@ -267,12 +283,13 @@ interface TimeSlotProps {
   onTaskToggle: (id: string, completed: boolean) => void
   onTaskDelete: (id: string) => void
   onToggleSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>
+  onFocusTask?: (taskId: string) => void
   onAddTask: (date: string, time: string) => void
   sortByPriority?: boolean
   currentTime?: Date | null
 }
 
-function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, onToggleSubtask, onAddTask, sortByPriority = false, currentTime = null }: TimeSlotProps) {
+function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, onToggleSubtask, onFocusTask, onAddTask, sortByPriority = false, currentTime = null }: TimeSlotProps) {
   const timeStr = `${hour.toString().padStart(2, '0')}:00`
   const dateStr = format(date, 'yyyy-MM-dd')
   const slotId = encodeSlotId(dateStr, timeStr)
@@ -327,6 +344,7 @@ function TimeSlot({ hour, date, tasks, onTaskEdit, onTaskToggle, onTaskDelete, o
                 onTaskToggle={onTaskToggle}
                 onTaskDelete={onTaskDelete}
                 onToggleSubtask={onToggleSubtask}
+                onFocusTask={onFocusTask}
               />
             ))}
           </SortableContext>
@@ -352,6 +370,7 @@ export default function DayView({
   onToggleSubtask,
   onAddTask,
   onTaskReorder,
+  onFocusTask,
   sortByPriority = false,
   workPreferences,
 }: DayViewProps) {
@@ -497,6 +516,7 @@ export default function DayView({
                     onTaskToggle={onTaskToggle}
                     onTaskDelete={onTaskDelete}
                     onToggleSubtask={onToggleSubtask}
+                    onFocusTask={onFocusTask}
                     onAddTask={onAddTask}
                     sortByPriority={sortByPriority}
                     currentTime={isToday(currentDate) && hour === currentTime.getHours() ? currentTime : null}
@@ -540,6 +560,7 @@ export default function DayView({
                         onToggle={onTaskToggle}
                         onDelete={onTaskDelete}
                         onToggleSubtask={onToggleSubtask}
+                        onFocusTask={onFocusTask}
                         showDate={false}
                       />
                     ))}
