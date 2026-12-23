@@ -8,6 +8,10 @@ import {
   ImportStrategy,
   parseAndValidateBackup,
 } from '@/utils/personalBackup'
+import {
+  mapBackupDataToWorkspaceCategories,
+  reconcileBackupWithWorkspaceSync,
+} from '@/lib/workspaceBackupSync'
 
 const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
 
@@ -89,29 +93,49 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
     }
   }
 
-  const executeRestore = () => {
+  const executeRestore = async () => {
     if (!preview) return
     setImporting(true)
     const storage = typeof window !== 'undefined' ? window.localStorage : null
     const result = applyPersonalBackup(storage, preview.backup, userId, strategy, {
       allowCrossAccount: confirmCrossAccount,
     })
-    setImporting(false)
     setShowReplaceConfirm(false)
 
     if (!result.ok) {
+      setImporting(false)
       const msg = result.error ?? 'Restore failed.'
       toast.showError(msg)
       setStatusMessage(msg)
       return
     }
 
-    toast.showSuccess(
-      strategy === 'replace'
-        ? 'Personal data replaced from backup.'
-        : 'Personal data merged from backup.'
-    )
-    setStatusMessage('Backup restored successfully.')
+    setStatusMessage('Local restore completed. Synchronizing with server...')
+    const workspaceData = mapBackupDataToWorkspaceCategories(preview.backup)
+    const syncResult = await reconcileBackupWithWorkspaceSync(userId ?? '', workspaceData)
+    setImporting(false)
+
+    if (syncResult.failedCategories.length > 0) {
+      const msg = 'Local restore completed, but server synchronization failed. Changes remain saved locally.'
+      toast.showError(msg)
+      setStatusMessage(msg)
+    } else if (syncResult.conflicts.length > 0) {
+      const msg = 'Local restore completed with sync conflicts requiring attention.'
+      toast.showError(msg)
+      setStatusMessage(msg)
+    } else if (syncResult.skippedTombstones.length > 0) {
+      const msg = 'Backup restored and synchronized (deleted server categories were preserved).'
+      toast.showSuccess(msg)
+      setStatusMessage(msg)
+    } else {
+      toast.showSuccess(
+        strategy === 'replace'
+          ? 'Personal data replaced and synchronized.'
+          : 'Personal data merged and synchronized.'
+      )
+      setStatusMessage('Backup restored and synchronized.')
+    }
+
     setPreview(null)
     setConfirmCrossAccount(false)
     setStrategy('merge')
