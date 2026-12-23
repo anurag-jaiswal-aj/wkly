@@ -2860,34 +2860,27 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         </div>
 
         {/* Saved Views Strip */}
-        <div className="hidden md:flex items-center gap-1.5 flex-wrap mt-2" role="group" aria-label="Saved views">
-          <span className="text-[11px] font-landing-mono uppercase tracking-wider text-landing-text-tertiary mr-1">
-            Views:
-          </span>
-          {savedViews.map((sv) => {
-            const isDefault = sv.id.startsWith('sv_')
-            return (
-              <span key={sv.id} className="inline-flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => applySavedView(sv)}
-                  className="px-2 py-0.5 text-xs rounded-landing-control border border-landing-border-subtle bg-landing-inset hover:bg-landing-card text-landing-text-primary transition-colors"
-                >
-                  {sv.name}
-                </button>
-                {!isDefault && (
-                  <button
-                    type="button"
-                    onClick={() => setSavedViews((prev) => deleteSavedView(prev, sv.id))}
-                    aria-label={`Delete saved view ${sv.name}`}
-                    className="text-[11px] text-landing-text-muted hover:text-landing-text-primary px-1"
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
-            )
-          })}
+        <div className="hidden md:flex items-center gap-1.5 mt-2">
+          <label htmlFor="planner-saved-views" className="text-[11px] font-landing-mono uppercase tracking-wider text-landing-text-tertiary">
+            View:
+          </label>
+          <select
+            id="planner-saved-views"
+            aria-label="Saved views"
+            defaultValue=""
+            onChange={(e) => {
+              const sv = savedViews.find((v) => v.id === e.target.value)
+              if (sv) applySavedView(sv)
+            }}
+            className="px-2 py-1 text-xs rounded-landing-control border border-landing-border-subtle bg-landing-inset text-landing-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+          >
+            <option value="">Select saved view...</option>
+            {savedViews.map((sv) => (
+              <option key={sv.id} value={sv.id}>
+                {sv.name}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() => {
@@ -2909,9 +2902,11 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 })
               )
             }}
-            className="px-2 py-0.5 text-xs rounded-landing-control border border-dashed border-landing-border text-landing-text-secondary hover:text-landing-text-primary transition-colors"
+            aria-label="Create saved view"
+            title="Save current view"
+            className="px-2 py-1 text-xs rounded-landing-control border border-dashed border-landing-border text-landing-text-secondary hover:text-landing-text-primary transition-colors"
           >
-            + Save view
+            + Pin
           </button>
         </div>
 
