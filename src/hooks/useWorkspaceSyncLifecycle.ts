@@ -39,10 +39,14 @@ export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isD
       )
       .subscribe()
 
+    let reconnectInFlight = false
     const handleOnline = () => {
-      if (cancelled) return
+      if (cancelled || reconnectInFlight) return
+      reconnectInFlight = true
       void hydrateUserWorkspace(uid, window.localStorage, {
         isCancelled: () => cancelled,
+      }).finally(() => {
+        reconnectInFlight = false
       })
     }
     window.addEventListener('online', handleOnline)

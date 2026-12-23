@@ -3,6 +3,14 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, Link } from 'react
 import { MotionConfig } from 'framer-motion'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { useAuth } from '@/hooks/useAuth'
+import { useWorkspaceSyncLifecycle } from '@/hooks/useWorkspaceSyncLifecycle'
+import { DEMO_USER_ID } from '@/lib/demoMode'
+
+function WorkspaceSyncHost() {
+  const { user } = useAuth()
+  useWorkspaceSyncLifecycle(user?.id, user?.id === DEMO_USER_ID)
+  return null
+}
 import { ToastProvider } from '@/contexts/ToastContext'
 import { TagsProvider } from '@/contexts/TagsContext'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -85,6 +93,7 @@ function App() {
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>
         <AuthProvider>
+          <WorkspaceSyncHost />
           <ToastProvider>
             <TagsProvider>
               <BrowserRouter

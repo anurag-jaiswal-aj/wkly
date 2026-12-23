@@ -8,7 +8,6 @@ import {
 } from '@/utils/savedViews'
 import { Link, useNavigate } from 'react-router-dom'
 import { scheduleWorkspaceCategorySync } from '@/lib/workspaceSyncScheduler'
-import { useWorkspaceSyncLifecycle } from '@/hooks/useWorkspaceSyncLifecycle'
 import { useAuth } from '@/hooks/useAuth'
 import AppShell, { type AppNavDestination } from '@/components/AppShell'
 import { isDemoModeAllowed, isDemoUser, resetDemoData } from '@/lib/demoMode'
@@ -200,7 +199,6 @@ const ConfirmDialog = lazy(() => import('@/components/ConfirmDialog'))
 export default function Planner({ destination = 'planner' }: { destination?: AppNavDestination }) {
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
-  useWorkspaceSyncLifecycle(user?.id, user?.id === DEMO_USER_ID)
   const toast = useToast()
   const { showNotification } = useNotifications()
   const handleTaskReminder = useCallback((task: Task) => {

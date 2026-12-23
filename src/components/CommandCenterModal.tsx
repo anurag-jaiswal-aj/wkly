@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { scheduleWorkspaceCategorySync } from '@/lib/workspaceSyncScheduler'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import QuickAddTask, { type QuickAddParsedTask } from './QuickAddTask'
 import type { Task } from '@/types'
@@ -126,6 +127,7 @@ export default function CommandCenterModal({
       } catch {
         // ignore storage errors
       }
+      scheduleWorkspaceCategorySync(userId, 'home_sections', next)
       return next
     })
   }
@@ -323,6 +325,7 @@ export default function CommandCenterModal({
                     } catch {
                       // ignore
                     }
+                    scheduleWorkspaceCategorySync(userId, 'home_sections', defaults)
                   }}
                 >
                   Reset
