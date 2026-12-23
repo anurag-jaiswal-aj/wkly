@@ -3,7 +3,9 @@ import { addDays, format, startOfWeek } from 'date-fns'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import type { Task } from '@/types'
 import type { TaskPriority } from '@/utils/priorityUtils'
+import type { Project } from '@/utils/projectsAndGoals'
 import { Button, Card, Checkbox, IconButton } from './ui'
+import QuickAddTask, { type QuickAddParsedTask } from './QuickAddTask'
 
 interface InboxModalProps {
   isOpen: boolean
@@ -12,10 +14,16 @@ interface InboxModalProps {
   tasks: Task[]
   todayStr: string
   onCapture: (title: string, priority: TaskPriority | null) => Promise<void>
+  onCaptureParsed?: (task: QuickAddParsedTask) => Promise<boolean | void> | boolean | void
   onUpdateTask: (taskId: string, patch: Partial<Task>) => void
   onToggleTask: (taskId: string, completed: boolean) => void
   onEditTask: (task: Task) => void
   onFocusTask: (taskId: string) => void
+  untriagedIds?: Set<string>
+  onMarkTriaged?: (taskId: string) => void
+  projects?: Project[]
+  taskProjectMap?: Record<string, string>
+  onAssignProject?: (taskId: string, projectId: string | null) => void
 }
 
 export default function InboxModal({
@@ -25,10 +33,16 @@ export default function InboxModal({
   tasks,
   todayStr,
   onCapture,
+  onCaptureParsed,
   onUpdateTask,
   onToggleTask,
   onEditTask,
   onFocusTask,
+  untriagedIds,
+  onMarkTriaged,
+  projects = [],
+  taskProjectMap = {},
+  onAssignProject,
 }: InboxModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -39,11 +53,26 @@ export default function InboxModal({
   const [priority, setPriority] = useState<TaskPriority | null>(null)
   const [search, setSearch] = useState('')
   const [priorityFilter, setPriorityFilter] = useState<'all' | TaskPriority | 'none'>('all')
+  const [triageView, setTriageView] = useState<'needs_triage' | 'all'>(() =>
+    untriagedIds && untriagedIds.size > 0 ? 'needs_triage' : 'all'
+  )
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [submitting, setSubmitting] = useState(false)
 
   const tomorrowStr = format(addDays(new Date(), 1), 'yyyy-MM-dd')
   const nextMondayStr = format(addDays(startOfWeek(new Date(), { weekStartsOn: 1 }), 7), 'yyyy-MM-dd')
+
+  const needsTriageCount = useMemo(() => {
+    if (!untriagedIds) return 0
+    const seen = new Set<string>()
+    let count = 0
+    for (const t of tasks) {
+      if (t.completed || seen.has(t.id) || !untriagedIds.has(t.id)) continue
+      seen.add(t.id)
+      count += 1
+    }
+    return count
+  }, [tasks, untriagedIds])
 
   const inboxTasks = useMemo(() => {
     const seen = new Set<string>()
@@ -51,6 +80,9 @@ export default function InboxModal({
     return tasks.filter((t) => {
       if (t.completed || seen.has(t.id)) return false
       seen.add(t.id)
+      if (triageView === 'needs_triage' && untriagedIds && !untriagedIds.has(t.id)) {
+        return false
+      }
       if (q && !t.title.toLowerCase().includes(q) && !(t.description ?? '').toLowerCase().includes(q)) {
         return false
       }
@@ -58,7 +90,7 @@ export default function InboxModal({
       if (priorityFilter !== 'all') return t.priority === priorityFilter
       return true
     })
-  }, [tasks, search, priorityFilter])
+  }, [tasks, search, priorityFilter, triageView, untriagedIds])
 
   if (!isOpen) return null
 
@@ -147,31 +179,71 @@ export default function InboxModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           {/* Fast Capture */}
-          <form onSubmit={handleCapture} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-            <input
-              ref={inputRef}
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Capture a task..."
-              aria-label="Inbox task title"
-              className="input-base flex-1 min-w-[200px] py-2 text-sm"
+          {onCaptureParsed ? (
+            <QuickAddTask
+              onCreateTask={onCaptureParsed}
+              defaultDate={todayStr}
+              projects={projects}
+              placeholder="Capture to Inbox (e.g. 'Call client tomorrow 4pm high')..."
             />
-            <select
-              value={priority ?? ''}
-              onChange={(e) => setPriority((e.target.value as TaskPriority) || null)}
-              aria-label="Inbox task priority"
-              className="h-9 px-2.5 text-xs rounded-landing-control border border-landing-border-default bg-landing-card text-landing-text-primary"
-            >
-              <option value="">No priority</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
-            <Button type="submit" variant="primary" size="md" isLoading={submitting}>
-              Add
-            </Button>
-          </form>
+          ) : (
+            <form onSubmit={handleCapture} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <input
+                ref={inputRef}
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Capture a task..."
+                aria-label="Inbox task title"
+                className="input-base flex-1 min-w-[200px] py-2 text-sm"
+              />
+              <select
+                value={priority ?? ''}
+                onChange={(e) => setPriority((e.target.value as TaskPriority) || null)}
+                aria-label="Inbox task priority"
+                className="h-9 px-2.5 text-xs rounded-landing-control border border-landing-border-default bg-landing-card text-landing-text-primary"
+              >
+                <option value="">No priority</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+              <Button type="submit" variant="primary" size="md" isLoading={submitting}>
+                Add
+              </Button>
+            </form>
+          )}
+
+          {untriagedIds && (
+            <div className="inline-flex rounded-landing-control border border-landing-border bg-landing-inset p-0.5" role="tablist" aria-label="Inbox view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={triageView === 'needs_triage'}
+                onClick={() => setTriageView('needs_triage')}
+                className={`px-3 py-1 text-xs font-medium rounded-landing-control transition-colors ${
+                  triageView === 'needs_triage'
+                    ? 'bg-landing-card text-landing-text-primary shadow-sm'
+                    : 'text-landing-text-muted hover:text-landing-text-primary'
+                }`}
+              >
+                Needs triage ({needsTriageCount})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={triageView === 'all'}
+                onClick={() => setTriageView('all')}
+                className={`px-3 py-1 text-xs font-medium rounded-landing-control transition-colors ${
+                  triageView === 'all'
+                    ? 'bg-landing-card text-landing-text-primary shadow-sm'
+                    : 'text-landing-text-muted hover:text-landing-text-primary'
+                }`}
+              >
+                All open
+              </button>
+            </div>
+          )}
 
           {/* Filters */}
           <div className="flex flex-wrap items-center gap-2">
@@ -262,27 +334,66 @@ export default function InboxModal({
                       </button>
                     </div>
                     <div className="flex flex-wrap items-center gap-1 flex-shrink-0">
+                      {projects.length > 0 && onAssignProject && (
+                        <select
+                          value={taskProjectMap[task.id] || ''}
+                          onChange={(e) => {
+                            onAssignProject(task.id, e.target.value || null)
+                            onMarkTriaged?.(task.id)
+                          }}
+                          aria-label={`Assign project for ${task.title}`}
+                          className="h-7 px-2 text-[11px] rounded-landing-control border border-landing-border-default bg-landing-card text-landing-text-primary"
+                        >
+                          <option value="">No project</option>
+                          {projects
+                            .filter((p) => p.status !== 'archived' || p.id === taskProjectMap[task.id])
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                        </select>
+                      )}
                       <Button
                         variant="secondary"
                         size="xs"
-                        onClick={() => onUpdateTask(task.id, { date: todayStr })}
+                        onClick={() => {
+                          onUpdateTask(task.id, { date: todayStr })
+                          onMarkTriaged?.(task.id)
+                        }}
                       >
                         Today
                       </Button>
                       <Button
                         variant="secondary"
                         size="xs"
-                        onClick={() => onUpdateTask(task.id, { date: tomorrowStr })}
+                        onClick={() => {
+                          onUpdateTask(task.id, { date: tomorrowStr })
+                          onMarkTriaged?.(task.id)
+                        }}
                       >
                         Tomorrow
                       </Button>
                       <Button
                         variant="secondary"
                         size="xs"
-                        onClick={() => onUpdateTask(task.id, { date: nextMondayStr })}
+                        onClick={() => {
+                          onUpdateTask(task.id, { date: nextMondayStr })
+                          onMarkTriaged?.(task.id)
+                        }}
                       >
                         Next Mon
                       </Button>
+                      {untriagedIds?.has(task.id) && onMarkTriaged && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => onMarkTriaged(task.id)}
+                          title="Mark as triaged"
+                        >
+                          Triaged
+                        </Button>
+                      )}
                       <Button
                         variant="outline"
                         size="xs"

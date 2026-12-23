@@ -65,6 +65,15 @@ import {
   type HabitsRoutinesState,
 } from '@/utils/habitsAndRoutines'
 import { getWorkPreferencesStorageKey, loadWorkPreferences } from '@/utils/workPreferences'
+import {
+  getInboxTriageStorageKey,
+  loadInboxTriageIds,
+  markTaskTriaged,
+  markTaskUntriaged,
+  remapInboxTriageId,
+  saveInboxTriageIds,
+} from '@/utils/inboxTriage'
+import type { QuickAddParsedTask } from '@/components/QuickAddTask'
 import type { CommandItem } from '@/utils/commandPalette'
 import {
   addTaskDependency,
@@ -443,6 +452,34 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     }
     saveProjectsGoalsState(storage, projectsGoalsKey, projectsGoalsState)
   }, [projectsGoalsKey, projectsGoalsState])
+
+  const inboxTriageKey = getInboxTriageStorageKey(user?.id)
+  const [inboxTriageIds, setInboxTriageIds] = useState<Set<string>>(() => {
+    if (typeof window === 'undefined') return new Set()
+    return loadInboxTriageIds(window.localStorage, getInboxTriageStorageKey(user?.id))
+  })
+  const inboxTriageHydratedKeyRef = useRef<string>(inboxTriageKey)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const storage = window.localStorage
+    if (inboxTriageHydratedKeyRef.current !== inboxTriageKey) {
+      inboxTriageHydratedKeyRef.current = inboxTriageKey
+      setInboxTriageIds(loadInboxTriageIds(storage, inboxTriageKey))
+      return
+    }
+    saveInboxTriageIds(storage, inboxTriageKey, inboxTriageIds)
+  }, [inboxTriageKey, inboxTriageIds])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === inboxTriageKey) {
+        setInboxTriageIds(loadInboxTriageIds(window.localStorage, inboxTriageKey))
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [inboxTriageKey])
   const [showCompleted, setShowCompleted] = useState(true)
   const [showTodayOnly, setShowTodayOnly] = useState(false)
   const [showOverdueOnly, setShowOverdueOnly] = useState(false)
@@ -507,6 +544,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
           ? prev.map((b) => (b.taskId === oldId ? { ...b, taskId: newId } : b))
           : prev
       )
+      setInboxTriageIds((prev) => remapInboxTriageId(prev, oldId, newId))
     }
   }
   const [confirmingBulkMove, setConfirmingBulkMove] = useState(false)
@@ -1382,6 +1420,43 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     getFocusHistoryStorageKey(user?.id)
   )
 
+  const handleCapturedTask = async (
+    parsed: QuickAddParsedTask,
+    options?: { markInbox?: boolean }
+  ): Promise<boolean> => {
+    const reminderTime = parsed.time ? formatReminderInstant(parsed.date, parsed.time) : null
+    const result = await createTask({
+      title: parsed.title,
+      description: parsed.description || null,
+      date: parsed.date,
+      completed: false,
+      order_index: calculateNextOrderIndex(tasks, parsed.date),
+      reminder_time: reminderTime,
+      reminder_enabled: Boolean(reminderTime),
+      recurrence: null,
+      recurrence_parent_id: null,
+      priority: parsed.priority || 'medium',
+    })
+    if (result.error) {
+      toast.showError('Failed to create task')
+      return false
+    }
+    const createdId = result.data?.id
+    if (createdId) {
+      if (parsed.durationMinutes && parsed.durationMinutes > 0) {
+        setTaskEstimates((prev) => setTaskEstimate(prev, createdId, parsed.durationMinutes!))
+      }
+      if (parsed.projectId) {
+        setProjectsGoalsState((prev) => assignTaskToProject(prev, createdId, parsed.projectId!))
+      }
+      if (options?.markInbox) {
+        setInboxTriageIds((prev) => markTaskUntriaged(prev, createdId))
+      }
+    }
+    toast.showSuccess(`Task "${parsed.title}" added`)
+    return true
+  }
+
   if (destination !== 'planner') {
     return (
       <AppShell
@@ -1443,6 +1518,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                     navigate('/routines')
                   }}
                   onOpenRoutines={() => navigate('/routines')}
+                  onQuickCaptureParsed={(parsed) => handleCapturedTask(parsed)}
                   onQuickCapture={async (title, priority) => {
                     await createTask({
                       title,
@@ -1801,6 +1877,14 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 onClose={() => navigate('/planner')}
                 tasks={[...tasksWithSyncedTags, ...todayTasksWithSyncedTags, ...overdueTasksWithSyncedTags]}
                 todayStr={todayStr}
+                onCaptureParsed={(parsed) => handleCapturedTask(parsed, { markInbox: true })}
+                untriagedIds={inboxTriageIds}
+                onMarkTriaged={(taskId) => setInboxTriageIds((prev) => markTaskTriaged(prev, taskId))}
+                projects={projectsGoalsState.projects}
+                taskProjectMap={projectsGoalsState.taskProjectMap}
+                onAssignProject={(taskId, projectId) =>
+                  setProjectsGoalsState((prev) => assignTaskToProject(prev, taskId, projectId))
+                }
                 onCapture={async (title, priority) => {
                   await createTask({
                     title,

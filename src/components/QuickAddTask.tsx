@@ -2,18 +2,36 @@ import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { parseNaturalLanguage, getParseExamples, formatParsedDuration, ParsedTask } from '@/utils/naturalLanguageParser'
 import { format, parseISO } from 'date-fns'
+import type { Project } from '@/utils/projectsAndGoals'
 
-interface QuickAddTaskProps {
-  onCreateTask: (task: ParsedTask) => void | boolean | Promise<void | boolean>
-  defaultDate?: string
+export interface QuickAddParsedTask extends ParsedTask {
+  projectId?: string | null
 }
 
-export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTaskProps) {
+interface QuickAddTaskProps {
+  onCreateTask: (task: QuickAddParsedTask) => void | boolean | Promise<void | boolean>
+  defaultDate?: string
+  projects?: Project[]
+  defaultProjectId?: string | null
+  placeholder?: string
+  submitLabel?: string
+}
+
+export default function QuickAddTask({
+  onCreateTask,
+  defaultDate,
+  projects = [],
+  defaultProjectId = null,
+  placeholder = "Type naturally: 'Finish report tomorrow 3pm high priority 60m'...",
+  submitLabel = 'Add',
+}: QuickAddTaskProps) {
   const [input, setInput] = useState('')
   const [preview, setPreview] = useState<ParsedTask | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(defaultProjectId)
   const [showExamples, setShowExamples] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const activeProjects = projects.filter((p) => p.status !== 'archived' || p.id === selectedProjectId)
 
   useEffect(() => {
     if (input.trim()) {
@@ -38,10 +56,14 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
 
     setIsSubmitting(true)
     try {
-      const result = await onCreateTask(parsed)
+      const result = await onCreateTask({
+        ...parsed,
+        projectId: selectedProjectId,
+      })
       if (result !== false) {
         setInput('')
         setPreview(null)
+        setShowExamples(false)
       }
     } finally {
       setIsSubmitting(false)
@@ -63,8 +85,8 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
         }
       }}
     >
-      <form onSubmit={handleSubmit} className="relative">
-        <div className="relative">
+      <form onSubmit={handleSubmit} className="relative flex flex-wrap sm:flex-nowrap items-center gap-2">
+        <div className="relative flex-1 min-w-0">
           <input
             ref={inputRef}
             type="text"
@@ -76,7 +98,7 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
                 setShowExamples(false)
               }
             }}
-            placeholder="Type naturally: 'Finish report tomorrow 3pm high priority 60m'"
+            placeholder={placeholder}
             className="w-full px-3.5 py-2 pr-11 text-sm border border-gray-300 dark:border-gray-700 rounded-lg
                      focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white focus:border-black dark:focus:border-white
                      bg-white dark:bg-gray-950
@@ -86,16 +108,32 @@ export default function QuickAddTask({ onCreateTask, defaultDate }: QuickAddTask
           />
           <button
             type="submit"
+            aria-label={submitLabel}
             disabled={!input.trim() || isSubmitting}
             className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md
                      text-gray-900 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800
                      disabled:text-gray-300 dark:disabled:text-gray-700
                      disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
-            aria-label="Create task"
           >
             <span className="material-symbols-outlined" aria-hidden="true">add_circle</span>
           </button>
         </div>
+
+        {activeProjects.length > 0 && (
+          <select
+            value={selectedProjectId || ''}
+            onChange={(e) => setSelectedProjectId(e.target.value || null)}
+            aria-label="Assign project"
+            className="h-9 px-2.5 text-xs border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-950 text-landing-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white shrink-0"
+          >
+            <option value="">No project</option>
+            {activeProjects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        )}
 
         {/* Preview of parsed task */}
         <AnimatePresence>

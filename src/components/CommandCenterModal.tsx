@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import QuickAddTask, { type QuickAddParsedTask } from './QuickAddTask'
 import type { Task } from '@/types'
 import type { TaskPriority } from '@/utils/priorityUtils'
 import type { FocusSessionRecord } from '@/utils/focusTimer'
@@ -43,6 +44,7 @@ interface CommandCenterModalProps {
   onStartRoutine?: (routineId: string, dateStr: string) => void
   onOpenRoutines?: () => void
   onQuickCapture: (title: string, priority: TaskPriority | null) => Promise<void>
+  onQuickCaptureParsed?: (task: QuickAddParsedTask) => Promise<boolean | void> | boolean | void
   onToggleTask: (taskId: string, completed: boolean) => void
   onRescheduleTask: (taskId: string, newDate: string) => void
   onScheduleTimeBlock?: (taskId: string, date: string, startMinutes: number, durationMinutes: number) => void
@@ -75,6 +77,7 @@ export default function CommandCenterModal({
   onStartRoutine,
   onOpenRoutines,
   onQuickCapture,
+  onQuickCaptureParsed,
   onToggleTask,
   onRescheduleTask,
   onScheduleTimeBlock,
@@ -408,31 +411,40 @@ export default function CommandCenterModal({
             </Card>
           )}
           {/* Quick Capture */}
-          <form onSubmit={handleCapture} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-            <input
-              ref={inputRef}
-              type="text"
-              value={captureTitle}
-              onChange={(e) => setCaptureTitle(e.target.value)}
-              placeholder="Quick capture a task for today..."
-              aria-label="Quick capture task title"
-              className="input-base flex-1 min-w-[200px] py-2 text-sm"
+          {onQuickCaptureParsed ? (
+            <QuickAddTask
+              onCreateTask={onQuickCaptureParsed}
+              defaultDate={selectedDateStr}
+              projects={projectsGoals?.projects ?? []}
+              placeholder="Quick capture (e.g. 'Review RFC tomorrow 2pm high')..."
             />
-            <select
-              value={capturePriority ?? ''}
-              onChange={(e) => setCapturePriority((e.target.value as TaskPriority) || null)}
-              aria-label="Quick capture priority"
-              className="h-9 px-2.5 text-xs rounded-landing-control border border-landing-border-default bg-landing-card text-landing-text-primary"
-            >
-              <option value="">No priority</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
-            <Button type="submit" variant="primary" size="md" isLoading={submitting}>
-              Capture
-            </Button>
-          </form>
+          ) : (
+            <form onSubmit={handleCapture} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <input
+                ref={inputRef}
+                type="text"
+                value={captureTitle}
+                onChange={(e) => setCaptureTitle(e.target.value)}
+                placeholder="Quick capture a task for today..."
+                aria-label="Quick capture task title"
+                className="input-base flex-1 min-w-[200px] py-2 text-sm"
+              />
+              <select
+                value={capturePriority ?? ''}
+                onChange={(e) => setCapturePriority((e.target.value as TaskPriority) || null)}
+                aria-label="Quick capture priority"
+                className="h-9 px-2.5 text-xs rounded-landing-control border border-landing-border-default bg-landing-card text-landing-text-primary"
+              >
+                <option value="">No priority</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+              <Button type="submit" variant="primary" size="md" isLoading={submitting}>
+                Capture
+              </Button>
+            </form>
+          )}
 
           {/* Progress Metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
