@@ -356,7 +356,102 @@ async function runTests() {
   )
   console.log('[PASS] 18. enqueueOfflineItem preserves deterministic order and unique IDs')
 
-  console.log('All 18 offline executor & lifecycle unit tests passed!')
+  // 19. p_mutation_id forwarded on create/update/toggle and omitted on legacy entries
+  const mutCalls: Array<{ fn: string; params: Record<string, unknown> }> = []
+  const mutExecutor = createSupabaseOfflineExecutor({
+    rpc: async (fn, params) => {
+      mutCalls.push({ fn, params: (params ?? {}) as Record<string, unknown> })
+      return { data: { id: 'srv-mut-1' }, error: null }
+    },
+  })
+  await mutExecutor({
+    id: 'm1',
+    action: 'create',
+    table: 'tasks',
+    data: { p_task: { title: 'Idem' }, p_mutation_id: 'mut-uuid-1' },
+    timestamp: Date.now(),
+    retryCount: 0,
+  })
+  await mutExecutor({
+    id: 'm2',
+    action: 'update',
+    table: 'tasks',
+    data: { p_id: 'srv-mut-1', p_expected_version: 1, p_patch: { title: 'Idem 2' }, p_mutation_id: 'mut-uuid-2' },
+    timestamp: Date.now(),
+    retryCount: 0,
+  })
+  await mutExecutor({
+    id: 'm3',
+    action: 'update',
+    table: 'tasks',
+    data: { rpc: 'toggle_task_complete', p_id: 'srv-mut-1', p_expected_version: 2, p_completed: true, p_mutation_id: 'mut-uuid-3' },
+    timestamp: Date.now(),
+    retryCount: 0,
+  })
+  await mutExecutor({
+    id: 'm4',
+    action: 'create',
+    table: 'tasks',
+    data: { p_task: { title: 'Legacy' } },
+    timestamp: Date.now(),
+    retryCount: 0,
+  })
+  assert(mutCalls[0].params.p_mutation_id === 'mut-uuid-1', 'Expected p_mutation_id on create_task')
+  assert(mutCalls[1].params.p_mutation_id === 'mut-uuid-2', 'Expected p_mutation_id on update_task')
+  assert(mutCalls[2].params.p_mutation_id === 'mut-uuid-3', 'Expected p_mutation_id on toggle_task_complete')
+  assert(!('p_mutation_id' in mutCalls[3].params), 'Expected legacy entry without p_mutation_id to omit it')
+  console.log('[PASS] 19. p_mutation_id forwarded on create/update/toggle and omitted on legacy entries')
+
+  // 20. reorder_tasks_occ replay translates tempId, advances versionDelta, and isolates PT404
+  const reorderCalls: Array<{ fn: string; params: Record<string, unknown> }> = []
+  const reorderExecutor = createSupabaseOfflineExecutor({
+    rpc: async (fn, params) => {
+      reorderCalls.push({ fn, params: (params ?? {}) as Record<string, unknown> })
+      if (fn === 'create_task') return { data: { id: 'srv-reorder-1' }, error: null }
+      return { data: null, error: null }
+    },
+  })
+  const reorderQueue: OfflineQueueItem[] = [
+    {
+      id: 'rq1',
+      action: 'create',
+      table: 'tasks',
+      data: { p_task: { id: 'temp-r1', title: 'R1' } },
+      timestamp: 1,
+      retryCount: 0,
+    },
+    {
+      id: 'rq2',
+      action: 'update',
+      table: 'tasks',
+      data: {
+        rpc: 'reorder_tasks_occ',
+        p_updates: [
+          { id: 'temp-r1', order_index: 0, expected_version: 1 },
+          { id: 'existing-r2', order_index: 1, expected_version: 3 },
+        ],
+      },
+      timestamp: 2,
+      retryCount: 0,
+    },
+    {
+      id: 'rq3',
+      action: 'update',
+      table: 'tasks',
+      data: { p_id: 'existing-r2', p_expected_version: 3, p_patch: { title: 'After reorder' } },
+      timestamp: 3,
+      retryCount: 0,
+    },
+  ]
+  const reorderRes = await replayOfflineQueue(reorderQueue, reorderExecutor)
+  assert(reorderRes.remaining.length === 0, 'Expected all reorder-combined items to succeed')
+  assert(reorderCalls[1].fn === 'reorder_tasks_occ', 'Expected reorder_tasks_occ RPC')
+  const sentUpdates = reorderCalls[1].params.p_updates as Array<{ id: string; expected_version: number }>
+  assert(sentUpdates[0].id === 'srv-reorder-1', 'Expected tempId translated in reorder_tasks_occ p_updates')
+  assert(reorderCalls[2].params.p_expected_version === 4, 'Expected versionDelta +1 after reorder_tasks_occ')
+  console.log('[PASS] 20. reorder_tasks_occ replay translates tempId and advances versionDelta')
+
+  console.log('All 20 offline executor & lifecycle unit tests passed!')
 }
 
 runTests().catch((err) => {

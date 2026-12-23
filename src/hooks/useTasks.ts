@@ -1,5 +1,12 @@
 import { useState, useEffect, useCallback, useRef, type MutableRefObject } from 'react'
 import { supabase, normalizeMutationError } from '@/lib/supabase'
+
+function generateMutationId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `mut-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
 import { useAuth } from '@/hooks/useAuth'
 import { DEMO_USER_ID, isDemoModeAllowed, loadDemoTasks, saveDemoTasks } from '@/lib/demoMode'
 import { DateRange } from '@/utils/calendarGrid'
@@ -937,6 +944,7 @@ export function useTasks(
         setTasks((prev) => sortTasks([...prev, optimisticTask]))
       }
       sliceOptionsRef.current?.onSliceTaskUpsert?.(optimisticTask)
+      const mutationId = generateMutationId()
       onQueueOfflineRef.current({
         action: 'create',
         table: 'tasks',
@@ -944,12 +952,14 @@ export function useTasks(
           p_task: { ...cleanTask, id: tempId },
           p_subtasks: subtasks || [],
           p_tag_ids: _tagIds || [],
+          p_mutation_id: mutationId,
         },
       })
       return { data: optimisticTask, error: null }
     }
 
     const opUserId = prevUserIdRef.current
+    const mutationId = generateMutationId()
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || prevUserIdRef.current !== opUserId || user.id !== opUserId) {
@@ -965,6 +975,7 @@ export function useTasks(
         p_task: cleanTask,
         p_subtasks: subtasks || [],
         p_tag_ids: _tagIds || [],
+        p_mutation_id: mutationId,
       })
 
       if (prevUserIdRef.current !== opUserId) {
@@ -972,6 +983,41 @@ export function useTasks(
       }
 
       if (error) {
+        if (normalizeMutationError(error).kind === 'network' && onQueueOfflineRef.current) {
+          const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+          const nowIso = new Date().toISOString()
+          const optimisticTask: Task = {
+            ...(cleanTask as unknown as Task),
+            id: tempId,
+            user_id: user.id,
+            created_at: nowIso,
+            version: 1,
+            subtasks: (subtasks || []).map((st, idx) => ({
+              id: `temp-subtask-${tempId}-${idx}`,
+              task_id: tempId,
+              title: st.title,
+              completed: st.completed,
+              order_index: st.order_index,
+              created_at: nowIso,
+            })),
+            tags: optimisticTags ?? [],
+          }
+          if (isTaskInPrimaryScope(optimisticTask)) {
+            setTasks((prev) => sortTasks([...prev, optimisticTask]))
+          }
+          sliceOptionsRef.current?.onSliceTaskUpsert?.(optimisticTask)
+          onQueueOfflineRef.current({
+            action: 'create',
+            table: 'tasks',
+            data: {
+              p_task: { ...cleanTask, id: tempId },
+              p_subtasks: subtasks || [],
+              p_tag_ids: _tagIds || [],
+              p_mutation_id: mutationId,
+            },
+          })
+          return { data: optimisticTask, error: null }
+        }
         console.error('Error creating task:', {
           message: error.message,
           code: (error as { code?: string }).code,
@@ -1117,6 +1163,7 @@ export function useTasks(
           baseSnapshot.tag_ids = targetTask.tags?.map((t) => t.id) ?? []
         }
       }
+      const mutationId = generateMutationId()
       onQueueOfflineRef.current({
         action: 'update',
         table: 'tasks',
@@ -1127,6 +1174,7 @@ export function useTasks(
           p_patch: patchWithoutVersion,
           p_subtasks: subtasks ?? null,
           p_tag_ids: _tagIds ?? null,
+          p_mutation_id: mutationId,
         },
       })
       if (updates.recurrence === null || updates.recurrence === 'none') {
@@ -1141,6 +1189,7 @@ export function useTasks(
       }
     }
 
+    const mutationId = generateMutationId()
     const rollbackTask = () => {
       if (
         !targetTask ||
@@ -1182,6 +1231,7 @@ export function useTasks(
         p_patch: patchWithoutVersion,
         p_subtasks: subtasks ?? null,
         p_tag_ids: _tagIds ?? null,
+        p_mutation_id: mutationId,
       })
 
       if (prevUserIdRef.current !== opUserId) {
@@ -1190,6 +1240,26 @@ export function useTasks(
 
       // Revert only the failed task so unrelated concurrent edits/fetches remain intact
       if (error) {
+        if (normalizeMutationError(error).kind === 'network' && onQueueOfflineRef.current) {
+          onQueueOfflineRef.current({
+            action: 'update',
+            table: 'tasks',
+            data: {
+              p_id: id,
+              p_expected_version: expectedVersion,
+              p_patch: patchWithoutVersion,
+              p_subtasks: subtasks ?? null,
+              p_tag_ids: _tagIds ?? null,
+              p_mutation_id: mutationId,
+            },
+          })
+          return {
+            data: targetTask
+              ? { ...targetTask, ...optimisticPatch, version: expectedVersion + 1 }
+              : null,
+            error: null,
+          }
+        }
         rollbackTask()
         return { data: null, error }
       }
@@ -1302,6 +1372,20 @@ export function useTasks(
       // Targeted rollback on error (unless PT404 already deleted elsewhere)
       if (error) {
         const normalized = normalizeMutationError(error)
+        if (normalized.kind === 'network' && onQueueOfflineRef.current) {
+          inFlightDeletes.current.delete(id)
+          setTasks(prev => detachSubtreeFromList(prev, id))
+          sliceOptionsRef.current?.onSliceSubtreeDetach?.(id)
+          onQueueOfflineRef.current({
+            action: 'delete',
+            table: 'tasks',
+            data: {
+              p_id: id,
+              p_expected_version: previousTask?.version ?? 1,
+            },
+          })
+          return { error: null }
+        }
         if (normalized.kind === 'not_found') {
           if (previousTask) {
             setTasks((prev) => detachSubtreeFromList(prev, id))
@@ -1516,6 +1600,7 @@ export function useTasks(
           }
         }
 
+        const mutationId = generateMutationId()
         onQueueOfflineRef.current({
           action: 'update',
           table: 'tasks',
@@ -1525,16 +1610,19 @@ export function useTasks(
             p_expected_version: expectedVersion,
             p_completed: completed,
             p_next_task: nextTaskPayload,
+            p_mutation_id: mutationId,
           },
         })
         return { error: null }
       }
 
+      const mutationId = generateMutationId()
       const { data, error } = await supabase.rpc('toggle_task_complete', {
         p_id: id,
         p_expected_version: expectedVersion,
         p_completed: completed,
         p_next_task: nextTaskPayload,
+        p_mutation_id: mutationId,
       })
 
       if (prevUserIdRef.current !== opUserId) {
@@ -1542,8 +1630,23 @@ export function useTasks(
       }
 
       if (error) {
-        rollbackToggle()
         const normalized = normalizeMutationError(error)
+        if (normalized.kind === 'network' && onQueueOfflineRef.current) {
+          onQueueOfflineRef.current({
+            action: 'update',
+            table: 'tasks',
+            data: {
+              rpc: 'toggle_task_complete',
+              p_id: id,
+              p_expected_version: expectedVersion,
+              p_completed: completed,
+              p_next_task: nextTaskPayload,
+              p_mutation_id: mutationId,
+            },
+          })
+          return { error: null }
+        }
+        rollbackToggle()
         if (normalized.kind === 'conflict') {
           void fetchTasksRef.current({ background: true })
           sliceOptionsRef.current?.onSliceRefetch?.()
@@ -1664,7 +1767,26 @@ export function useTasks(
       return { error: null }
     }
 
+    const occUpdates = reorderResult.updatedTasks.map(u => {
+      const current = previousTasks.find(t => t.id === u.id)
+      return {
+        ...u,
+        expected_version: current?.version ?? 1,
+      }
+    })
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (onQueueOfflineRef.current) {
+        onQueueOfflineRef.current({
+          action: 'update',
+          table: 'tasks',
+          data: {
+            rpc: 'reorder_tasks_occ',
+            p_updates: occUpdates,
+          },
+        })
+        return { error: null }
+      }
       setTasks(prev =>
         sortTasks(
           applyReorderRollback(prev, rollbackMap, {
@@ -1681,17 +1803,23 @@ export function useTasks(
     // 2. Persist changed tasks via atomic OCC RPC
     inFlightReordersRef.current += 1
     try {
-      const occUpdates = reorderResult.updatedTasks.map(u => {
-        const current = previousTasks.find(t => t.id === u.id)
-        return {
-          ...u,
-          expected_version: current?.version ?? 1,
-        }
-      })
       const { error: rpcError } = await supabase.rpc('reorder_tasks_occ', {
         p_updates: occUpdates,
       })
-      if (rpcError) throw rpcError
+      if (rpcError) {
+        if (normalizeMutationError(rpcError).kind === 'network' && onQueueOfflineRef.current) {
+          onQueueOfflineRef.current({
+            action: 'update',
+            table: 'tasks',
+            data: {
+              rpc: 'reorder_tasks_occ',
+              p_updates: occUpdates,
+            },
+          })
+          return { error: null }
+        }
+        throw rpcError
+      }
       if (prevUserIdRef.current !== opUserId) {
         return { error: new Error('Account switched') }
       }

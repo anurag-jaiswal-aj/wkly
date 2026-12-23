@@ -335,20 +335,25 @@ export function normalizeMutationError(error: unknown): { kind: NormalizedErrorK
   if (!error || typeof error !== 'object') {
     return { kind: 'unknown', message: 'An unexpected error occurred.' }
   }
-  const err = error as { code?: string; message?: string }
+  const err = error as { code?: string; message?: string; status?: number; name?: string }
   if (err.code === 'PT409') {
     return { kind: 'conflict', code: err.code, message: 'This item was modified elsewhere. Please refresh and try again.' }
   }
   if (err.code === 'PT404') {
     return { kind: 'not_found', code: err.code, message: 'This item no longer exists or is inaccessible.' }
   }
-  if (err.code === '28000' || err.code === '42501') {
+  if (err.code === '28000' || err.code === '42501' || err.status === 401 || err.status === 403) {
     return { kind: 'auth', code: err.code, message: 'Authentication or permission error.' }
   }
-  if (err.code === '22023') {
+  if (err.code === '22023' || err.status === 400 || err.status === 422) {
     return { kind: 'validation', code: err.code, message: err.message || 'Invalid input.' }
   }
-  if (err.message && /fetch|network|timeout|abort/i.test(err.message)) {
+  if (
+    err.status === 502 ||
+    err.status === 503 ||
+    err.status === 504 ||
+    (err.message && /fetch|network|timeout|abort|load failed|econnreset|etimedout/i.test(err.message))
+  ) {
     return { kind: 'network', code: err.code, message: 'Network error. Please check your connection.' }
   }
   return { kind: 'unknown', code: err.code, message: err.message || 'An unexpected error occurred.' }

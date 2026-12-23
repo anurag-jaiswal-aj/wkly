@@ -261,6 +261,34 @@ export function applyReplayTranslationsToItem(
       }
     }
 
+    if (d.rpc === 'reorder_tasks_occ' && Array.isArray(d.p_updates)) {
+      let updatesChanged = false
+      const translatedUpdates = d.p_updates.map((entry) => {
+        if (!entry || typeof entry !== 'object') return entry
+        const u = entry as Record<string, unknown>
+        const rawId = typeof u.id === 'string' ? u.id : null
+        const mappedId = rawId && idRemap.has(rawId) ? idRemap.get(rawId)! : rawId
+        const itemDelta = mappedId ? (versionDelta.get(`${item.table}:${mappedId}`) ?? 0) : 0
+        const nextExpected =
+          typeof u.expected_version === 'number' && itemDelta > 0
+            ? u.expected_version + itemDelta
+            : u.expected_version
+        if (mappedId !== rawId || nextExpected !== u.expected_version) {
+          updatesChanged = true
+          return {
+            ...u,
+            ...(mappedId ? { id: mappedId } : {}),
+            ...(typeof nextExpected === 'number' ? { expected_version: nextExpected } : {}),
+          }
+        }
+        return entry
+      })
+      if (updatesChanged) {
+        nextData.p_updates = translatedUpdates
+        changed = true
+      }
+    }
+
     if (changed) {
       item = { ...item, data: nextData }
     }
@@ -410,6 +438,19 @@ export async function replayOfflineQueue(
       succeededIds.push(item.id)
       if (entityKey && item.action !== 'create') {
         versionDelta.set(entityKey, (versionDelta.get(entityKey) ?? 0) + 1)
+      } else if (
+        item.action === 'update' &&
+        item.data &&
+        typeof item.data === 'object' &&
+        (item.data as Record<string, unknown>).rpc === 'reorder_tasks_occ' &&
+        Array.isArray((item.data as Record<string, unknown>).p_updates)
+      ) {
+        for (const entry of (item.data as { p_updates: unknown[] }).p_updates) {
+          if (entry && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string') {
+            const key = `${item.table}:${(entry as { id: string }).id}`
+            versionDelta.set(key, (versionDelta.get(key) ?? 0) + 1)
+          }
+        }
       }
       if (item.action === 'create' && execResult && typeof execResult.createdId === 'string' && item.data && typeof item.data === 'object') {
         const d = item.data as { p_task?: { id?: unknown }; id?: unknown }

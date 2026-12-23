@@ -541,7 +541,9 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     onSliceSubtreeDetach: detachSliceSubtree,
   }
   remapIdRef.current = (remap) => {
-    for (const [oldId, newId] of Object.entries(remap)) {
+    const entries = Object.entries(remap)
+    if (entries.length === 0) return
+    for (const [oldId, newId] of entries) {
       const existing =
         tasksRef.current.find((t) => t.id === oldId) ??
         extraSliceTasksRef.current.find((t) => t.id === oldId)
@@ -556,7 +558,67 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       )
       setInboxTriageIds((prev) => remapInboxTriageId(prev, oldId, newId))
     }
+    setTaskEstimates((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const [oldId, newId] of entries) {
+        if (oldId in next) {
+          if (!(newId in next)) next[newId] = next[oldId]
+          delete next[oldId]
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+    setPersonalPlanIds((prev) => {
+      let changed = false
+      const mapped = prev.map((id) => {
+        if (id in remap) {
+          changed = true
+          return remap[id]
+        }
+        return id
+      })
+      return changed ? Array.from(new Set(mapped)) : prev
+    })
+    setDismissedCalibrations((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const [oldId, newId] of entries) {
+        if (oldId in next) {
+          if (!(newId in next)) next[newId] = next[oldId]
+          delete next[oldId]
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
     setProjectsGoalsState((prev) => remapProjectsGoalsTaskIds(prev, remap))
+    if (typeof window !== 'undefined') {
+      try {
+        const key = getFocusHistoryStorageKey(user?.id)
+        const raw = window.localStorage.getItem(key)
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (Array.isArray(parsed)) {
+            let changed = false
+            const updated = parsed.map((entry) => {
+              if (entry && typeof entry === 'object' && typeof entry.taskId === 'string' && entry.taskId in remap) {
+                changed = true
+                return { ...entry, taskId: remap[entry.taskId] }
+              }
+              return entry
+            })
+            if (changed) {
+              window.localStorage.setItem(key, JSON.stringify(updated))
+              setFocusVersion((v) => v + 1)
+            }
+          }
+        }
+      } catch {
+        // Ignore storage errors during ID remap
+      }
+    }
   }
   const [confirmingBulkMove, setConfirmingBulkMove] = useState(false)
   const [isBulkMovingOverdue, setIsBulkMovingOverdue] = useState(false)
