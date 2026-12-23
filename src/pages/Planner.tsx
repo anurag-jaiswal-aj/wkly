@@ -51,7 +51,6 @@ import {
   buildUnifiedActivityTimeline,
   computePlannedVsActual,
   computeProductivityObservations,
-  computeRecommendedNextAction,
 } from '@/utils/productivityIntelligence'
 const SmartPlanningPanel = lazy(() => import('@/components/SmartPlanningPanel'))
 import {
@@ -1396,46 +1395,6 @@ export default function Planner({ destination = 'planner' }: { destination?: App
           <Suspense fallback={<LoadingSpinner />}>
             {destination === 'home' && (
               <div className="flex-1 flex flex-col">
-                {(() => {
-                  const nextAction = computeRecommendedNextAction({
-                    todayTasks: todayTasksWithSyncedTags,
-                    overdueTasks: overdueTasksWithSyncedTags,
-                    timeBlocks,
-                    habitsRoutines: habitsRoutinesState,
-                    projectsGoals: projectsGoalsState,
-                    todayStr,
-                  })
-                  if (!nextAction) return null
-                  return (
-                    <div className="px-4 pt-4 sm:px-6 lg:px-8">
-                      <div className="max-w-4xl mx-auto">
-                        <div className="rounded-landing-window border border-landing-border-strong bg-landing-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-[10px] font-landing-mono uppercase tracking-wider text-landing-text-tertiary">
-                              Recommended Next Action
-                            </div>
-                            <div className="text-sm font-semibold text-landing-text-primary truncate">
-                              {nextAction.title}
-                            </div>
-                            <div className="text-xs text-landing-text-secondary">
-                              {nextAction.reason}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (nextAction.taskId) setFocusTaskId(nextAction.taskId)
-                              navigate(nextAction.route)
-                            }}
-                            className="shrink-0 px-3 py-1.5 rounded-landing-control bg-black text-white dark:bg-white dark:text-black text-xs font-medium hover:opacity-90 transition-opacity"
-                          >
-                            {nextAction.actionLabel}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })()}
                 <CommandCenterModal
                   variant="page"
                   isOpen
@@ -2650,7 +2609,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="Search tasks... (Ctrl+K or /)"
+              placeholder={`Search tasks... (${typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl+K'} or /)`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Search tasks"
@@ -3153,6 +3112,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             onTaskReorder={reorderTasks}
             onAddTask={handleAddTask}
             sortByPriority={sortByPriority}
+            workPreferences={loadWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id))}
           />
         ) : viewMode === 'week' ? (
           <WeekView

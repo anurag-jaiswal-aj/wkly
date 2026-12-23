@@ -168,7 +168,10 @@ export function computeSmartDailyCapacity(
   todayStr: string,
   capacityMinutes: number | null
 ): SmartDailyCapacity {
-  const todayBlocks = timeBlocks.filter((b) => b.date === todayStr)
+  const taskById = new Map(todayTasks.map((t) => [t.id, t]))
+  const todayBlocks = timeBlocks.filter(
+    (b) => b.date === todayStr && !taskById.get(b.taskId)?.completed
+  )
   const blockedTaskIds = new Set(todayBlocks.map((b) => b.taskId))
   const blockedMinutes = todayBlocks.reduce((sum, b) => sum + b.durationMinutes, 0)
 
