@@ -810,6 +810,7 @@ export function useOfflineQueue(
   return {
     isOnline,
     queue,
+    queueRef,
     isSyncing,
     addToQueue,
     syncQueue,
