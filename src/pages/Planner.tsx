@@ -4,7 +4,6 @@ import {
   loadSavedViews,
   saveSavedViews,
   upsertSavedView,
-  deleteSavedView,
   type SavedView,
 } from '@/utils/savedViews'
 import { Link, useNavigate } from 'react-router-dom'
