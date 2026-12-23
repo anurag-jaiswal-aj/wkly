@@ -126,6 +126,8 @@ async function runTests() {
         } as never,
         projectsAndGoals: { schemaVersion: 1, projects: [], goals: [], taskProjectMap: {} },
         habitsAndRoutines: { schemaVersion: 1, habits: [], routines: [] } as never,
+        homeSections: { today: true },
+        savedViews: [{ id: 'v1', name: 'Focus' }],
       },
     })
     assert('daily_plans' in mapped, 'expected daily_plans')
@@ -136,7 +138,9 @@ async function runTests() {
     assert('work_preferences' in mapped, 'expected work_preferences')
     assert('projects_goals' in mapped, 'expected projects_goals')
     assert('habits_routines_defs' in mapped, 'expected habits_routines_defs')
-    console.log('[PASS] 4. mapBackupDataToWorkspaceCategories maps all 8 server-synced backup categories')
+    assert('home_sections' in mapped, 'expected home_sections')
+    assert('saved_views' in mapped, 'expected saved_views')
+    console.log('[PASS] 4. mapBackupDataToWorkspaceCategories maps all 10 server-synced backup categories')
   }
 
   console.log('All workspaceBackupSync unit tests passed!')

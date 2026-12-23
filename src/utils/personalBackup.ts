@@ -71,6 +71,8 @@ export type BackupCategory =
   | 'workPreferences'
   | 'projectsAndGoals'
   | 'habitsAndRoutines'
+  | 'homeSections'
+  | 'savedViews'
 
 export type ImportStrategy = 'merge' | 'replace'
 
@@ -92,6 +94,8 @@ export interface PersonalBackupV1 {
     workPreferences?: WorkPreferences
     projectsAndGoals?: ProjectsGoalsState
     habitsAndRoutines?: HabitsRoutinesState
+    homeSections?: Record<string, boolean>
+    savedViews?: unknown[]
   }
 }
 
