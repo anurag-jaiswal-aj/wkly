@@ -35,7 +35,7 @@ jobs:
       - run: npm run staging:check
 
   db-security:
-    name: Database Migrations (001-024) & Security Regression (PG16)
+    name: Database Migrations (001-027) & Security Regression (PG16)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install postgresql-client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Bootstrap & Apply Migrations 001-024
+      - name: Bootstrap & Apply Migrations 001-027
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap_compatibility.sql
           for f in $(ls -1 supabase/migrations/*.sql | sort); do
@@ -79,14 +79,14 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/m81_remediation_verification_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/m99_tag_validation_test.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/reorder_concurrency_test.sql
-      - name: Verify Upgrade Replay (001-017 -> 018-024)
+      - name: Verify Upgrade Replay (001-017 -> 018-027)
         run: |
           createdb -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" wkly_upgrade
           psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap_compatibility.sql
           for f in supabase/migrations/00[1-9]_*.sql supabase/migrations/01[0-7]_*.sql; do
             psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f "$f"
           done
-          for f in supabase/migrations/01[89]_*.sql supabase/migrations/02[0-4]_*.sql; do
+          for f in supabase/migrations/01[89]_*.sql supabase/migrations/02[0-7]_*.sql; do
             psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d wkly_upgrade -v ON_ERROR_STOP=1 -f "$f"
           done
       - name: Verify Check D Catalog & RLS Policy Matrix (0 mismatches)
