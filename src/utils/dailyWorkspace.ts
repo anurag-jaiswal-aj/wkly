@@ -188,7 +188,7 @@ export function buildDailyWorkspaceSummary(params: {
     })
 
   const unscheduledTasks = executableOpenTasks
-    .filter((t) => !blockByTaskId.has(t.id) && !t.reminder_time)
+    .filter((t) => !blockByTaskId.has(t.id))
     .map((task) => ({
       task,
       nextFreeSlotStart: findNextFreeSlot(
