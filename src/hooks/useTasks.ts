@@ -632,11 +632,92 @@ export function useTasks(
           const nextSeq = await processOutboxSyncState({
             state: parsed,
             lastSeq: cursor,
-            onApplyEvents: async () => {
-              const res = await fetchTasksRef.current({ background: true })
-              if (!res.success) throw res.error ?? new Error('Snapshot sync failed')
-              sliceOptionsRef.current?.onSliceRefetch?.()
-              syncedViaCallback = true
+            onApplyEvents: async (events) => {
+              const deletedIds = new Set<string>()
+              const dirtyTaskVersions = new Map<string, number>()
+              let hasSubtaskEvent = false
+
+              for (const ev of events) {
+                if (ev.entity_type === 'task') {
+                  if (ev.event_type === 'task.deleted') {
+                    deletedIds.add(ev.entity_id)
+                    dirtyTaskVersions.delete(ev.entity_id)
+                  } else {
+                    const evVer = typeof ev.metadata?.version === 'number' ? ev.metadata.version : Infinity
+                    const prevVer = dirtyTaskVersions.get(ev.entity_id) ?? 0
+                    if (evVer > prevVer) dirtyTaskVersions.set(ev.entity_id, evVer)
+                  }
+                } else if (ev.entity_type === 'subtask') {
+                  hasSubtaskEvent = true
+                  const parentId = typeof ev.metadata?.task_id === 'string' ? ev.metadata.task_id : null
+                  if (parentId && !deletedIds.has(parentId)) {
+                    dirtyTaskVersions.set(parentId, Infinity)
+                  }
+                }
+              }
+
+              if (deletedIds.size > 0) {
+                setTasks((prev) => {
+                  const next = prev.filter((t) => !deletedIds.has(t.id))
+                  return next.length === prev.length ? prev : next
+                })
+                for (const delId of deletedIds) {
+                  sliceOptionsRef.current?.onSliceTaskRemove?.(delId)
+                }
+              }
+
+              const idsToFetch: string[] = []
+              for (const [taskId, evVer] of dirtyTaskVersions.entries()) {
+                if (inFlightDeletes.current.has(taskId)) continue
+                const { task: known } = findKnownTask(taskId)
+                if (!hasSubtaskEvent && known && typeof known.version === 'number' && known.version >= evVer) {
+                  continue
+                }
+                idsToFetch.push(taskId)
+              }
+
+              if (idsToFetch.length > 50) {
+                const res = await fetchTasksRef.current({ background: true })
+                if (!res.success) throw res.error ?? new Error('Snapshot sync failed')
+                sliceOptionsRef.current?.onSliceRefetch?.()
+                syncedViaCallback = true
+                return
+              }
+
+              if (idsToFetch.length > 0) {
+                const { data: fetchedRows, error: fetchErr } = await supabase
+                  .from('tasks')
+                  .select('*, task_tags(tag_id, tags(*)), subtasks(*)')
+                  .eq('user_id', activeUserId)
+                  .in('id', idsToFetch)
+                if (fetchErr) throw fetchErr
+                if (!isMounted || prevUserIdRef.current !== activeUserId) return
+
+                const normalizedRows = (fetchedRows || []).map((row) => {
+                  const r = row as RawTaskRow
+                  return {
+                    ...r,
+                    tags: r.task_tags?.map((tt) => tt.tags).filter((tag): tag is NonNullable<typeof tag> => Boolean(tag)) || [],
+                    subtasks: (r.subtasks || []).slice().sort((a, b) => a.order_index - b.order_index),
+                  } as Task
+                })
+                if (normalizedRows.length > 0) {
+                  setTasks((prev) => {
+                    let next = prev
+                    for (const row of normalizedRows) {
+                      if (isTaskInPrimaryScope(row)) {
+                        next = upsertTaskInList(next, row)
+                      } else if (next.some((t) => t.id === row.id)) {
+                        next = next.filter((t) => t.id !== row.id)
+                      }
+                    }
+                    return next === prev ? prev : sortTasks(next)
+                  })
+                  for (const row of normalizedRows) {
+                    sliceOptionsRef.current?.onSliceTaskUpsert?.(row)
+                  }
+                }
+              }
             },
             onSnapshotResync: async () => {
               const res = await fetchTasksRef.current({ background: true })
@@ -649,7 +730,7 @@ export function useTasks(
           cursor = nextSeq
           lastOutboxSeqRef.current = cursor
           saveOutboxCursor(activeUserId, cursor)
-          if (syncedViaCallback) {
+          if (syncedViaCallback && !sliceOptionsRef.current?.onSliceRefetch) {
             setRealtimeTick((t) => t + 1)
           }
           if (parsed.needs_snapshot_resync || parsed.events.length === 0 || cursor >= parsed.current_last_seq) {
@@ -703,8 +784,13 @@ export function useTasks(
             endDateRef.current
           )
 
-          setTasks(sortTasks(result.tasks))
-          setRealtimeTick((t) => t + 1)
+          const didTasksChange = result.tasks !== tasksRef.current
+          if (didTasksChange) {
+            setTasks(sortTasks(result.tasks))
+          }
+          if (didTasksChange || result.requireTagsForIds.length > 0) {
+            setRealtimeTick((t) => t + 1)
+          }
 
           for (const taskId of result.requireTagsForIds) {
             void fetchTaskTags(taskId)
@@ -737,8 +823,8 @@ export function useTasks(
 
           if (targetTaskId && isKnownTask(targetTaskId)) {
             void fetchTaskSubtasks(targetTaskId)
+            setRealtimeTick((t) => t + 1)
           }
-          setRealtimeTick((t) => t + 1)
         }
 
         const createdChannel = supabase
@@ -859,7 +945,7 @@ export function useTasks(
         void supabase.removeChannel(channelToRemove)
       }
     }
-  }, [userId, setTasks, fetchTaskTags, fetchTaskSubtasks])
+  }, [userId, setTasks, fetchTaskTags, fetchTaskSubtasks, findKnownTask, isTaskInPrimaryScope])
 
   const remapTaskId = useCallback((oldId: string, newTask: Task) => {
     setTasks((prev) => {

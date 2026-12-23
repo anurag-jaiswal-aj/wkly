@@ -451,7 +451,61 @@ async function runTests() {
   assert(reorderCalls[2].params.p_expected_version === 4, 'Expected versionDelta +1 after reorder_tasks_occ')
   console.log('[PASS] 20. reorder_tasks_occ replay translates tempId and advances versionDelta')
 
-  console.log('All 20 offline executor & lifecycle unit tests passed!')
+  // 21. reorder_tasks_occ advances expected_version via versionDelta even when idRemap is empty
+  const noRemapCalls: Array<{ fn: string; params: Record<string, unknown> }> = []
+  const noRemapExecutor = createSupabaseOfflineExecutor({
+    rpc: async (fn, params) => {
+      noRemapCalls.push({ fn, params: (params ?? {}) as Record<string, unknown> })
+      return { data: null, error: null }
+    },
+  })
+  const noRemapQueue: OfflineQueueItem[] = [
+    {
+      id: 'nr1',
+      action: 'update',
+      table: 'tasks',
+      data: { p_id: 'srv-a', p_expected_version: 2, p_patch: { title: 'Edited' } },
+      timestamp: 1,
+      retryCount: 0,
+    },
+    {
+      id: 'nr2',
+      action: 'update',
+      table: 'tasks',
+      data: {
+        rpc: 'reorder_tasks_occ',
+        p_updates: [{ id: 'srv-a', order_index: 0, expected_version: 2 }],
+      },
+      timestamp: 2,
+      retryCount: 0,
+    },
+  ]
+  const noRemapRes = await replayOfflineQueue(noRemapQueue, noRemapExecutor)
+  assert(noRemapRes.remaining.length === 0, 'Expected reorder after update without idRemap to succeed')
+  const nrUpdates = noRemapCalls[1].params.p_updates as Array<{ id: string; expected_version: number }>
+  assert(nrUpdates[0].expected_version === 3, 'Expected reorder expected_version bumped to 3 when idRemap is empty')
+  console.log('[PASS] 21. reorder_tasks_occ advances expected_version via versionDelta when idRemap is empty')
+
+  // 22. delete_task PT404 converges cleanly as success
+  const pt404DeleteRes = await replayOfflineQueue(
+    [
+      {
+        id: 'del-404',
+        action: 'delete',
+        table: 'tasks',
+        data: { p_id: 'already-gone', p_expected_version: 1 },
+        timestamp: 1,
+        retryCount: 0,
+      },
+    ],
+    async () => {
+      throw Object.assign(new Error('Task not found'), { code: 'PT404' })
+    }
+  )
+  assert(pt404DeleteRes.remaining.length === 0, 'Expected delete_task PT404 to converge cleanly')
+  console.log('[PASS] 22. delete_task PT404 converges cleanly as success')
+
+  console.log('All 22 offline executor & lifecycle unit tests passed!')
 }
 
 runTests().catch((err) => {

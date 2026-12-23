@@ -225,38 +225,41 @@ export function applyReplayTranslationsToItem(
   versionDelta: ReadonlyMap<string, number>
 ): OfflineQueueItem {
   let item = rawItem
-  if (idRemap.size > 0 && item.data && typeof item.data === 'object') {
+  if (item.data && typeof item.data === 'object') {
     const d = item.data as Record<string, unknown>
-    const oldId =
-      typeof d.p_id === 'string'
-        ? d.p_id
-        : typeof d.id === 'string'
-          ? d.id
-          : typeof d.taskId === 'string'
-            ? d.taskId
-            : null
     const nextData: Record<string, unknown> = { ...d }
     let changed = false
 
-    if (oldId && idRemap.has(oldId)) {
-      const newId = idRemap.get(oldId)!
-      if (typeof d.p_id === 'string') nextData.p_id = newId
-      if (typeof d.id === 'string') nextData.id = newId
-      if (typeof d.taskId === 'string') nextData.taskId = newId
-      changed = true
-    }
+    if (idRemap.size > 0) {
+      const oldId =
+        typeof d.p_id === 'string'
+          ? d.p_id
+          : typeof d.id === 'string'
+            ? d.id
+            : typeof d.taskId === 'string'
+              ? d.taskId
+              : null
 
-    for (const nestedKey of ['p_next_task', 'p_task', 'p_patch'] as const) {
-      const nested = d[nestedKey]
-      if (nested && typeof nested === 'object') {
-        const nestedObj = nested as Record<string, unknown>
-        const parentId = nestedObj.recurrence_parent_id
-        if (typeof parentId === 'string' && idRemap.has(parentId)) {
-          nextData[nestedKey] = {
-            ...nestedObj,
-            recurrence_parent_id: idRemap.get(parentId)!,
+      if (oldId && idRemap.has(oldId)) {
+        const newId = idRemap.get(oldId)!
+        if (typeof d.p_id === 'string') nextData.p_id = newId
+        if (typeof d.id === 'string') nextData.id = newId
+        if (typeof d.taskId === 'string') nextData.taskId = newId
+        changed = true
+      }
+
+      for (const nestedKey of ['p_next_task', 'p_task', 'p_patch'] as const) {
+        const nested = d[nestedKey]
+        if (nested && typeof nested === 'object') {
+          const nestedObj = nested as Record<string, unknown>
+          const parentId = nestedObj.recurrence_parent_id
+          if (typeof parentId === 'string' && idRemap.has(parentId)) {
+            nextData[nestedKey] = {
+              ...nestedObj,
+              recurrence_parent_id: idRemap.get(parentId)!,
+            }
+            changed = true
           }
-          changed = true
         }
       }
     }
@@ -462,6 +465,10 @@ export async function replayOfflineQueue(
     } catch (err) {
       const kind = classifyReplayError(err)
       const message = err instanceof Error ? err.message : String(err)
+      if (kind === 'permanent' && item.action === 'delete' && (err as { code?: unknown })?.code === 'PT404') {
+        succeededIds.push(item.id)
+        continue
+      }
       if (entityKey) blockedEntities.add(entityKey)
 
       if (kind === 'permanent') {
