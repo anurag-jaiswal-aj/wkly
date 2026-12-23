@@ -1314,7 +1314,9 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   ])
 
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [activeSavedViewId, setActiveSavedViewId] = useState('')
   const applySavedView = useCallback((sv: SavedView) => {
+    setActiveSavedViewId(sv.id)
     setFilterPriority(sv.filterPriority)
     setFilterStatus(sv.filterStatus)
     setShowTodayOnly(sv.showTodayOnly)
@@ -1332,6 +1334,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   }, [setViewMode])
 
   const clearAllFilters = useCallback(() => {
+    setActiveSavedViewId('')
     setFilterPriority('all')
     setFilterStatus('all')
     setFilterTag(null)
@@ -2944,10 +2947,11 @@ export default function Planner({ destination = 'planner' }: { destination?: App
           <select
             id="planner-saved-views"
             aria-label="Saved views"
-            defaultValue=""
+            value={activeSavedViewId}
             onChange={(e) => {
               const sv = savedViews.find((v) => v.id === e.target.value)
               if (sv) applySavedView(sv)
+              else setActiveSavedViewId('')
             }}
             className="px-2 py-1 text-xs rounded-landing-control border border-landing-border-subtle bg-landing-inset text-landing-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
           >
