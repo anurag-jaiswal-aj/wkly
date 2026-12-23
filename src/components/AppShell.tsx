@@ -112,7 +112,7 @@ export default function AppShell({
       bc?.close()
       window.clearInterval(interval)
     }
-  }, [userId])
+  }, [userId, location.pathname])
 
   const resolvedActive: AppNavDestination = activeDestination ?? destinationFromPath(location.pathname)
   const overflowItems = NAV_ITEMS.filter((i) => !i.mobile)
