@@ -429,10 +429,10 @@ BEGIN
           false,
           COALESCE((p_next_task->>'order_index')::INTEGER, 0),
           (p_next_task->>'reminder_time')::TIMESTAMPTZ,
-          COALESCE((p_next_task->>'reminder_enabled')::BOOLEAN, false),
+          COALESCE((p_next_task->>'reminder_enabled')::BOOLEAN, v_existing.reminder_enabled),
           p_next_task->>'recurrence',
           v_root_parent_id,
-          CASE WHEN p_next_task ? 'priority' THEN NULLIF(p_next_task->>'priority', '') ELSE 'medium' END,
+          CASE WHEN p_next_task ? 'priority' THEN NULLIF(p_next_task->>'priority', '') ELSE v_existing.priority END,
           1
         )
         RETURNING id INTO v_next_id;
