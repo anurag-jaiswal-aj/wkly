@@ -70,6 +70,7 @@ import {
   loadInboxTriageIds,
   markTaskTriaged,
   markTaskUntriaged,
+  remapInboxTriageId,
   saveInboxTriageIds,
 } from '@/utils/inboxTriage'
 import type { QuickAddParsedTask } from '@/components/QuickAddTask'
@@ -468,6 +469,17 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     }
     saveInboxTriageIds(storage, inboxTriageKey, inboxTriageIds)
   }, [inboxTriageKey, inboxTriageIds])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === inboxTriageKey) {
+        setInboxTriageIds(loadInboxTriageIds(window.localStorage, inboxTriageKey))
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [inboxTriageKey])
   const [showCompleted, setShowCompleted] = useState(true)
   const [showTodayOnly, setShowTodayOnly] = useState(false)
   const [showOverdueOnly, setShowOverdueOnly] = useState(false)
@@ -532,6 +544,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
           ? prev.map((b) => (b.taskId === oldId ? { ...b, taskId: newId } : b))
           : prev
       )
+      setInboxTriageIds((prev) => remapInboxTriageId(prev, oldId, newId))
     }
   }
   const [confirmingBulkMove, setConfirmingBulkMove] = useState(false)
