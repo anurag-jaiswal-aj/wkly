@@ -30,6 +30,8 @@ export default function QuickAddTask({
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(defaultProjectId)
   const [showExamples, setShowExamples] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const submittingRef = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const activeProjects = projects.filter((p) => p.status !== 'archived' || p.id === selectedProjectId)
 
@@ -47,14 +49,16 @@ export default function QuickAddTask({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!input.trim() || isSubmitting) return
+    if (!input.trim() || isSubmitting || submittingRef.current) return
 
     const parsed = parseNaturalLanguage(input)
     if (defaultDate && !parsed.hasExplicitDate) {
       parsed.date = defaultDate
     }
 
+    submittingRef.current = true
     setIsSubmitting(true)
+    setSubmitError(null)
     try {
       const result = await onCreateTask({
         ...parsed,
@@ -64,8 +68,13 @@ export default function QuickAddTask({
         setInput('')
         setPreview(null)
         setShowExamples(false)
+      } else {
+        setSubmitError('Could not create task. Please try again.')
       }
+    } catch {
+      setSubmitError('Could not create task. Please try again.')
     } finally {
+      submittingRef.current = false
       setIsSubmitting(false)
     }
   }
@@ -212,6 +221,11 @@ export default function QuickAddTask({
           )}
         </AnimatePresence>
       </form>
+      {submitError && (
+        <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+          {submitError}
+        </p>
+      )}
     </div>
   )
 }
