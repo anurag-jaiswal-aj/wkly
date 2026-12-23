@@ -173,10 +173,10 @@ ORDER BY tablename, policyname;
 -- ------------------------------------------------------------------------------
 WITH expected_rpcs(proname, arg_types, expect_secdef, expect_auth_exec) AS (
   VALUES
-    ('create_task',          'jsonb, jsonb, uuid[]',                   true,  true),
-    ('update_task',          'uuid, bigint, jsonb, jsonb, uuid[]',     true,  true),
+    ('create_task',          'jsonb, jsonb, uuid[], text',             true,  true),
+    ('update_task',          'uuid, bigint, jsonb, jsonb, uuid[], text', true, true),
     ('delete_task',          'uuid, bigint',                           true,  true),
-    ('toggle_task_complete', 'uuid, bigint, boolean, jsonb',           true,  true),
+    ('toggle_task_complete', 'uuid, bigint, boolean, jsonb, text',     true,  true),
     ('add_tag_to_task',      'uuid, uuid',                             true,  true),
     ('remove_tag_from_task', 'uuid, uuid',                             true,  true),
     ('reorder_tasks_occ',    'jsonb',                                  true,  true),
