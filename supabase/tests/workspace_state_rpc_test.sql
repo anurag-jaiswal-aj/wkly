@@ -19,7 +19,7 @@ BEGIN
   PERFORM * FROM public.list_workspace_state();
   RAISE EXCEPTION 'Expected unauthenticated list_workspace_state to fail';
 EXCEPTION WHEN OTHERS THEN
-  IF SQLERRM NOT LIKE '%authenticated%' AND SQLSTATE <> '42501' AND SQLSTATE <> 'P0001' THEN
+  IF SQLERRM NOT LIKE '%Authentication required%' AND SQLERRM NOT LIKE '%authenticated%' AND SQLSTATE <> '42501' AND SQLSTATE <> 'P0001' THEN
     RAISE;
   END IF;
 END $$;
