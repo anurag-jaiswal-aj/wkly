@@ -182,6 +182,7 @@ export default function TaskModal({
           recurrence: task.recurrence || 'none',
           subtasks: initialSubtasks,
           selectedTags: initialTags,
+          selectedProjectId: projectId,
         }))
 
         // Skip redundant network tag fetch when offline; rely on hydrated task.tags
@@ -201,6 +202,7 @@ export default function TaskModal({
                 recurrence: task.recurrence || 'none',
                 subtasks: initialSubtasks,
                 selectedTags: taskTags,
+                selectedProjectId: projectId,
               }))
             }
           } catch {
@@ -231,6 +233,7 @@ export default function TaskModal({
           recurrence: 'none',
           subtasks: [],
           selectedTags: [],
+          selectedProjectId: projectId,
         }))
       } else {
         const todayStr = format(new Date(), 'yyyy-MM-dd')
@@ -257,6 +260,7 @@ export default function TaskModal({
           recurrence: 'none',
           subtasks: [],
           selectedTags: [],
+          selectedProjectId: projectId,
         }))
       }
       if (active) {
