@@ -18,6 +18,14 @@ import {
   getDailyCapacityStorageKey,
   saveDailyCapacity,
 } from '../utils/timeBudget'
+import {
+  cancelWorkspaceSync,
+  enqueueDurableWorkspaceMutation,
+  hasPendingWorkspaceSync,
+  loadDurableWorkspaceOutbox,
+  replayDurableWorkspaceOutbox,
+  scheduleWorkspaceCategorySync,
+} from './workspaceSyncScheduler'
 
 const assert = {
   equal<T>(actual: T, expected: T, message?: string): void {
@@ -174,8 +182,71 @@ async function runTests() {
   })
   console.log('[PASS] 8. Planner snapshot builders preserve historical/future dates and isolate users')
 
+  // 9. Production scheduling boundary: scheduleWorkspaceCategorySync + durable outbox
+  const schedUser = 'user-sched-boundary'
+  const schedStorage = createMockStorage()
   resetWorkspaceHydration()
-  console.log('\nAll 8 workspace hydration & integration tests passed!')
+  assert.equal(isWorkspaceReadyForUser(schedUser), false)
+  assert.equal(hasPendingWorkspaceSync(schedUser, 'daily_plans'), false)
+
+  // After READY, scheduling daily_plans & daily_capacities reaches scheduler + outbox
+  const schedEpoch = beginWorkspaceHydration(schedUser)
+  await runWorkspaceHydrationCycle({
+    userId: schedUser,
+    epoch: schedEpoch,
+    isCancelled: () => false,
+    replay: async () => {},
+    hydrate: async () => ({ status: 'hydrated' }),
+  })
+  assert.equal(isWorkspaceReadyForUser(schedUser), true)
+
+  savePersonalPlanIds(schedStorage, getPersonalPlanStorageKey(schedUser, '2026-12-20'), ['t-past'])
+  savePersonalPlanIds(schedStorage, getPersonalPlanStorageKey(schedUser, '2026-12-24'), [])
+  savePersonalPlanIds(schedStorage, getPersonalPlanStorageKey(schedUser, '2026-12-28'), ['t-future'])
+
+  const emptyTodayPlans = buildAllDailyPlansSnapshot(schedStorage, schedUser, '2026-12-24', [])
+  assert.deepEqual(emptyTodayPlans, {
+    '2026-12-24': [],
+    '2026-12-20': ['t-past'],
+    '2026-12-28': ['t-future'],
+  })
+  scheduleWorkspaceCategorySync(schedUser, 'daily_plans', emptyTodayPlans)
+  assert.equal(hasPendingWorkspaceSync(schedUser, 'daily_plans'), true)
+
+  saveDailyCapacity(schedStorage, getDailyCapacityStorageKey(schedUser, '2026-12-20'), 180)
+  saveDailyCapacity(schedStorage, getDailyCapacityStorageKey(schedUser, '2026-12-28'), 300)
+  const clearedTodayCap = buildAllDailyCapacitiesSnapshot(schedStorage, schedUser, '2026-12-24', null)
+  assert.deepEqual(clearedTodayCap, {
+    '2026-12-24': null,
+    '2026-12-20': 180,
+    '2026-12-28': 300,
+  })
+  scheduleWorkspaceCategorySync(schedUser, 'daily_capacities', clearedTodayCap)
+  assert.equal(hasPendingWorkspaceSync(schedUser, 'daily_capacities'), true)
+  cancelWorkspaceSync(schedUser)
+  console.log('[PASS] 9. Production scheduling boundary preserves historical dates even on empty/null today')
+
+  // 10. Outbox conflict/error preservation: replayDurableWorkspaceOutbox does not acknowledge failed entries
+  const outboxUser = 'user-outbox-conflict'
+  const outboxStorage = createMockStorage()
+  enqueueDurableWorkspaceMutation(outboxUser, 'daily_plans', outboxStorage)
+  const failingClient = {
+    rpc: async () => ({ data: null, error: { message: 'simulated rpc failure' } }),
+  } as unknown as NonNullable<Parameters<typeof replayDurableWorkspaceOutbox>[2]>['client']
+  const replayRes = await replayDurableWorkspaceOutbox(
+    outboxUser,
+    () => ({ '2026-12-24': ['t1'] }),
+    { storage: outboxStorage, client: failingClient }
+  )
+  assert.equal(replayRes.failed.includes('daily_plans'), true)
+  assert.equal(
+    loadDurableWorkspaceOutbox(outboxUser, outboxStorage).some((e) => e.category === 'daily_plans'),
+    true
+  )
+  console.log('[PASS] 10. Outbox replay retains failed/conflicted mutations without premature acknowledgement')
+
+  resetWorkspaceHydration()
+  console.log('\nAll 10 workspace hydration & integration tests passed!')
 }
 
 void runTests()
