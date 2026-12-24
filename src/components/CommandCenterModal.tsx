@@ -55,12 +55,14 @@ interface CommandCenterModalProps {
   onOpenWeeklyReview: () => void
   onOpenTimeline: () => void
   onEnterFocusMode: () => void
+  onOpenQuickCapture?: () => void
 }
 
 export default function CommandCenterModal({
   isOpen,
   onClose,
   variant = 'modal',
+  onOpenQuickCapture,
   tasks,
   todayTasks,
   overdueTasks,
@@ -308,6 +310,18 @@ export default function CommandCenterModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {onOpenQuickCapture && (
+            <div className="flex justify-end">
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={onOpenQuickCapture}
+                data-testid="daily-workspace-quick-capture-btn"
+              >
+                + Quick Note
+              </Button>
+            </div>
+          )}
           {showCustomizeHome && (
             <Card className="p-4 space-y-2.5 border border-landing-border-strong text-xs">
               <div className="flex items-center justify-between gap-2">

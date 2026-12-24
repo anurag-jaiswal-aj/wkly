@@ -1784,6 +1784,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             {destination === 'home' && (
               <div className="flex-1 flex flex-col">
                 <CommandCenterModal
+                  onOpenQuickCapture={() => {
+                    setQuickCaptureProjectId(null)
+                    setQuickCaptureOpen(true)
+                  }}
                   variant="page"
                   isOpen
                   onClose={() => navigate('/planner')}
@@ -2732,6 +2736,18 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             >
               <span className="material-symbols-outlined text-sm" aria-hidden="true">add</span>
               <span>New Task</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickCaptureProjectId(null)
+                setQuickCaptureOpen(true)
+              }}
+              data-testid="planner-quick-capture-btn"
+              aria-label="Quick capture note"
+              className="inline-flex items-center gap-1 px-2.5 min-h-[36px] md:min-h-0 py-1.5 rounded-landing-control text-xs font-medium border border-landing-border-subtle bg-landing-inset text-landing-text-primary hover:border-landing-border-default transition-all"
+            >
+              <span>+ Quick Note</span>
             </button>
             {import.meta.env.DEV && isDemoModeAllowed() && isDemoUser(user) && (
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-landing-badge text-xs bg-landing-inset text-landing-text-secondary border border-landing-border-subtle">
