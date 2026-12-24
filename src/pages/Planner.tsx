@@ -531,7 +531,6 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const savedViewsHydratedKeyRef = useRef<string | null>(null)
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
     const storage = typeof window !== 'undefined' ? window.localStorage : null
-    savedViewsHydratedKeyRef.current = savedViewsKey
     return loadSavedViews(storage, savedViewsKey)
   })
   useEffect(() => {
@@ -1285,7 +1284,6 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const personalPlanHydratedKeyRef = useRef<string | null>(null)
   const [personalPlanIds, setPersonalPlanIds] = useState<string[]>(() => {
     const storage = typeof localStorage !== 'undefined' ? localStorage : null
-    personalPlanHydratedKeyRef.current = personalPlanKey
     return loadPersonalPlanIds(storage, personalPlanKey)
   })
 
@@ -1317,7 +1315,6 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const taskEstimatesHydratedKeyRef = useRef<string | null>(null)
   const [taskEstimates, setTaskEstimates] = useState<TaskEstimateMap>(() => {
     const storage = typeof localStorage !== 'undefined' ? localStorage : null
-    taskEstimatesHydratedKeyRef.current = taskEstimatesKey
     return loadTaskEstimates(storage, taskEstimatesKey)
   })
 
@@ -1336,7 +1333,6 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const dailyCapacityHydratedKeyRef = useRef<string | null>(null)
   const [dailyCapacityMinutes, setDailyCapacityMinutes] = useState<number | null>(() => {
     const storage = typeof localStorage !== 'undefined' ? localStorage : null
-    dailyCapacityHydratedKeyRef.current = dailyCapacityKey
     return loadDailyCapacity(storage, dailyCapacityKey)
   })
 
@@ -1368,7 +1364,6 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const habitsRoutinesHydratedKeyRef = useRef<string | null>(null)
   const [habitsRoutinesState, setHabitsRoutinesState] = useState<HabitsRoutinesState>(() => {
     const storage = typeof localStorage !== 'undefined' ? localStorage : null
-    habitsRoutinesHydratedKeyRef.current = habitsRoutinesKey
     return loadHabitsRoutinesState(storage, habitsRoutinesKey)
   })
 
