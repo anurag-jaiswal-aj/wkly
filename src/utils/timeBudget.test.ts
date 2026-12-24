@@ -1,5 +1,10 @@
 import { Task } from '@/types'
 import {
+  getPersonalPlanStorageKey,
+  loadPersonalPlanIds,
+  savePersonalPlanIds,
+} from './personalPlan'
+import {
   computeTimeBudget,
   formatMinutes,
   getDailyCapacityStorageKey,
@@ -120,4 +125,36 @@ console.log('=== Time-Aware Planning & Capacity Unit Tests ===')
   console.log('[PASS] 3. Planned workload calculations and status transitions')
 }
 
-console.log('\nAll 3 time-aware planning unit tests passed!')
+// 4. M253.4: Multi-day daily_plans & daily_capacities date-keyed preservation
+{
+  const map = new Map<string, string>()
+  const storage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, v) },
+    removeItem: (k: string) => { map.delete(k) },
+  }
+  const uid = 'user-m253-4'
+  const dates = ['2026-12-20', '2026-12-24', '2026-12-28']
+  savePersonalPlanIds(storage, getPersonalPlanStorageKey(uid, dates[0]), ['task-hist'])
+  savePersonalPlanIds(storage, getPersonalPlanStorageKey(uid, dates[1]), ['task-today'])
+  savePersonalPlanIds(storage, getPersonalPlanStorageKey(uid, dates[2]), ['task-future'])
+
+  saveDailyCapacity(storage, getDailyCapacityStorageKey(uid, dates[0]), 240)
+  saveDailyCapacity(storage, getDailyCapacityStorageKey(uid, dates[1]), 360)
+  saveDailyCapacity(storage, getDailyCapacityStorageKey(uid, dates[2]), 300)
+
+  // Updating today's plan & capacity preserves historical and future dates
+  savePersonalPlanIds(storage, getPersonalPlanStorageKey(uid, dates[1]), ['task-today-updated'])
+  saveDailyCapacity(storage, getDailyCapacityStorageKey(uid, dates[1]), 420)
+
+  assertEqual(loadPersonalPlanIds(storage, getPersonalPlanStorageKey(uid, dates[0]))[0], 'task-hist', 'Historical plan preserved')
+  assertEqual(loadPersonalPlanIds(storage, getPersonalPlanStorageKey(uid, dates[1]))[0], 'task-today-updated', 'Current plan updated')
+  assertEqual(loadPersonalPlanIds(storage, getPersonalPlanStorageKey(uid, dates[2]))[0], 'task-future', 'Future plan preserved')
+
+  assertEqual(loadDailyCapacity(storage, getDailyCapacityStorageKey(uid, dates[0])), 240, 'Historical capacity preserved')
+  assertEqual(loadDailyCapacity(storage, getDailyCapacityStorageKey(uid, dates[1])), 420, 'Current capacity updated')
+  assertEqual(loadDailyCapacity(storage, getDailyCapacityStorageKey(uid, dates[2])), 300, 'Future capacity preserved')
+  console.log('[PASS] 4. M253.4: Multi-day daily_plans & daily_capacities date-keyed preservation')
+}
+
+console.log('\nAll 4 time-aware planning unit tests passed!')
