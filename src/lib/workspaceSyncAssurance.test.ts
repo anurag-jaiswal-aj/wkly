@@ -20,7 +20,7 @@ import {
 async function runTests() {
 
   // 1. All 12 expected workspace sync categories
-  assert(WORKSPACE_CATEGORIES.length === 12, 'expected 12 workspace categories')
+  assert(WORKSPACE_CATEGORIES.length === 13, 'expected 13 workspace categories')
   assert(
     JSON.stringify([...WORKSPACE_CATEGORIES]) ===
       JSON.stringify([
@@ -36,6 +36,7 @@ async function runTests() {
         'saved_views',
         'daily_plans',
         'daily_capacities',
+        'knowledge_hub',
       ]),
     'unexpected workspace categories list'
   )

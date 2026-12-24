@@ -39,6 +39,8 @@ function getCategoryLocalStorageKey(category: WorkspaceCategory, userId: string)
       return `wkly_habits_routines_${userId}`
     case 'saved_views':
       return `wkly_saved_views_v1_${userId}`
+    case 'knowledge_hub':
+      return `wkly_knowledge_hub_v1_${userId}`
     case 'daily_plans':
     case 'daily_capacities':
       return null // Date-sharded keys handled separately

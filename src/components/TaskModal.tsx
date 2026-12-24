@@ -6,6 +6,8 @@ import { DEFAULT_TEMPLATES, TaskTemplate } from '@/data/templates'
 import { parseNaturalLanguage } from '@/utils/naturalLanguageParser'
 import { useTags } from '@/hooks/useTags'
 import TagPicker from './TagPicker'
+import { ContextualNotesSection } from './ContextualNotesSection'
+import type { KnowledgeHubState } from '@/utils/knowledgeHub'
 import { Button, Checkbox, IconButton } from './ui'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { formatReminderInstant, isValidDateString, parseTaskReminderDateTime } from '@/utils/reminderUtils'
@@ -38,6 +40,9 @@ interface TaskModalProps {
   availableDependencyCandidates?: { id: string; title: string }[]
   onAddDependency?: (prerequisiteTaskId: string) => { ok: true } | { ok: false; reason: string }
   onRemoveDependency?: (prerequisiteTaskId: string) => void
+  knowledgeState?: KnowledgeHubState
+  onChangeKnowledgeState?: (next: KnowledgeHubState) => void
+  onOpenKnowledgeNote?: (noteId: string) => void
 }
 
 export default function TaskModal({
@@ -58,6 +63,9 @@ export default function TaskModal({
   availableDependencyCandidates = [],
   onAddDependency,
   onRemoveDependency,
+  knowledgeState,
+  onChangeKnowledgeState,
+  onOpenKnowledgeNote,
 }: TaskModalProps) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -923,6 +931,19 @@ export default function TaskModal({
                   </p>
                 )}
               </div>
+            )}
+
+            {/* Contextual Notes */}
+            {task?.id && knowledgeState && onChangeKnowledgeState && (
+              <ContextualNotesSection
+                entityType="task"
+                entityId={task.id}
+                knowledgeState={knowledgeState}
+                onChangeKnowledgeState={onChangeKnowledgeState}
+                onOpenNote={(noteId) => {
+                  onOpenKnowledgeNote?.(noteId)
+                }}
+              />
             )}
 
             {/* Tags */}

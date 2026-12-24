@@ -235,6 +235,15 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     setKnowledgeState(loadKnowledgeHubState(window.localStorage, user?.id))
   }, [user?.id])
 
+  const handleKnowledgeStateChange = useCallback(
+    (next: KnowledgeHubState) => {
+      saveKnowledgeHubState(window.localStorage, user?.id, next)
+      setKnowledgeState(next)
+      scheduleWorkspaceCategorySync(user?.id, 'knowledge_hub', next)
+    },
+    [user?.id]
+  )
+
   useEffect(() => {
     const syncKnowledge = () => {
       setKnowledgeState(loadKnowledgeHubState(window.localStorage, user?.id))
@@ -2043,10 +2052,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
               <div className="flex-1 flex flex-col overflow-hidden">
                 <KnowledgeHubView
                   state={knowledgeState}
-                  onChangeState={(next) => {
-                    saveKnowledgeHubState(window.localStorage, user?.id, next)
-                    setKnowledgeState(next)
-                  }}
+                  onChangeState={handleKnowledgeStateChange}
                   tasks={reminderTasks}
                   projects={projectsGoalsState.projects}
                   goals={projectsGoalsState.goals}
@@ -2077,10 +2083,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 <ProjectsView
                   state={projectsGoalsState}
                   knowledgeState={knowledgeState}
-                  onChangeKnowledgeState={(next) => {
-                    saveKnowledgeHubState(window.localStorage, user?.id, next)
-                    setKnowledgeState(next)
-                  }}
+                  onChangeKnowledgeState={handleKnowledgeStateChange}
                   onOpenKnowledgeNote={(noteId) => {
                     setInitialKnowledgeNoteId(noteId)
                     navigate('/knowledge')
@@ -2579,6 +2582,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
           {isModalOpen && (
             <Suspense fallback={null}>
               <TaskModal
+          knowledgeState={knowledgeState}
+          onChangeKnowledgeState={handleKnowledgeStateChange}
+          onOpenKnowledgeNote={(noteId) => {
+            setInitialKnowledgeNoteId(noteId)
+            navigate('/knowledge')
+          }}
                 isOpen={isModalOpen}
                 onClose={() => {
                   setIsModalOpen(false)
@@ -2641,10 +2650,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       isOpen={quickCaptureOpen}
       onClose={() => setQuickCaptureOpen(false)}
       state={knowledgeState}
-      onChangeState={(next) => {
-        saveKnowledgeHubState(window.localStorage, user?.id, next)
-        setKnowledgeState(next)
-      }}
+      onChangeState={handleKnowledgeStateChange}
       tasks={reminderTasks}
       projects={projectsGoalsState.projects}
       goals={projectsGoalsState.goals}
@@ -3691,6 +3697,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       {/* Task Modal */}
       <Suspense fallback={null}>
         <TaskModal
+          knowledgeState={knowledgeState}
+          onChangeKnowledgeState={handleKnowledgeStateChange}
+          onOpenKnowledgeNote={(noteId) => {
+            setInitialKnowledgeNoteId(noteId)
+            navigate('/knowledge')
+          }}
           isOpen={isModalOpen}
           onClose={() => {
             setIsModalOpen(false)
@@ -4377,10 +4389,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       isOpen={quickCaptureOpen}
       onClose={() => setQuickCaptureOpen(false)}
       state={knowledgeState}
-      onChangeState={(next) => {
-        saveKnowledgeHubState(window.localStorage, user?.id, next)
-        setKnowledgeState(next)
-      }}
+      onChangeState={handleKnowledgeStateChange}
       tasks={reminderTasks}
       projects={projectsGoalsState.projects}
       goals={projectsGoalsState.goals}
