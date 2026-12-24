@@ -15,7 +15,7 @@ import {
   type UnifiedCalendarInput,
 } from '@/utils/unifiedCalendar'
 import { getDayScheduleForDate } from '@/utils/workPreferences'
-import type { TimeBlock } from '@/utils/timeBlocks'
+import { findNextFreeSlot, type TimeBlock } from '@/utils/timeBlocks'
 import { Button, Card } from './ui'
 
 interface UnifiedCalendarViewProps {
@@ -24,6 +24,7 @@ interface UnifiedCalendarViewProps {
   onFocusTask: (taskId: string) => void
   onToggleTask: (taskId: string, completed: boolean) => void
   onRescheduleTask?: (taskId: string, newDate: string) => void
+  onCreateTimeBlock?: (taskId: string, date: string, startMinutes: number, durationMinutes: number) => void
   onUpdateTimeBlock?: (blockId: string, patch: Partial<Pick<TimeBlock, 'date' | 'startMinutes' | 'durationMinutes'>>) => void
   onDeleteTimeBlock: (blockId: string) => void
   onOpenTimeline: () => void
@@ -55,6 +56,7 @@ export default function UnifiedCalendarView({
   onFocusTask,
   onToggleTask,
   onRescheduleTask,
+  onCreateTimeBlock,
   onUpdateTimeBlock,
   onDeleteTimeBlock,
   onOpenTimeline,
@@ -303,6 +305,45 @@ export default function UnifiedCalendarView({
                   Start Focus
                 </Button>
               )}
+              {selectedEvent.type === 'task' &&
+                selectedEvent.taskId &&
+                selectedEvent.startMinutes === null &&
+                !selectedEvent.completed &&
+                onCreateTimeBlock && (() => {
+                  const desiredDuration = selectedEvent.durationMinutes ?? 30
+                  const daySched = input.workPreferences
+                    ? getDayScheduleForDate(input.workPreferences, selectedEvent.date)
+                    : null
+                  const slotStart = findNextFreeSlot(
+                    input.timeBlocks,
+                    selectedEvent.date,
+                    desiredDuration,
+                    daySched?.startMinutes
+                  )
+                  if (slotStart === null) {
+                    return (
+                      <span className="text-[11px] text-landing-text-tertiary">
+                        No free slot on {selectedEvent.date}
+                      </span>
+                    )
+                  }
+                  return (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => {
+                        onCreateTimeBlock(
+                          selectedEvent.taskId!,
+                          selectedEvent.date,
+                          slotStart,
+                          desiredDuration
+                        )
+                      }}
+                    >
+                      Schedule {formatMinutesClock(slotStart)}
+                    </Button>
+                  )
+                })()}
               {selectedEvent.type === 'task' && selectedEvent.taskId && (
                 <Button
                   variant="outline"

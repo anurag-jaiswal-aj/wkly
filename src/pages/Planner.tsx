@@ -2068,6 +2068,18 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 onRescheduleTask={(taskId, newDate) => {
                   void updateTask(taskId, { date: newDate })
                 }}
+                onCreateTimeBlock={(taskId, dateStr, startMinutes, durationMinutes) => {
+                  setTimeBlocks((prev) => {
+                    if (prev.some((b) => b.taskId === taskId && b.date === dateStr)) return prev
+                    const next = createTimeBlock({
+                      taskId,
+                      date: dateStr,
+                      startMinutes,
+                      durationMinutes,
+                    })
+                    return next ? [...prev, next] : prev
+                  })
+                }}
                 onUpdateTimeBlock={(blockId, patch) => {
                   setTimeBlocks((prev) => updateTimeBlock(prev, blockId, patch))
                 }}
