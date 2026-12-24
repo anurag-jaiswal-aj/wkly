@@ -322,3 +322,64 @@ test('older backup without knowledgeHub does not erase existing Knowledge Hub no
   assert(after.notes.length === 1 && after.notes[0].title === 'Existing Note', 'existing note preserved')
   assert(after.notes[0].linkedGoalIds[0] === 'goal-1', 'goal link preserved')
 })
+
+test('knowledge_hub 3-way merge handles concurrent note edits, collection renames, and archive-vs-edit safely', () => {
+  const base = {
+    schemaVersion: 1,
+    notes: [
+      {
+        id: 'n1',
+        title: 'Shared Note',
+        content: 'v1',
+        collectionId: null,
+        tags: ['a'],
+        pinned: false,
+        archived: false,
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ],
+    collections: [
+      { id: 'c1', name: 'Col v1', description: null, updatedAt: '2026-12-24T00:00:00.000Z' },
+    ],
+  }
+  const local = {
+    schemaVersion: 1,
+    notes: [
+      {
+        id: 'n1',
+        title: 'Shared Note',
+        content: 'local edit',
+        collectionId: null,
+        tags: ['a', 'local'],
+        pinned: false,
+        archived: false,
+        updatedAt: '2026-12-24T01:00:00.000Z',
+      },
+    ],
+    collections: [
+      { id: 'c1', name: 'Col Local', description: null, updatedAt: '2026-12-24T01:00:00.000Z' },
+    ],
+  }
+  const remote = {
+    schemaVersion: 1,
+    notes: [
+      {
+        id: 'n1',
+        title: 'Shared Note',
+        content: 'remote edit',
+        collectionId: null,
+        tags: ['a'],
+        pinned: false,
+        archived: true,
+        updatedAt: '2026-12-24T02:00:00.000Z',
+      },
+    ],
+    collections: [
+      { id: 'c1', name: 'Col Remote', description: null, updatedAt: '2026-12-24T02:00:00.000Z' },
+    ],
+  }
+
+  const res = mergeWorkspaceCategory('knowledge_hub', base, local, remote)
+  assert(res.conflicts.length >= 1, 'concurrent same-entity edits surface conflicts')
+  assert(res.needsWrite === true, 'needsWrite set')
+})
