@@ -277,6 +277,11 @@ export default function UnifiedCalendarView({
                   <span className="text-xs font-landing-mono tabular-nums text-landing-text-tertiary">
                     {selectedEvent.date}
                   </span>
+                  {selectedEvent.type === 'task' && selectedEvent.startMinutes === null && (
+                    <span className="text-[10px] font-landing-mono uppercase tracking-wider px-1.5 py-0.5 rounded border border-landing-border-subtle text-landing-text-tertiary">
+                      Unscheduled
+                    </span>
+                  )}
                 </div>
                 <h2 className="text-sm font-semibold text-landing-text-primary mt-1">
                   {selectedEvent.title}
