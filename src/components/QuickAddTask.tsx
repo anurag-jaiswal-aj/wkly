@@ -151,8 +151,7 @@ export default function QuickAddTask({
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="absolute z-30 mt-2 w-full p-3 bg-white dark:bg-gray-900 
-                       border border-gray-200 dark:border-gray-800 rounded-lg shadow-lg"
+              className="absolute top-full left-0 z-30 mt-2 w-full p-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg shadow-lg pointer-events-none"
             >
               <div className="text-xs text-gray-500 dark:text-gray-400 mb-2">Preview:</div>
               <div className="space-y-1.5">

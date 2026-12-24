@@ -185,6 +185,18 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b))
   }, [state.notes])
 
+  const applyNoteUpdate = (patch: Partial<Omit<KnowledgeNote, 'id' | 'createdAt' | 'version'>>) => {
+    if (!activeNote) return
+    const res = updateNote(state, activeNote.id, {
+      title: draftTitle.trim() || 'Untitled Note',
+      content: draftContent,
+      ...patch,
+    })
+    onChangeState(res.state)
+    setDraftVersion(activeNote.version + 1)
+    setSaveStatus('saved')
+  }
+
   const handleCreateNote = () => {
     const { state: next, note } = createNote(state, {
       title: 'Untitled Note',
@@ -493,18 +505,14 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    onChangeState(updateNote(state, activeNote.id, { pinned: !activeNote.pinned }).state)
-                  }
+                  onClick={() => applyNoteUpdate({ pinned: !activeNote.pinned })}
                   className="rounded border border-zinc-200 px-2.5 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
                 >
                   {activeNote.pinned ? 'Unpin' : 'Pin'}
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    onChangeState(updateNote(state, activeNote.id, { archived: !activeNote.archived }).state)
-                  }
+                  onClick={() => applyNoteUpdate({ archived: !activeNote.archived })}
                   className="rounded border border-zinc-200 px-2.5 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
                 >
                   {activeNote.archived ? 'Restore' : 'Archive'}
@@ -558,11 +566,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <select
                   value={activeNote.collectionId ?? ''}
-                  onChange={(e) =>
-                    onChangeState(
-                      updateNote(state, activeNote.id, { collectionId: e.target.value || null }).state
-                    )
-                  }
+                  onChange={(e) => applyNoteUpdate({ collectionId: e.target.value || null })}
                   aria-label="Note collection"
                   className="rounded border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
                 >
@@ -584,11 +588,9 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
                       type="button"
                       aria-label={`Remove tag ${t}`}
                       onClick={() =>
-                        onChangeState(
-                          updateNote(state, activeNote.id, {
-                            tags: activeNote.tags.filter((x) => x !== t),
-                          }).state
-                        )
+                        applyNoteUpdate({
+                          tags: activeNote.tags.filter((x) => x !== t),
+                        })
                       }
                       className="text-zinc-400 hover:text-zinc-700"
                     >
@@ -601,9 +603,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
                   onSubmit={(e) => {
                     e.preventDefault()
                     if (!tagInput.trim()) return
-                    onChangeState(
-                      updateNote(state, activeNote.id, { tags: [...activeNote.tags, tagInput] }).state
-                    )
+                    applyNoteUpdate({ tags: [...activeNote.tags, tagInput] })
                     setTagInput('')
                   }}
                   className="inline-flex items-center gap-1"
