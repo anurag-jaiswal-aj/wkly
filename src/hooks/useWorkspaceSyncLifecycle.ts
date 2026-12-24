@@ -3,7 +3,8 @@ import { supabase } from '@/lib/supabase'
 import { DEMO_USER_ID } from '@/lib/demoMode'
 import { clearWorkspaceVersionCache, isWorkspaceCategory } from '@/lib/workspaceStateRepo'
 import { hydrateUserWorkspace } from '@/lib/workspaceHydration'
-import { cancelWorkspaceSync, reconcileRemoteWorkspaceCategory } from '@/lib/workspaceSyncScheduler'
+import { cancelWorkspaceSync, reconcileRemoteWorkspaceCategory, replayDurableWorkspaceOutbox } from '@/lib/workspaceSyncScheduler'
+import { loadKnowledgeHubState } from '@/utils/knowledgeHub'
 
 export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isDemoMode: boolean): void {
   const channelInstanceRef = useRef(0)
@@ -45,9 +46,15 @@ export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isD
       reconnectInFlight = true
       void hydrateUserWorkspace(uid, window.localStorage, {
         isCancelled: () => cancelled,
-      }).finally(() => {
-        reconnectInFlight = false
       })
+        .then(() =>
+          replayDurableWorkspaceOutbox(uid, (cat) =>
+            cat === 'knowledge_hub' ? loadKnowledgeHubState(window.localStorage, uid) : null
+          )
+        )
+        .finally(() => {
+          reconnectInFlight = false
+        })
     }
     window.addEventListener('online', handleOnline)
 
