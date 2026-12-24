@@ -16,13 +16,13 @@ export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isD
     }
 
     let cancelled = false
-    void hydrateUserWorkspace(uid, window.localStorage, {
-      isCancelled: () => cancelled,
-    }).then(() => {
+    void replayDurableWorkspaceOutbox(uid, (cat) =>
+      cat === 'knowledge_hub' ? loadKnowledgeHubState(window.localStorage, uid) : null
+    ).then(() => {
       if (cancelled) return
-      return replayDurableWorkspaceOutbox(uid, (cat) =>
-        cat === 'knowledge_hub' ? loadKnowledgeHubState(window.localStorage, uid) : null
-      )
+      return hydrateUserWorkspace(uid, window.localStorage, {
+        isCancelled: () => cancelled,
+      })
     })
 
     const channel = supabase
@@ -49,14 +49,15 @@ export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isD
     const handleOnline = () => {
       if (cancelled || reconnectInFlight) return
       reconnectInFlight = true
-      void hydrateUserWorkspace(uid, window.localStorage, {
-        isCancelled: () => cancelled,
-      })
-        .then(() =>
-          replayDurableWorkspaceOutbox(uid, (cat) =>
-            cat === 'knowledge_hub' ? loadKnowledgeHubState(window.localStorage, uid) : null
-          )
-        )
+      void replayDurableWorkspaceOutbox(uid, (cat) =>
+        cat === 'knowledge_hub' ? loadKnowledgeHubState(window.localStorage, uid) : null
+      )
+        .then(() => {
+          if (cancelled) return
+          return hydrateUserWorkspace(uid, window.localStorage, {
+            isCancelled: () => cancelled,
+          })
+        })
         .finally(() => {
           reconnectInFlight = false
         })
