@@ -45,6 +45,7 @@ export default function TemplateLibraryModal({
   const [targetDate, setTargetDate] = useState(defaultTargetDate)
   const [editing, setEditing] = useState<TaskTemplate | null>(null)
   const [instantiating, setInstantiating] = useState(false)
+  const instantiatingRef = useRef(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [failedIndices, setFailedIndices] = useState<number[] | null>(null)
 
@@ -99,18 +100,23 @@ export default function TemplateLibraryModal({
   }
 
   const handleUseTemplate = async () => {
-    if (!selectedTemplate || instantiating) return
+    if (!selectedTemplate || instantiating || instantiatingRef.current) return
+    instantiatingRef.current = true
     setInstantiating(true)
     setErrorMsg(null)
-    const res = await onInstantiate(selectedTemplate, targetDate, failedIndices ?? undefined)
-    setInstantiating(false)
-    if (!res.ok) {
-      setErrorMsg(res.error ?? 'Failed to instantiate template.')
-      setFailedIndices(res.failedIndices ?? null)
-      return
+    try {
+      const res = await onInstantiate(selectedTemplate, targetDate, failedIndices ?? undefined)
+      if (!res.ok) {
+        setErrorMsg(res.error ?? 'Failed to instantiate template.')
+        setFailedIndices(res.failedIndices ?? null)
+        return
+      }
+      setFailedIndices(null)
+      onClose()
+    } finally {
+      instantiatingRef.current = false
+      setInstantiating(false)
     }
-    setFailedIndices(null)
-    onClose()
   }
 
   const updateItem = (idx: number, patch: Partial<TemplateTaskItem>) => {
