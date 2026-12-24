@@ -511,6 +511,49 @@ export default function ProjectsView({
               </div>
             )}
 
+            {(() => {
+              const projectTaskMap = new Map(remainingTasks.concat(completedTasks).map((x) => [x.id, x]))
+              const nextActionable = remainingTasks.find(
+                (t) => !getTaskDependencyStatus(state, t.id, projectTaskMap).isBlocked
+              )
+              if (!nextActionable) return null
+              return (
+                <div
+                  data-testid="project-next-action"
+                  className="p-3 rounded-lg border border-landing-border-subtle bg-landing-inset/60 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[10px] font-landing-mono uppercase tracking-wider text-landing-text-tertiary">
+                      Next Action
+                    </span>
+                    <p className="text-sm font-medium text-landing-text-primary truncate">
+                      {nextActionable.title}
+                    </p>
+                    <p className="text-xs text-landing-text-tertiary">
+                      {nextActionable.date}
+                      {nextActionable.priority ? ` · ${nextActionable.priority}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => onToggleTask(nextActionable.id, true)}
+                    >
+                      Done
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="primary"
+                      onClick={() => onFocusTask(nextActionable.id)}
+                    >
+                      Start Focus
+                    </Button>
+                  </div>
+                </div>
+              )
+            })()}
+
             {remainingTasks.length === 0 && completedTasks.length === 0 ? (
               <p className="text-xs text-landing-text-secondary">
                 No tasks linked yet. Create a task above or assign an existing task.
