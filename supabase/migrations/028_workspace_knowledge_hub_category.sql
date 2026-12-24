@@ -140,6 +140,8 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.list_workspace_state(text[]);
+
 CREATE OR REPLACE FUNCTION public.list_workspace_state(
   p_categories text[] DEFAULT NULL
 )
@@ -193,3 +195,6 @@ BEGIN
   ORDER BY uws.category, uws.scope_key;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.list_workspace_state(text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.list_workspace_state(text[]) TO authenticated;
