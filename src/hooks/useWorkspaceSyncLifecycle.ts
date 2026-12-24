@@ -18,6 +18,11 @@ export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isD
     let cancelled = false
     void hydrateUserWorkspace(uid, window.localStorage, {
       isCancelled: () => cancelled,
+    }).then(() => {
+      if (cancelled) return
+      return replayDurableWorkspaceOutbox(uid, (cat) =>
+        cat === 'knowledge_hub' ? loadKnowledgeHubState(window.localStorage, uid) : null
+      )
     })
 
     const channel = supabase

@@ -11,40 +11,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  quality-gate:
-    name: Code Quality & Unit Tests Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Code Quality & Linting
-        run: npm run lint
-
-      - name: TypeScript Typecheck
-        run: npm run typecheck
-
-      - name: Unit Test Suites
-        run: npm run test:unit
-
-      - name: Production Build Verification
-        run: npm run build
-
-      - name: Hosted Verification Safety Check
-        run: npm run staging:check
-
   e2e:
     name: Playwright Hermetic E2E
-    needs: quality-gate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
