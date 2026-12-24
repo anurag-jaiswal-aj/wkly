@@ -25,6 +25,7 @@ export function getUserExactLocalStorageKeys(userId: string): string[] {
     `wkly_inbox_triage_v1:${userId}`,
     `wkly_notifications_state_v1_${userId}`,
     `wkly_knowledge_hub_v1_${userId}`,
+    `wkly_workspace_outbox_v1_${userId}`,
   ]
 }
 

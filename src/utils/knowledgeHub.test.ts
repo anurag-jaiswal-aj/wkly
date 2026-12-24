@@ -383,3 +383,39 @@ test('knowledge_hub 3-way merge handles concurrent note edits, collection rename
   assert(res.conflicts.length >= 1, 'concurrent same-entity edits surface conflicts')
   assert(res.needsWrite === true, 'needsWrite set')
 })
+
+import {
+  acknowledgeDurableWorkspaceMutation,
+  enqueueDurableWorkspaceMutation,
+  loadDurableWorkspaceOutbox,
+  recordDurableWorkspaceFailure,
+} from '../lib/workspaceSyncScheduler'
+
+test('durable workspace outbox persists across reload, retains failures, and isolates users', () => {
+  const store = new Map<string, string>()
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v)
+    },
+  }
+
+  const first = enqueueDurableWorkspaceMutation('user-1', 'knowledge_hub', mockStorage)
+  assert(first !== null && first.category === 'knowledge_hub', 'enqueued knowledge_hub')
+
+  // Duplicate enqueue for same category preserves original mutationId
+  const second = enqueueDurableWorkspaceMutation('user-1', 'knowledge_hub', mockStorage)
+  assert(second?.mutationId === first?.mutationId, 'idempotent mutationId preserved')
+
+  // User isolation
+  assert(loadDurableWorkspaceOutbox('user-2', mockStorage).length === 0, 'user-2 isolated')
+
+  // Failure retention
+  recordDurableWorkspaceFailure('user-1', 'knowledge_hub', 'NetworkError', mockStorage)
+  const afterFail = loadDurableWorkspaceOutbox('user-1', mockStorage)
+  assert(afterFail.length === 1 && afterFail[0].attempts === 1 && afterFail[0].lastError === 'NetworkError', 'failure retained')
+
+  // Acknowledgement removes entry
+  acknowledgeDurableWorkspaceMutation('user-1', 'knowledge_hub', mockStorage)
+  assert(loadDurableWorkspaceOutbox('user-1', mockStorage).length === 0, 'acknowledged entry cleared')
+})
