@@ -1,4 +1,5 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useRef, useState, useEffect } from 'react'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import type { Task } from '@/types'
 import {
   computeGoalProgress,
@@ -140,6 +141,9 @@ export default function GoalsView({
     setDraft(null)
     if (!draft.id) setSelectedGoalId(goal.id)
   }
+
+  const goalEditorRef = useRef<HTMLDivElement | null>(null)
+  useModalFocusTrap(Boolean(draft), goalEditorRef, () => setDraft(null))
 
   const adjustMetric = (goal: Goal, delta: number) => {
     if (!goal.metric) return
@@ -596,6 +600,7 @@ export default function GoalsView({
         {/* Create / Edit Goal Modal */}
         {draft && (
           <div
+            ref={goalEditorRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="goal-editor-title"

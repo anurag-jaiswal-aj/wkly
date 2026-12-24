@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import type { Task } from '@/types'
 import type { TaskPriority } from '@/utils/priorityUtils'
 import {
@@ -182,6 +183,9 @@ export default function ProjectsView({
     setEditing(null)
     if (isNew) setSelectedProjectId(project.id)
   }
+
+  const projectEditorRef = useRef<HTMLDivElement | null>(null)
+  useModalFocusTrap(Boolean(editing), projectEditorRef, () => setEditing(null))
 
   const handleCreateProjectTask = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1075,6 +1079,7 @@ export default function ProjectsView({
         {/* Create / Edit Project Modal */}
         {editing && (
           <div
+            ref={projectEditorRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="project-editor-title"
