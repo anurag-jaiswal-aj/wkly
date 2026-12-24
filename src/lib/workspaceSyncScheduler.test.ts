@@ -1,9 +1,13 @@
 import {
   cancelWorkspaceSync,
+  enqueueDurableWorkspaceMutation,
   flushWorkspaceCategorySync,
   getWorkspaceConflicts,
+  loadDurableWorkspaceOutbox,
+  replayDurableWorkspaceOutbox,
   scheduleWorkspaceCategorySync,
 } from './workspaceSyncScheduler'
+import { DEMO_USER_ID } from './demoMode'
 import {
   clearWorkspaceVersionCache,
   getWorkspaceBaseSnapshot,
@@ -115,7 +119,55 @@ async function runTests() {
   assert(getWorkspaceConflicts(uid).size === 0, 'Conflicts cleared on account switch')
   console.log('[PASS] 3. Account switch cancels pending writes and clears conflicts')
 
-  console.log('All 3 workspaceSyncScheduler unit tests passed!')
+  // 4. Durable outbox lifecycle: deduplication, corrupt JSON fallback, single failure increment, null auto-ack
+  const store = new Map<string, string>()
+  const mockStorage: Storage = {
+    get length() {
+      return store.size
+    },
+    clear: () => store.clear(),
+    getItem: (k) => store.get(k) ?? null,
+    key: (i) => Array.from(store.keys())[i] ?? null,
+    removeItem: (k) => {
+      store.delete(k)
+    },
+    setItem: (k, v) => {
+      store.set(k, v)
+    },
+  }
+
+  assert(
+    enqueueDurableWorkspaceMutation(DEMO_USER_ID, 'daily_plans', mockStorage) === null,
+    'DEMO_USER_ID must not enqueue durable mutations'
+  )
+  const e1 = enqueueDurableWorkspaceMutation('user-outbox-1', 'daily_plans', mockStorage)
+  const e2 = enqueueDurableWorkspaceMutation('user-outbox-1', 'daily_plans', mockStorage)
+  assert(e1 !== null && e2 !== null && e1.mutationId === e2.mutationId, 'Outbox deduplicates by category')
+
+  mockStorage.setItem('wkly_workspace_outbox_v1_user-corrupt', '{not-json')
+  assert(loadDurableWorkspaceOutbox('user-corrupt', mockStorage).length === 0, 'Corrupt JSON falls back to []')
+
+  const replayFail = await replayDurableWorkspaceOutbox(
+    'user-outbox-1',
+    () => ({ '2026-12-24': ['t1'] }),
+    {
+      storage: mockStorage,
+      client: {
+        rpc: async () => ({ data: null, error: { message: 'offline' } }),
+      } as unknown as NonNullable<Parameters<typeof replayDurableWorkspaceOutbox>[2]>['client'],
+    }
+  )
+  assert(replayFail.failed.includes('daily_plans'), 'Failed replay reports failed category')
+  const afterFail = loadDurableWorkspaceOutbox('user-outbox-1', mockStorage)
+  assert(afterFail.length === 1 && afterFail[0].attempts === 1, 'Failed replay increments attempts exactly once')
+
+  const replayNull = await replayDurableWorkspaceOutbox('user-outbox-1', () => null, {
+    storage: mockStorage,
+  })
+  assert(replayNull.replayed.length === 0 && loadDurableWorkspaceOutbox('user-outbox-1', mockStorage).length === 0, 'Null local data auto-acknowledges entry')
+  console.log('[PASS] 4. Durable outbox deduplication, corrupt fallback, single-attempt failure, and null auto-ack verified')
+
+  console.log('All 4 workspaceSyncScheduler unit tests passed!')
 }
 
 runTests().catch((err) => {

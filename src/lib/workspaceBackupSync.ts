@@ -37,6 +37,7 @@ export function mapBackupDataToWorkspaceCategories(
   if (d.habitsAndRoutines !== undefined) mapped.habits_routines_defs = d.habitsAndRoutines
   if (d.homeSections !== undefined) mapped.home_sections = d.homeSections
   if (d.savedViews !== undefined) mapped.saved_views = d.savedViews
+  if (d.knowledgeHub !== undefined) mapped.knowledge_hub = d.knowledgeHub
   return mapped
 }
 

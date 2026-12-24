@@ -6,6 +6,11 @@ import {
   getWorkspaceVersionMeta,
   type WorkspaceRpcClient,
 } from './workspaceStateRepo'
+import {
+  applyPersonalBackup,
+  exportPersonalBackup,
+  parseAndValidateBackup,
+} from '../utils/personalBackup'
 import { DEMO_USER_ID } from './demoMode'
 
 function assert(cond: unknown, message: string): void {
@@ -128,6 +133,7 @@ async function runTests() {
         habitsAndRoutines: { schemaVersion: 1, habits: [], routines: [] } as never,
         homeSections: { today: true },
         savedViews: [{ id: 'v1', name: 'Focus' }],
+        knowledgeHub: { schemaVersion: 1, notes: [], collections: [] },
       },
     })
     assert('daily_plans' in mapped, 'expected daily_plans')
@@ -140,7 +146,65 @@ async function runTests() {
     assert('habits_routines_defs' in mapped, 'expected habits_routines_defs')
     assert('home_sections' in mapped, 'expected home_sections')
     assert('saved_views' in mapped, 'expected saved_views')
-    console.log('[PASS] 4. mapBackupDataToWorkspaceCategories maps all 10 server-synced backup categories')
+    assert('knowledge_hub' in mapped, 'expected knowledge_hub')
+    console.log('[PASS] 4. mapBackupDataToWorkspaceCategories maps all 11 server-synced backup categories')
+  }
+
+  // 5. Full export -> parse -> merge/replace -> rollback -> user isolation
+  {
+    const store = new Map<string, string>()
+    const storage: Storage = {
+      get length() {
+        return store.size
+      },
+      clear: () => store.clear(),
+      getItem: (k) => store.get(k) ?? null,
+      key: (i) => Array.from(store.keys())[i] ?? null,
+      removeItem: (k) => {
+        store.delete(k)
+      },
+      setItem: (k, v) => {
+        store.set(k, v)
+      },
+    }
+
+    storage.setItem('wkly_personal_plan_user-1_2026-12-24', JSON.stringify(['t1']))
+    const exported = exportPersonalBackup(storage, 'user-1')
+    const parsed = parseAndValidateBackup(JSON.stringify(exported.backup), 'user-1')
+    assert(parsed.ok === true, 'valid backup should parse')
+    if (!parsed.ok) throw new Error('valid backup should parse')
+
+    const malformed = parseAndValidateBackup('{bad-json', 'user-1')
+    assert(malformed.ok === false, 'malformed backup should be rejected')
+
+    // Merge preserves existing and adds new
+    storage.setItem('wkly_personal_plan_user-1_2026-12-24', JSON.stringify(['t2']))
+    const merged = applyPersonalBackup(storage, parsed.preview.backup, 'user-1', 'merge')
+    assert(merged.ok === true, `merge should succeed: ${merged.error ?? 'unknown'}`)
+    const planAfterMerge = JSON.parse(
+      storage.getItem('wkly_personal_plan_user-1_2026-12-24') || '[]'
+    ) as string[]
+    assert(planAfterMerge.includes('t2') && planAfterMerge.includes('t1'), 'merge preserves existing and adds imported')
+
+    // Cross-account guard
+    const crossAccount = applyPersonalBackup(storage, parsed.preview.backup, 'user-2', 'replace')
+    assert(crossAccount.ok === false, 'cross-account import without allowCrossAccount must fail')
+
+    // Rollback on write failure
+    let failOnce = true
+    const failingStorage: Storage = {
+      ...storage,
+      setItem: (k, v) => {
+        if (failOnce) {
+          failOnce = false
+          throw new Error('QuotaExceededError')
+        }
+        storage.setItem(k, v)
+      },
+    }
+    const rolledBack = applyPersonalBackup(failingStorage, parsed.preview.backup, 'user-1', 'replace')
+    assert(rolledBack.ok === false && rolledBack.rolledBack === true, 'failed write must roll back cleanly')
+    console.log('[PASS] 5. Export, malformed rejection, merge, cross-account guard, and rollback verified')
   }
 
   console.log('All workspaceBackupSync unit tests passed!')

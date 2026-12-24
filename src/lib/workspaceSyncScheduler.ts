@@ -126,15 +126,19 @@ export async function replayDurableWorkspaceOutbox(
       client: options.client,
     })
     if (res.error || res.conflicts.length > 0) {
-      recordDurableWorkspaceFailure(
-        userId,
-        entry.category,
-        String(res.error ?? 'Unresolved sync conflict'),
-        options.storage
-      )
+      if (options.storage) {
+        recordDurableWorkspaceFailure(
+          userId,
+          entry.category,
+          String(res.error ?? 'Unresolved sync conflict'),
+          options.storage
+        )
+      }
       failed.push(entry.category)
     } else {
-      acknowledgeDurableWorkspaceMutation(userId, entry.category, options.storage)
+      if (options.storage) {
+        acknowledgeDurableWorkspaceMutation(userId, entry.category, options.storage)
+      }
       replayed.push(entry.category)
     }
   }
