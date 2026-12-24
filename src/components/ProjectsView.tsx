@@ -251,7 +251,7 @@ export default function ProjectsView({
   }
 
   // Dedicated Project Workspace View
-  if (activeProject) {
+  if (activeProject && !editing) {
     const progress = computeProjectProgress(activeProject, dedupedTasks, state.taskProjectMap, todayStr)
     const linkedTasks = getTasksForProject(activeProject.id, dedupedTasks, state.taskProjectMap)
     const remainingTasks = linkedTasks.filter((t) => !t.completed)

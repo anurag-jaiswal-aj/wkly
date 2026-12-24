@@ -534,7 +534,7 @@ export default function TaskModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
           transition={{ type: 'spring', duration: 0.3 }}
-          className="relative w-full max-w-md bg-landing-card border border-landing-border-strong rounded-landing-window shadow-landing-elevated p-4 sm:p-6 z-10 max-h-[90vh] overflow-y-auto"
+          className="relative w-full max-w-md bg-landing-card border border-landing-border-strong rounded-landing-window shadow-landing-elevated p-4 sm:p-6 pb-8 z-10 max-h-[90vh] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="task-modal-title"

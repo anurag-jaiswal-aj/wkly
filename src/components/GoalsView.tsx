@@ -164,7 +164,7 @@ export default function GoalsView({
     setNewMilestoneDate('')
   }
 
-  if (activeGoal) {
+  if (activeGoal && !draft) {
     const summary = computeGoalProgress(activeGoal, state, dedupedTasks)
     const linkedProjects = state.projects.filter((p) => p.goalId === activeGoal.id)
     const linkedProjectIds = new Set(linkedProjects.map((p) => p.id))

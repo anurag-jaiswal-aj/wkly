@@ -106,7 +106,7 @@ export default function WeekView({
     if (!container || container.scrollWidth <= container.clientWidth) return
     const todayColumn = container.querySelector<HTMLElement>('[data-today="true"]')
     if (todayColumn) {
-      todayColumn.scrollIntoView({ behavior: 'auto', inline: 'start', block: 'nearest' })
+      container.scrollTo({ left: todayColumn.offsetLeft, behavior: 'auto' })
     }
   }, [weekStart])
 
