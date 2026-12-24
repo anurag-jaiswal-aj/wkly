@@ -8,6 +8,7 @@ import {
   ImportStrategy,
   parseAndValidateBackup,
 } from '@/utils/personalBackup'
+import { loadKnowledgeHubState } from '@/utils/knowledgeHub'
 import {
   mapBackupDataToWorkspaceCategories,
   reconcileBackupWithWorkspaceSync,
@@ -112,6 +113,9 @@ export default function BackupRestoreSection({ userId }: BackupRestoreSectionPro
 
     setStatusMessage('Local restore completed. Synchronizing with server...')
     const workspaceData = mapBackupDataToWorkspaceCategories(preview.backup)
+    if (strategy === 'merge' && userId && workspaceData.knowledge_hub !== undefined) {
+      workspaceData.knowledge_hub = loadKnowledgeHubState(storage, userId)
+    }
     const syncResult = await reconcileBackupWithWorkspaceSync(userId ?? '', workspaceData)
     setImporting(false)
 
