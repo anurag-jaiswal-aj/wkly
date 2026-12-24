@@ -277,6 +277,53 @@ export function unlinkNoteFromEntity(
   }).state
 }
 
+export function getKnowledgeHubMigrationKey(userId: string | null | undefined): string {
+  const uid = userId?.trim() || 'anon'
+  return `wkly_knowledge_hub_migrated_v1_${uid}`
+}
+
+export function migrateLegacyKnowledgeHub(
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined,
+  userId: string | null | undefined
+): { migrated: boolean; noteCount: number; collectionCount: number } {
+  if (!storage) return { migrated: false, noteCount: 0, collectionCount: 0 }
+  const migKey = getKnowledgeHubMigrationKey(userId)
+  if (storage.getItem(migKey) === '1') {
+    return { migrated: false, noteCount: 0, collectionCount: 0 }
+  }
+  const current = loadKnowledgeHubState(storage, userId)
+  // Normalize & persist safely
+  const normalized: KnowledgeHubState = {
+    schemaVersion: KNOWLEDGE_HUB_SCHEMA_VERSION,
+    notes: current.notes.map((n) => ({
+      ...n,
+      title: (n.title || 'Untitled Note').trim(),
+      content: typeof n.content === 'string' ? n.content : '',
+      tags: deduplicateTags(Array.isArray(n.tags) ? n.tags : []),
+      linkedTaskIds: Array.from(new Set(Array.isArray(n.linkedTaskIds) ? n.linkedTaskIds : [])),
+      linkedProjectIds: Array.from(new Set(Array.isArray(n.linkedProjectIds) ? n.linkedProjectIds : [])),
+      linkedGoalIds: Array.from(new Set(Array.isArray(n.linkedGoalIds) ? n.linkedGoalIds : [])),
+      version: typeof n.version === 'number' && n.version >= 1 ? n.version : 1,
+    })),
+    collections: current.collections.map((c) => ({
+      ...c,
+      name: (c.name || 'Untitled Collection').trim(),
+      description: c.description ?? null,
+    })),
+  }
+  saveKnowledgeHubState(storage, userId, normalized)
+  try {
+    storage.setItem(migKey, '1')
+  } catch {
+    // Ignore
+  }
+  return {
+    migrated: true,
+    noteCount: normalized.notes.length,
+    collectionCount: normalized.collections.length,
+  }
+}
+
 export function searchAndFilterNotes(
   state: KnowledgeHubState,
   options: {
