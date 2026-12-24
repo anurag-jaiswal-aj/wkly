@@ -562,9 +562,11 @@ export default function ProjectsView({
                                     Today
                                   </Button>
                                 )}
-                                <Button size="xs" variant="ghost" onClick={() => onFocusTask(t.id)}>
-                                  Focus
-                                </Button>
+                                {!depStatus.isBlocked && !t.completed && (
+                                  <Button size="xs" variant="ghost" onClick={() => onFocusTask(t.id)}>
+                                    Focus
+                                  </Button>
+                                )}
                                 <Button
                                   size="xs"
                                   variant="ghost"
