@@ -58,6 +58,7 @@ export default function InboxModal({
   )
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
 
   const tomorrowStr = format(addDays(new Date(), 1), 'yyyy-MM-dd')
   const nextMondayStr = format(addDays(startOfWeek(new Date(), { weekStartsOn: 1 }), 7), 'yyyy-MM-dd')
@@ -97,7 +98,8 @@ export default function InboxModal({
   const handleCapture = async (e: React.FormEvent) => {
     e.preventDefault()
     const trimmed = title.trim()
-    if (!trimmed || submitting) return
+    if (!trimmed || submitting || submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     try {
       await onCapture(trimmed, priority)
@@ -105,6 +107,7 @@ export default function InboxModal({
       setPriority(null)
       inputRef.current?.focus()
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
