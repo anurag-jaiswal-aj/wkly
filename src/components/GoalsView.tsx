@@ -607,10 +607,11 @@ export default function GoalsView({
               </h2>
               <form onSubmit={handleSaveGoal} className="space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                  <label htmlFor="goal-edit-title" className="block text-xs font-medium text-landing-text-secondary mb-1">
                     Goal title
                   </label>
                   <input
+                    id="goal-edit-title"
                     type="text"
                     required
                     value={draft.title}
@@ -619,10 +620,11 @@ export default function GoalsView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                  <label htmlFor="goal-edit-description" className="block text-xs font-medium text-landing-text-secondary mb-1">
                     Description
                   </label>
                   <textarea
+                    id="goal-edit-description"
                     rows={2}
                     value={draft.description}
                     onChange={(e) => setDraft({ ...draft, description: e.target.value })}
@@ -631,10 +633,11 @@ export default function GoalsView({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="goal-edit-category" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Category (optional)
                     </label>
                     <input
+                      id="goal-edit-category"
                       type="text"
                       value={draft.category}
                       onChange={(e) => setDraft({ ...draft, category: e.target.value })}
@@ -643,10 +646,11 @@ export default function GoalsView({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="goal-edit-target-date" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Target date (optional)
                     </label>
                     <input
+                      id="goal-edit-target-date"
                       type="date"
                       value={draft.targetDate}
                       onChange={(e) => setDraft({ ...draft, targetDate: e.target.value })}
@@ -655,10 +659,11 @@ export default function GoalsView({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                  <label htmlFor="goal-edit-status" className="block text-xs font-medium text-landing-text-secondary mb-1">
                     Status
                   </label>
                   <select
+                    id="goal-edit-status"
                     value={draft.status}
                     onChange={(e) => setDraft({ ...draft, status: e.target.value as GoalStatus })}
                     className="w-full px-2.5 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"

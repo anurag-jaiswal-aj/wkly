@@ -990,10 +990,11 @@ export default function ProjectsView({
               <form onSubmit={handleInstantiateTemplate} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-1">
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="project-tpl-name" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Project name
                     </label>
                     <input
+                      id="project-tpl-name"
                       type="text"
                       required
                       value={tplName}
@@ -1002,10 +1003,11 @@ export default function ProjectsView({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="project-tpl-start-date" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Start date
                     </label>
                     <input
+                      id="project-tpl-start-date"
                       type="date"
                       value={tplStartDate}
                       onChange={(e) => setTplStartDate(e.target.value)}
@@ -1013,10 +1015,11 @@ export default function ProjectsView({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="project-tpl-goal" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Goal (optional)
                     </label>
                     <select
+                      id="project-tpl-goal"
                       value={tplGoalId}
                       onChange={(e) => setTplGoalId(e.target.value)}
                       className="w-full px-2.5 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
@@ -1083,10 +1086,11 @@ export default function ProjectsView({
               </h2>
               <form onSubmit={handleSaveProject} className="space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                  <label htmlFor="project-edit-name" className="block text-xs font-medium text-landing-text-secondary mb-1">
                     Project name
                   </label>
                   <input
+                    id="project-edit-name"
                     type="text"
                     required
                     value={editing.name ?? ''}
@@ -1095,10 +1099,11 @@ export default function ProjectsView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                  <label htmlFor="project-edit-description" className="block text-xs font-medium text-landing-text-secondary mb-1">
                     Description
                   </label>
                   <textarea
+                    id="project-edit-description"
                     rows={2}
                     value={editing.description ?? ''}
                     onChange={(e) => setEditing({ ...editing, description: e.target.value })}
@@ -1107,10 +1112,11 @@ export default function ProjectsView({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="project-edit-start-date" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Start date
                     </label>
                     <input
+                      id="project-edit-start-date"
                       type="date"
                       value={editing.startDate ?? todayStr}
                       onChange={(e) => setEditing({ ...editing, startDate: e.target.value })}
@@ -1118,10 +1124,11 @@ export default function ProjectsView({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="project-edit-target-date" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Target date (optional)
                     </label>
                     <input
+                      id="project-edit-target-date"
                       type="date"
                       value={editing.targetDate ?? ''}
                       onChange={(e) => setEditing({ ...editing, targetDate: e.target.value })}
@@ -1131,10 +1138,11 @@ export default function ProjectsView({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="project-edit-status" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Status
                     </label>
                     <select
+                      id="project-edit-status"
                       value={editing.status ?? 'active'}
                       onChange={(e) => setEditing({ ...editing, status: e.target.value as ProjectStatus })}
                       className="w-full px-2.5 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
@@ -1145,10 +1153,11 @@ export default function ProjectsView({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    <label htmlFor="project-edit-goal" className="block text-xs font-medium text-landing-text-secondary mb-1">
                       Associated goal
                     </label>
                     <select
+                      id="project-edit-goal"
                       value={editing.goalId ?? ''}
                       onChange={(e) => setEditing({ ...editing, goalId: e.target.value || null })}
                       className="w-full px-2.5 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
