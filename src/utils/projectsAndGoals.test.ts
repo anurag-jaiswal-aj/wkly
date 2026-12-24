@@ -367,3 +367,27 @@ console.log('[PASS] 7. Task dependencies, cycle rejection, unblocking, and proje
   )
   console.log('[PASS] 8. Offline temporary task ID remapping preserves project & dependency links')
 }
+
+// 9. M250: assignTaskToProject assigns and clears project association cleanly
+{
+  let pg = createEmptyProjectsGoalsState()
+  const proj = upsertProject(pg, {
+    id: 'proj-m250',
+    name: 'M250 Project',
+    description: '',
+    status: 'active',
+    swatch: 'ink',
+    startDate: '2026-12-20',
+    targetDate: null,
+    goalId: null,
+    milestones: [],
+    createdAt: '2026-12-20T00:00:00Z',
+    updatedAt: '2026-12-20T00:00:00Z',
+  })
+  pg = proj
+  pg = assignTaskToProject(pg, 'task-new-1', 'proj-m250')
+  assertEqual(pg.taskProjectMap['task-new-1'], 'proj-m250', 'Assigns project on task creation')
+  pg = assignTaskToProject(pg, 'task-new-1', null)
+  assertEqual(pg.taskProjectMap['task-new-1'], undefined, 'Clears project association when null')
+  console.log('[PASS] 9. M250: assignTaskToProject assigns and clears project association cleanly')
+}

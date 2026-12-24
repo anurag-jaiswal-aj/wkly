@@ -363,17 +363,6 @@ export default function GoalsView({
                 Add
               </Button>
             </form>
-            {knowledgeState && onChangeKnowledgeState && (
-              <div className="mb-4">
-                <ContextualNotesSection
-                  entityType="goal"
-                  entityId={activeGoal.id}
-                  knowledgeState={knowledgeState}
-                  onChangeKnowledgeState={onChangeKnowledgeState}
-                  onOpenNote={(noteId) => onOpenKnowledgeNote?.(noteId)}
-                />
-              </div>
-            )}
             {activeGoal.milestones.length === 0 ? (
               <p className="text-xs text-landing-text-secondary">No milestones added yet.</p>
             ) : (
@@ -419,6 +408,18 @@ export default function GoalsView({
               </ul>
             )}
           </Card>
+
+          {knowledgeState && onChangeKnowledgeState && (
+            <Card className="p-4">
+              <ContextualNotesSection
+                entityType="goal"
+                entityId={activeGoal.id}
+                knowledgeState={knowledgeState}
+                onChangeKnowledgeState={onChangeKnowledgeState}
+                onOpenNote={(noteId) => onOpenKnowledgeNote?.(noteId)}
+              />
+            </Card>
+          )}
 
           {/* Next Actionable Tasks */}
           <div className="grid grid-cols-1 gap-4">

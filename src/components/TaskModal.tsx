@@ -534,7 +534,7 @@ export default function TaskModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
           transition={{ type: 'spring', duration: 0.3 }}
-          className="relative w-full max-w-md bg-landing-card border border-landing-border-strong rounded-landing-window shadow-landing-elevated p-4 sm:p-6 pb-8 z-10 max-h-[90vh] overflow-y-auto"
+          className="relative w-full max-w-md bg-landing-card border border-landing-border-strong rounded-landing-window shadow-landing-elevated p-4 sm:p-6 pb-12 z-10 max-h-[90vh] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="task-modal-title"
@@ -828,8 +828,8 @@ export default function TaskModal({
               )}
             </div>
 
-            {/* Optional Project Association (existing tasks only; preserves task record & ID) */}
-            {onProjectChange && projects.length > 0 && (
+            {/* Optional Project Association */}
+            {projects.length > 0 && (
               <div>
                 <label htmlFor="task-project-select" className="block text-sm font-medium mb-1.5">
                   Project <span className="text-gray-400 font-normal">(optional)</span>
@@ -840,7 +840,7 @@ export default function TaskModal({
                   onChange={(e) => {
                     const nextId = e.target.value || null
                     setSelectedProjectId(nextId)
-                    onProjectChange(nextId)
+                    onProjectChange?.(nextId)
                   }}
                   aria-label="Assign task to project"
                   className="w-full px-3 py-2 text-sm rounded-landing-control bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-landing-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"

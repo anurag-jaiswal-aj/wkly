@@ -223,8 +223,10 @@ export default function CommandCenterModal({
     }
   }
 
+  const Wrapper = isPage ? 'main' : 'div'
+
   return (
-    <div
+    <Wrapper
       ref={dialogRef}
       role={isPage ? undefined : 'dialog'}
       aria-modal={isPage ? undefined : true}
@@ -1109,9 +1111,22 @@ export default function CommandCenterModal({
 
           {/* Today's Focus List */}
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider font-landing-mono text-landing-text-tertiary mb-2">
-              Today&apos;s Open Tasks ({data.todayOpen.length})
-            </h3>
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider font-landing-mono text-landing-text-tertiary">
+                Open Tasks ({data.todayOpen.length})
+              </h3>
+              {data.todayOpen.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose()
+                  }}
+                  className="text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary underline"
+                >
+                  View All
+                </button>
+              )}
+            </div>
             {data.todayOpen.length === 0 ? (
               <Card variant="inset" padding="md" className="text-center text-xs text-landing-text-secondary">
                 No open tasks scheduled for today.
@@ -1162,6 +1177,6 @@ export default function CommandCenterModal({
 
         </div>
       </div>
-    </div>
+    </Wrapper>
   )
 }

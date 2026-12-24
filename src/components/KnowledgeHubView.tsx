@@ -29,6 +29,7 @@ interface KnowledgeHubViewProps {
   onNavigateProject?: (projectId: string) => void
   onNavigateGoal?: (goalId: string) => void
   onOpenQuickCapture?: () => void
+  onCreateTaskFromNote?: (note: KnowledgeNote) => void
 }
 
 function renderSimpleMarkdown(md: string): string {
@@ -102,6 +103,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
   onNavigateProject,
   onNavigateGoal,
   onOpenQuickCapture,
+  onCreateTaskFromNote,
 }) => {
   const [viewFilter, setViewFilter] = useState<KnowledgeViewFilter>('all')
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null)
@@ -704,6 +706,16 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
                         </option>
                       ))}
                     </select>
+                    {onCreateTaskFromNote && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateTaskFromNote(activeNote)}
+                        data-testid="knowledge-create-task-btn"
+                        className="w-full rounded border border-zinc-200 px-2 py-1 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      >
+                        + Create Task from Note
+                      </button>
+                    )}
                     {activeNote.linkedTaskIds.map((tid) => {
                       const t = taskMap.get(tid)
                       return (
@@ -747,6 +759,16 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
                         </option>
                       ))}
                     </select>
+                    {onCreateTaskFromNote && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateTaskFromNote(activeNote)}
+                        data-testid="knowledge-create-task-btn"
+                        className="w-full rounded border border-zinc-200 px-2 py-1 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      >
+                        + Create Task from Note
+                      </button>
+                    )}
                     {activeNote.linkedProjectIds.map((pid) => {
                       const p = projectMap.get(pid)
                       return (
@@ -790,6 +812,16 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
                         </option>
                       ))}
                     </select>
+                    {onCreateTaskFromNote && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateTaskFromNote(activeNote)}
+                        data-testid="knowledge-create-task-btn"
+                        className="w-full rounded border border-zinc-200 px-2 py-1 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      >
+                        + Create Task from Note
+                      </button>
+                    )}
                     {activeNote.linkedGoalIds.map((gid) => {
                       const g = goalMap.get(gid)
                       return (

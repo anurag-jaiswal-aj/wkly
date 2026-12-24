@@ -255,7 +255,7 @@ export default function ProjectsView({
   }
 
   // Dedicated Project Workspace View
-  if (activeProject && !editing) {
+  if (activeProject) {
     const progress = computeProjectProgress(activeProject, dedupedTasks, state.taskProjectMap, todayStr)
     const linkedTasks = getTasksForProject(activeProject.id, dedupedTasks, state.taskProjectMap)
     const remainingTasks = linkedTasks.filter((t) => !t.completed)
@@ -579,25 +579,19 @@ export default function ProjectsView({
 
             {knowledgeState && onChangeKnowledgeState && (
               <div className="space-y-2">
-                {onOpenQuickCapture && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenQuickCapture(activeProject.id)}
-                    data-testid="project-quick-capture-btn"
-                    className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-                  >
-                    + Quick Capture Note
-                  </button>
-                )}
-                <ContextualNotesSection
-                  entityType="project"
-                  entityId={activeProject.id}
-                  knowledgeState={knowledgeState}
-                  onChangeKnowledgeState={onChangeKnowledgeState}
-                  onOpenNote={(noteId) => {
-                    onOpenKnowledgeNote?.(noteId)
-                  }}
-                />
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-landing-text-primary">Project Tasks</h2>
+                  {onOpenQuickCapture && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenQuickCapture(activeProject.id)}
+                      data-testid="project-quick-capture-btn"
+                      className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                    >
+                      + Quick Capture Note
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -791,7 +785,151 @@ export default function ProjectsView({
               </div>
             )}
           </Card>
+
+          {knowledgeState && onChangeKnowledgeState && (
+            <Card className="p-4">
+              <ContextualNotesSection
+                entityType="project"
+                entityId={activeProject.id}
+                knowledgeState={knowledgeState}
+                onChangeKnowledgeState={onChangeKnowledgeState}
+                onOpenNote={(noteId) => {
+                  onOpenKnowledgeNote?.(noteId)
+                }}
+              />
+            </Card>
+          )}
         </div>
+
+        {/* Create / Edit Project Modal */}
+        {editing && (
+          <div
+            ref={projectEditorRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="project-editor-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto"
+          >
+            <Card className="w-full max-w-lg p-5 space-y-4">
+              <h2 id="project-editor-title" className="text-base font-semibold text-landing-text-primary">
+                {editing.id ? 'Edit Project' : 'New Project'}
+              </h2>
+              <form onSubmit={handleSaveProject} className="space-y-3">
+                <div>
+                  <label htmlFor="project-edit-name" className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    Project name
+                  </label>
+                  <input
+                    id="project-edit-name"
+                    type="text"
+                    required
+                    value={editing.name ?? ''}
+                    onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                    className="w-full px-3 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="project-edit-description" className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    Description
+                  </label>
+                  <textarea
+                    id="project-edit-description"
+                    rows={2}
+                    value={editing.description ?? ''}
+                    onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                    className="w-full px-3 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="project-edit-start-date" className="block text-xs font-medium text-landing-text-secondary mb-1">
+                      Start date
+                    </label>
+                    <input
+                      id="project-edit-start-date"
+                      type="date"
+                      value={editing.startDate ?? todayStr}
+                      onChange={(e) => setEditing({ ...editing, startDate: e.target.value })}
+                      className="w-full px-2.5 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="project-edit-target-date" className="block text-xs font-medium text-landing-text-secondary mb-1">
+                      Target date (optional)
+                    </label>
+                    <input
+                      id="project-edit-target-date"
+                      type="date"
+                      value={editing.targetDate ?? ''}
+                      onChange={(e) => setEditing({ ...editing, targetDate: e.target.value })}
+                      className="w-full px-2.5 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="project-edit-status" className="block text-xs font-medium text-landing-text-secondary mb-1">
+                      Status
+                    </label>
+                    <select
+                      id="project-edit-status"
+                      value={editing.status ?? 'active'}
+                      onChange={(e) => setEditing({ ...editing, status: e.target.value as ProjectStatus })}
+                      className="w-full px-2.5 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
+                    >
+                      {(Object.keys(PROJECT_STATUS_LABELS) as ProjectStatus[]).map((s) => (
+                        <option key={s} value={s}>{PROJECT_STATUS_LABELS[s]}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="project-edit-goal" className="block text-xs font-medium text-landing-text-secondary mb-1">
+                      Associated goal
+                    </label>
+                    <select
+                      id="project-edit-goal"
+                      value={editing.goalId ?? ''}
+                      onChange={(e) => setEditing({ ...editing, goalId: e.target.value || null })}
+                      className="w-full px-2.5 py-1.5 text-sm rounded-landing-control bg-landing-inset border border-landing-border-subtle text-landing-text-primary"
+                    >
+                      <option value="">None</option>
+                      {state.goals.map((g) => (
+                        <option key={g.id} value={g.id}>{g.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <span className="block text-xs font-medium text-landing-text-secondary mb-1">
+                    Identifier
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {PROJECT_SWATCHES.map((sw) => (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        aria-label={sw.label}
+                        aria-pressed={(editing.swatch ?? 'ink') === sw.id}
+                        onClick={() => setEditing({ ...editing, swatch: sw.id })}
+                        className={`w-6 h-6 rounded-full border-2 ${
+                          (editing.swatch ?? 'ink') === sw.id ? 'border-black dark:border-white scale-110' : 'border-transparent'
+                        } ${sw.className}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(null)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm">
+                    {editing.id ? 'Save Changes' : 'Create Project'}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </div>
+        )}
 
         {/* Confirm Safe Delete Dialog */}
         {confirmDeleteId && (

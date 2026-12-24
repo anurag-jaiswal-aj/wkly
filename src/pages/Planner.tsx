@@ -75,6 +75,7 @@ import { QuickCaptureNoteModal } from '@/components/QuickCaptureNoteModal'
 import {
   KNOWLEDGE_SYNC_CHANNEL,
   KNOWLEDGE_UPDATED_EVENT,
+  linkNoteToEntity,
   loadKnowledgeHubState,
   migrateLegacyKnowledgeHub,
   saveKnowledgeHubState,
@@ -516,6 +517,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const { tags: allTags, deletedTagIds, loading: tagsLoading, hasLoaded: tagsHasLoaded, error: tagsError } = useTags()
 
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const pendingNoteLinkIdRef = useRef<string | null>(null)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [defaultDate, setDefaultDate] = useState<string>('')
   const [defaultTime, setDefaultTime] = useState<string | undefined>(undefined)
@@ -1031,6 +1033,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         const createdId = result.data?.id
         if (createdId && projectId) {
           setProjectsGoalsState((prev) => assignTaskToProject(prev, createdId, projectId))
+        }
+        if (createdId && pendingNoteLinkIdRef.current) {
+          handleKnowledgeStateChange(
+            linkNoteToEntity(knowledgeState, pendingNoteLinkIdRef.current, 'task', createdId)
+          )
+          pendingNoteLinkIdRef.current = null
         }
 
         toast.showSuccess('Task created successfully')
@@ -2165,6 +2173,11 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                     setQuickCaptureProjectId(null)
                     setQuickCaptureOpen(true)
                   }}
+                  onCreateTaskFromNote={(note) => {
+                    pendingNoteLinkIdRef.current = note.id
+                    setEditingTask(null)
+                    setIsModalOpen(true)
+                  }}
                 />
               </div>
             )}
@@ -2702,6 +2715,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                   setIsModalOpen(false)
                   setEditingTask(null)
                   setDefaultDate('')
+                  pendingNoteLinkIdRef.current = null
                 }}
                 onSave={handleSaveTask}
                 onSaveAsTemplate={(tplTask) => {
@@ -2724,6 +2738,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                   setIsModalOpen(false)
                   setEditingTask(null)
                   setDefaultDate('')
+                  pendingNoteLinkIdRef.current = null
                   setFocusTaskId(taskId)
                   navigate('/focus')
                 }}

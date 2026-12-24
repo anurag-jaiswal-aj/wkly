@@ -419,3 +419,12 @@ test('durable workspace outbox persists across reload, retains failures, and iso
   acknowledgeDurableWorkspaceMutation('user-1', 'knowledge_hub', mockStorage)
   assert(loadDurableWorkspaceOutbox('user-1', mockStorage).length === 0, 'acknowledged entry cleared')
 })
+
+test('M250: linkNoteToEntity links created task to originating note without duplicates', () => {
+  const base = { schemaVersion: 1 as const, notes: [], collections: [] }
+  const { state: s1, note } = createNote(base, { title: 'Spec Note', content: 'Details' })
+  const s2 = linkNoteToEntity(s1, note.id, 'task', 'task-m250-1')
+  const s3 = linkNoteToEntity(s2, note.id, 'task', 'task-m250-1')
+  const linked = s3.notes.find((n) => n.id === note.id)!
+  assert(linked.linkedTaskIds.length === 1 && linked.linkedTaskIds[0] === 'task-m250-1', 'no duplicate task links')
+})
