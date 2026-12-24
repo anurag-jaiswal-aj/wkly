@@ -54,6 +54,11 @@ import {
   sanitizeHabitsRoutinesState,
   type HabitsRoutinesState,
 } from './habitsAndRoutines'
+import {
+  loadKnowledgeHubState,
+  saveKnowledgeHubState,
+  type KnowledgeHubState,
+} from './knowledgeHub'
 
 export const BACKUP_FORMAT = 'wkly-personal-backup' as const
 export const BACKUP_SCHEMA_VERSION = 2 as const
@@ -71,6 +76,7 @@ export type BackupCategory =
   | 'workPreferences'
   | 'projectsAndGoals'
   | 'habitsAndRoutines'
+  | 'knowledgeHub'
   | 'homeSections'
   | 'savedViews'
 
@@ -94,6 +100,7 @@ export interface PersonalBackupV1 {
     workPreferences?: WorkPreferences
     projectsAndGoals?: ProjectsGoalsState
     habitsAndRoutines?: HabitsRoutinesState
+    knowledgeHub?: KnowledgeHubState
     homeSections?: Record<string, boolean>
     savedViews?: unknown[]
   }
@@ -243,6 +250,10 @@ export function exportPersonalBackup(
     if (habitsAndRoutines !== undefined) {
       categories.push('habitsAndRoutines')
     }
+    const knowledgeHub = uid ? loadKnowledgeHubState(storage, uid) : undefined
+    if (knowledgeHub && (knowledgeHub.notes.length > 0 || knowledgeHub.collections.length > 0)) {
+      categories.push('knowledgeHub')
+    }
 
     const backup: PersonalBackupV1 = {
       format: BACKUP_FORMAT,
@@ -258,6 +269,9 @@ export function exportPersonalBackup(
         focusHistory,
         dismissedCalibrations,
         taskTemplates,
+        ...(knowledgeHub && (knowledgeHub.notes.length > 0 || knowledgeHub.collections.length > 0)
+          ? { knowledgeHub }
+          : {}),
         timeBlocks,
         ...(workPreferences !== undefined ? { workPreferences } : {}),
         ...(projectsAndGoals !== undefined ? { projectsAndGoals } : {}),
@@ -732,6 +746,10 @@ export function applyPersonalBackup(
         const sanitizedPg = sanitizeProjectsGoalsState(backup.data.projectsAndGoals).state
         storage.setItem(projectsGoalsKey, JSON.stringify(sanitizedPg))
       }
+      if (backup.data.knowledgeHub !== undefined && activeUid) {
+        saveKnowledgeHubState(storage, activeUid, backup.data.knowledgeHub)
+      }
+
       if (backup.data.habitsAndRoutines !== undefined && habitsRoutinesKey) {
         const sanitizedHr = sanitizeHabitsRoutinesState(backup.data.habitsAndRoutines).state
         storage.setItem(habitsRoutinesKey, JSON.stringify(sanitizedHr))
@@ -900,6 +918,10 @@ export function applyPersonalBackup(
             taskDependencies: mergedTaskDependencies,
           })
         )
+      }
+
+      if (backup.data.knowledgeHub !== undefined && activeUid) {
+        saveKnowledgeHubState(storage, activeUid, backup.data.knowledgeHub)
       }
 
       if (backup.data.habitsAndRoutines !== undefined && habitsRoutinesKey) {

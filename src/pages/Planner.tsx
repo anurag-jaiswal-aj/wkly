@@ -71,10 +71,12 @@ import { DEMO_USER_ID, loadDemoTasks } from '@/lib/demoMode'
 import { getWorkPreferencesStorageKey, loadWorkPreferences, saveWorkPreferences, type WorkPreferences } from '@/utils/workPreferences'
 import { NotificationCenterModal } from '@/components/NotificationCenterModal'
 import { KnowledgeHubView } from '@/components/KnowledgeHubView'
+import { QuickCaptureNoteModal } from '@/components/QuickCaptureNoteModal'
 import {
   KNOWLEDGE_SYNC_CHANNEL,
   KNOWLEDGE_UPDATED_EVENT,
   loadKnowledgeHubState,
+  migrateLegacyKnowledgeHub,
   saveKnowledgeHubState,
   type KnowledgeHubState,
 } from '@/utils/knowledgeHub'
@@ -221,13 +223,15 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const toast = useToast()
   const { showNotification, permission: browserNotificationPermission, isSupported: isBrowserNotificationSupported, requestPermission: requestBrowserNotificationPermission } = useNotifications()
   const [notificationCenterOpen, setNotificationCenterOpen] = useState(false)
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false)
   const [, setWorkPrefsTick] = useState(0)
   const [knowledgeState, setKnowledgeState] = useState<KnowledgeHubState>(() =>
     loadKnowledgeHubState(typeof window !== 'undefined' ? window.localStorage : null, user?.id)
   )
-  const [initialKnowledgeNoteId] = useState<string | null>(null)
+  const [initialKnowledgeNoteId, setInitialKnowledgeNoteId] = useState<string | null>(null)
 
   useEffect(() => {
+    migrateLegacyKnowledgeHub(window.localStorage, user?.id)
     setKnowledgeState(loadKnowledgeHubState(window.localStorage, user?.id))
   }, [user?.id])
 
@@ -1751,6 +1755,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         onNavigate={handleShellNavigate}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         onOpenNotifications={() => setNotificationCenterOpen(true)}
+      onOpenQuickCapture={() => setQuickCaptureOpen(true)}
       unreadNotificationCount={
         generateNotifications({
           tasks: reminderTasks,
@@ -2071,6 +2076,15 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                 )}
                 <ProjectsView
                   state={projectsGoalsState}
+                  knowledgeState={knowledgeState}
+                  onChangeKnowledgeState={(next) => {
+                    saveKnowledgeHubState(window.localStorage, user?.id, next)
+                    setKnowledgeState(next)
+                  }}
+                  onOpenKnowledgeNote={(noteId) => {
+                    setInitialKnowledgeNoteId(noteId)
+                    navigate('/knowledge')
+                  }}
                   initialProjectId={focusedProjectId ?? (filterProject && filterProject !== '__unassigned__' ? filterProject : null)}
                   onMoveToToday={handleMoveToToday}
                   onEditTask={handleTaskEdit}
@@ -2623,7 +2637,20 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             </Suspense>
           )}
         </div>
-      </AppShell>
+      <QuickCaptureNoteModal
+      isOpen={quickCaptureOpen}
+      onClose={() => setQuickCaptureOpen(false)}
+      state={knowledgeState}
+      onChangeState={(next) => {
+        saveKnowledgeHubState(window.localStorage, user?.id, next)
+        setKnowledgeState(next)
+      }}
+      tasks={reminderTasks}
+      projects={projectsGoalsState.projects}
+      goals={projectsGoalsState.goals}
+      onCreated={() => toast.showSuccess('Note saved to Knowledge Hub')}
+    />
+    </AppShell>
     )
   }
 
@@ -2633,6 +2660,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       onNavigate={handleShellNavigate}
       onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       onOpenNotifications={() => setNotificationCenterOpen(true)}
+      onOpenQuickCapture={() => setQuickCaptureOpen(true)}
       unreadNotificationCount={
         generateNotifications({
           tasks: reminderTasks,
@@ -4344,6 +4372,19 @@ export default function Planner({ destination = 'planner' }: { destination?: App
           await toggleTaskComplete(taskId, !targetTask.completed)
         }
       }}
+    />
+    <QuickCaptureNoteModal
+      isOpen={quickCaptureOpen}
+      onClose={() => setQuickCaptureOpen(false)}
+      state={knowledgeState}
+      onChangeState={(next) => {
+        saveKnowledgeHubState(window.localStorage, user?.id, next)
+        setKnowledgeState(next)
+      }}
+      tasks={reminderTasks}
+      projects={projectsGoalsState.projects}
+      goals={projectsGoalsState.goals}
+      onCreated={() => toast.showSuccess('Note saved to Knowledge Hub')}
     />
     </AppShell>
   )

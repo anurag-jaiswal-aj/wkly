@@ -28,6 +28,8 @@ import {
   upsertProject,
 } from '@/utils/projectsAndGoals'
 import { Button, Card, Checkbox, IconButton } from './ui'
+import { ContextualNotesSection } from './ContextualNotesSection'
+import type { KnowledgeHubState } from '@/utils/knowledgeHub'
 
 interface ProjectsViewProps {
   state: ProjectsGoalsState
@@ -41,6 +43,9 @@ interface ProjectsViewProps {
   onMoveToToday?: (task: Task) => void
   onEditTask?: (task: Task) => void
   initialProjectId?: string | null
+  knowledgeState?: KnowledgeHubState
+  onChangeKnowledgeState?: (next: KnowledgeHubState) => void
+  onOpenKnowledgeNote?: (noteId: string) => void
 }
 
 export default function ProjectsView({
@@ -55,6 +60,9 @@ export default function ProjectsView({
   onMoveToToday,
   onEditTask,
   initialProjectId = null,
+  knowledgeState,
+  onChangeKnowledgeState,
+  onOpenKnowledgeNote,
 }: ProjectsViewProps) {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialProjectId)
   useEffect(() => {
@@ -561,6 +569,18 @@ export default function ProjectsView({
                   Link Task
                 </Button>
               </div>
+            )}
+
+            {knowledgeState && onChangeKnowledgeState && (
+              <ContextualNotesSection
+                entityType="project"
+                entityId={activeProject.id}
+                knowledgeState={knowledgeState}
+                onChangeKnowledgeState={onChangeKnowledgeState}
+                onOpenNote={(noteId) => {
+                  onOpenKnowledgeNote?.(noteId)
+                }}
+              />
             )}
 
             {(() => {

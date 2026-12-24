@@ -152,3 +152,102 @@ test('user-scoped persistence isolation', () => {
   assert(loadKnowledgeHubState(mockStorage, 'user-a').notes.length === 1, 'user A loaded')
   assert(loadKnowledgeHubState(mockStorage, 'user-b').notes.length === 0, 'user B isolated')
 })
+
+import { migrateLegacyKnowledgeHub } from './knowledgeHub'
+import { applyPersonalBackup, exportPersonalBackup } from './personalBackup'
+
+test('M237 legacy migration is idempotent and normalizes data', () => {
+  const store = new Map<string, string>()
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v)
+    },
+    removeItem: (k: string) => {
+      store.delete(k)
+    },
+    get length() {
+      return store.size
+    },
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+  }
+
+  store.set(
+    getKnowledgeHubStorageKey('user-m'),
+    JSON.stringify({
+      schemaVersion: 1,
+      notes: [
+        {
+          id: 'n1',
+          title: '  Legacy Note  ',
+          content: 'Body',
+          collectionId: null,
+          tags: ['React', 'react'],
+          pinned: false,
+          archived: false,
+          linkedTaskIds: ['t1', 't1'],
+          linkedProjectIds: [],
+          linkedGoalIds: [],
+          version: 1,
+          createdAt: '2026-12-24T00:00:00.000Z',
+          updatedAt: '2026-12-24T00:00:00.000Z',
+        },
+      ],
+      collections: [],
+    })
+  )
+
+  const first = migrateLegacyKnowledgeHub(mockStorage, 'user-m')
+  assert(first.migrated === true && first.noteCount === 1, 'first migration runs')
+
+  const loaded = loadKnowledgeHubState(mockStorage, 'user-m')
+  assert(loaded.notes[0].title === 'Legacy Note', 'title trimmed')
+  assert(loaded.notes[0].tags.length === 1, 'tags deduplicated')
+  assert(loaded.notes[0].linkedTaskIds.length === 1, 'links deduplicated')
+
+  const second = migrateLegacyKnowledgeHub(mockStorage, 'user-m')
+  assert(second.migrated === false, 'second migration is idempotent no-op')
+})
+
+test('backup export and restore preserves Knowledge Hub notes, collections, and links', () => {
+  const store = new Map<string, string>()
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v)
+    },
+    removeItem: (k: string) => {
+      store.delete(k)
+    },
+    get length() {
+      return store.size
+    },
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+  }
+
+  let kh = createEmptyKnowledgeHubState()
+  const col = createCollection(kh, 'Architecture')
+  kh = col.state
+  kh = createNote(kh, {
+    title: 'Sync Design',
+    content: 'Details',
+    collectionId: col.collection.id,
+    tags: ['sync'],
+    linkedProjectIds: ['proj-1'],
+  }).state
+  saveKnowledgeHubState(mockStorage, 'user-1', kh)
+
+  const exported = exportPersonalBackup(mockStorage, 'user-1')
+  assert(exported.ok === true && exported.backup, 'export succeeded')
+  assert(exported.backup.categories.includes('knowledgeHub'), 'knowledgeHub category included')
+  assert(exported.backup.data.knowledgeHub?.notes.length === 1, 'note exported')
+
+  // Clear and restore
+  store.clear()
+  const restored = applyPersonalBackup(mockStorage, exported.backup, 'user-1', 'replace')
+  assert(restored.ok === true, 'restore succeeded')
+  const loaded = loadKnowledgeHubState(mockStorage, 'user-1')
+  assert(loaded.notes.length === 1 && loaded.notes[0].title === 'Sync Design', 'note restored')
+  assert(loaded.collections.length === 1 && loaded.collections[0].name === 'Architecture', 'collection restored')
+  assert(loaded.notes[0].linkedProjectIds[0] === 'proj-1', 'project link restored')
+})

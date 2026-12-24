@@ -23,6 +23,7 @@ interface AppShellProps {
   onNavigate?: (destination: AppNavDestination) => void
   onOpenCommandPalette?: () => void
   onOpenNotifications?: () => void
+  onOpenQuickCapture?: () => void
   unreadNotificationCount?: number
   inboxCount?: number
   overdueCount?: number
@@ -64,6 +65,7 @@ export default function AppShell({
   onNavigate,
   onOpenCommandPalette,
   onOpenNotifications,
+  onOpenQuickCapture,
   unreadNotificationCount = 0,
   inboxCount = 0,
   overdueCount = 0,
@@ -154,6 +156,35 @@ export default function AppShell({
         </div>
 
         <nav className="flex-1 flex flex-col gap-1" aria-label="Workspace destinations">
+          {onOpenQuickCapture && (
+            <button
+              type="button"
+              onClick={onOpenQuickCapture}
+              title="Quick Capture Note"
+              aria-label="Quick Capture Note"
+              data-testid="open-quick-capture-btn"
+              className="mb-1 w-full flex items-center justify-center 2xl:justify-between gap-2 px-2 2xl:px-2.5 py-2 rounded-landing-control border border-landing-border-subtle bg-landing-inset/70 text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary hover:border-landing-border-default transition-colors"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
+                <span className="hidden 2xl:inline truncate">Quick Note</span>
+              </span>
+            </button>
+          )}
           {onOpenNotifications && (
             <button
               type="button"
@@ -341,7 +372,36 @@ export default function AppShell({
               aria-label="Additional destinations"
               className="absolute bottom-14 right-1 w-44 rounded-landing-control border border-landing-border-strong bg-white dark:bg-zinc-950 shadow-landing-elevated p-1 flex flex-col gap-0.5 z-40"
             >
-              {onOpenNotifications && (
+              {onOpenQuickCapture && (
+            <button
+              type="button"
+              onClick={onOpenQuickCapture}
+              title="Quick Capture Note"
+              aria-label="Quick Capture Note"
+              data-testid="open-quick-capture-btn"
+              className="mb-1 w-full flex items-center justify-center 2xl:justify-between gap-2 px-2 2xl:px-2.5 py-2 rounded-landing-control border border-landing-border-subtle bg-landing-inset/70 text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary hover:border-landing-border-default transition-colors"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
+                <span className="hidden 2xl:inline truncate">Quick Note</span>
+              </span>
+            </button>
+          )}
+          {onOpenNotifications && (
                 <button
                   type="button"
                   role="menuitem"
