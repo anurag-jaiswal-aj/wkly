@@ -23,120 +23,110 @@ ALTER TABLE public.user_workspace_state
     )
   );
 
+DROP FUNCTION IF EXISTS public.upsert_workspace_state(text, text, jsonb, integer, integer, text);
+
 CREATE OR REPLACE FUNCTION public.upsert_workspace_state(
-  p_category text,
-  p_scope_key text DEFAULT '',
-  p_data jsonb DEFAULT '{}'::jsonb,
-  p_expected_version integer DEFAULT NULL,
-  p_schema_version integer DEFAULT 1,
-  p_mutation_id text DEFAULT NULL
-)
-RETURNS TABLE (
-  category text,
-  scope_key text,
-  data jsonb,
-  version integer,
-  schema_version integer,
-  updated_at timestamptz,
-  conflict boolean
-)
+  p_category TEXT,
+  p_data JSONB,
+  p_schema_version INTEGER DEFAULT 1,
+  p_expected_version BIGINT DEFAULT 0,
+  p_mutation_id TEXT DEFAULT NULL
+) RETURNS public.user_workspace_state
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_user_id uuid := auth.uid();
-  v_scope text := COALESCE(p_scope_key, '');
-  v_existing public.user_workspace_state%ROWTYPE;
-  v_payload_bytes integer;
-  v_total_bytes integer;
+  v_user_id UUID := auth.uid();
+  v_existing public.user_workspace_state;
+  v_result public.user_workspace_state;
+  v_mutation_id TEXT := NULLIF(btrim(COALESCE(p_mutation_id, '')), '');
+  v_existing_log RECORD;
+  v_data_bytes INTEGER;
+  v_total_bytes BIGINT;
 BEGIN
   IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000';
   END IF;
 
   IF p_category IS NULL OR p_category NOT IN (
-    'work_preferences',
-    'home_sections',
-    'onboarding_state',
-    'dismissed_calibrations',
-    'inbox_triage',
-    'task_templates',
-    'task_estimates',
-    'projects_goals',
-    'habits_routines_defs',
-    'saved_views',
-    'daily_plans',
-    'daily_capacities',
+    'work_preferences', 'home_sections', 'onboarding_state', 'dismissed_calibrations',
+    'inbox_triage', 'task_templates', 'task_estimates', 'projects_goals',
+    'habits_routines_defs', 'saved_views', 'daily_plans', 'daily_capacities',
     'knowledge_hub'
   ) THEN
     RAISE EXCEPTION 'Invalid workspace category: %', COALESCE(p_category, '<null>') USING ERRCODE = '22023';
   END IF;
 
   IF p_data IS NULL OR jsonb_typeof(p_data) NOT IN ('object', 'array') THEN
-    RAISE EXCEPTION 'Workspace payload must be a JSON object or array' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'Workspace data must be a JSON object or array' USING ERRCODE = '22023';
   END IF;
 
   IF p_data::text ~ '"(__proto__|constructor|prototype)"\s*:' THEN
     RAISE EXCEPTION 'Unsafe key in workspace payload' USING ERRCODE = '22023';
   END IF;
 
-  v_payload_bytes := octet_length(p_data::text);
-  IF v_payload_bytes > 524288 THEN
+  v_data_bytes := octet_length(p_data::text);
+  IF v_data_bytes > 524288 THEN
     RAISE EXCEPTION 'Workspace category payload exceeds 512 KB limit' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_mutation_id IS NOT NULL THEN
+    SELECT * INTO v_existing_log
+    FROM public.workspace_client_mutations
+    WHERE user_id = v_user_id
+      AND mutation_id = v_mutation_id;
+    IF FOUND THEN
+      SELECT * INTO v_result
+      FROM public.user_workspace_state
+      WHERE user_id = v_user_id
+        AND category = p_category;
+      RETURN v_result;
+    END IF;
   END IF;
 
   SELECT COALESCE(SUM(octet_length(uws.data::text)), 0)
   INTO v_total_bytes
   FROM public.user_workspace_state uws
   WHERE uws.user_id = v_user_id
-    AND NOT (uws.category = p_category AND uws.scope_key = v_scope);
+    AND uws.category <> p_category;
 
-  IF v_total_bytes + v_payload_bytes > 5242880 THEN
+  IF v_total_bytes + v_data_bytes > 5242880 THEN
     RAISE EXCEPTION 'Total workspace state exceeds 5 MB limit' USING ERRCODE = '22023';
   END IF;
 
-  SELECT *
-  INTO v_existing
-  FROM public.user_workspace_state uws
-  WHERE uws.user_id = v_user_id
-    AND uws.category = p_category
-    AND uws.scope_key = v_scope
+  SELECT * INTO v_existing
+  FROM public.user_workspace_state
+  WHERE user_id = v_user_id
+    AND category = p_category
   FOR UPDATE;
 
   IF FOUND THEN
-    IF p_mutation_id IS NOT NULL AND v_existing.last_mutation_id = p_mutation_id THEN
-      RETURN QUERY
-      SELECT v_existing.category, v_existing.scope_key, v_existing.data, v_existing.version, v_existing.schema_version, v_existing.updated_at, false;
-      RETURN;
-    END IF;
-
     IF p_expected_version IS NOT NULL AND v_existing.version <> p_expected_version THEN
-      RETURN QUERY
-      SELECT v_existing.category, v_existing.scope_key, v_existing.data, v_existing.version, v_existing.schema_version, v_existing.updated_at, true;
-      RETURN;
+      RAISE EXCEPTION 'Version conflict: expected %, actual %', p_expected_version, v_existing.version USING ERRCODE = 'PT409';
     END IF;
 
-    UPDATE public.user_workspace_state uws
+    UPDATE public.user_workspace_state
     SET data = p_data,
         version = v_existing.version + 1,
-        schema_version = COALESCE(p_schema_version, v_existing.schema_version),
-        last_mutation_id = p_mutation_id,
+        schema_version = GREATEST(v_existing.schema_version, COALESCE(p_schema_version, v_existing.schema_version)),
+        deleted_at = NULL,
         updated_at = now()
-    WHERE uws.id = v_existing.id
-    RETURNING uws.category, uws.scope_key, uws.data, uws.version, uws.schema_version, uws.updated_at, false
-    INTO category, scope_key, data, version, schema_version, updated_at, conflict;
-
-    RETURN NEXT;
-    RETURN;
+    WHERE id = v_existing.id
+    RETURNING * INTO v_result;
+  ELSE
+    INSERT INTO public.user_workspace_state (user_id, category, data, version, schema_version)
+    VALUES (v_user_id, p_category, p_data, 1, COALESCE(p_schema_version, 1))
+    RETURNING * INTO v_result;
   END IF;
 
-  INSERT INTO public.user_workspace_state (user_id, category, scope_key, data, version, schema_version, last_mutation_id)
-  VALUES (v_user_id, p_category, v_scope, p_data, 1, COALESCE(p_schema_version, 1), p_mutation_id)
-  RETURNING user_workspace_state.category, user_workspace_state.scope_key, user_workspace_state.data, user_workspace_state.version, user_workspace_state.schema_version, user_workspace_state.updated_at, false
-  INTO category, scope_key, data, version, schema_version, updated_at, conflict;
+  IF v_mutation_id IS NOT NULL THEN
+    INSERT INTO public.workspace_client_mutations (user_id, mutation_id, category)
+    VALUES (v_user_id, v_mutation_id, p_category)
+    ON CONFLICT (user_id, mutation_id) DO NOTHING;
+  END IF;
 
-  RETURN NEXT;
+  RETURN v_result;
 END;
 $$;
 
