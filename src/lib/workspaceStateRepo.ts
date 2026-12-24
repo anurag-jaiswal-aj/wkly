@@ -14,6 +14,7 @@ export const WORKSPACE_CATEGORIES = [
   'saved_views',
   'daily_plans',
   'daily_capacities',
+  'knowledge_hub',
 ] as const
 
 export type WorkspaceCategory = (typeof WORKSPACE_CATEGORIES)[number]

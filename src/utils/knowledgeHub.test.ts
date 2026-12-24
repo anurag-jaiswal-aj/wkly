@@ -251,3 +251,39 @@ test('backup export and restore preserves Knowledge Hub notes, collections, and 
   assert(loaded.collections.length === 1 && loaded.collections[0].name === 'Architecture', 'collection restored')
   assert(loaded.notes[0].linkedProjectIds[0] === 'proj-1', 'project link restored')
 })
+
+import { mergeWorkspaceCategory } from '../lib/workspaceMerge'
+import { WORKSPACE_CATEGORIES } from '../lib/workspaceStateRepo'
+
+test('knowledge_hub is registered in WORKSPACE_CATEGORIES and merges 3-way without losing independent notes', () => {
+  assert(WORKSPACE_CATEGORIES.includes('knowledge_hub'), 'knowledge_hub in WORKSPACE_CATEGORIES')
+
+  const base = {
+    schemaVersion: 1,
+    notes: [
+      { id: 'n1', title: 'Base', content: 'v1', updatedAt: '2026-12-24T00:00:00.000Z' },
+    ],
+    collections: [],
+  }
+  const local = {
+    schemaVersion: 1,
+    notes: [
+      { id: 'n1', title: 'Base', content: 'v1', updatedAt: '2026-12-24T00:00:00.000Z' },
+      { id: 'n-local', title: 'Local Note', content: 'a', updatedAt: '2026-12-24T01:00:00.000Z' },
+    ],
+    collections: [],
+  }
+  const remote = {
+    schemaVersion: 1,
+    notes: [
+      { id: 'n1', title: 'Base', content: 'v1', updatedAt: '2026-12-24T00:00:00.000Z' },
+      { id: 'n-remote', title: 'Remote Note', content: 'b', updatedAt: '2026-12-24T02:00:00.000Z' },
+    ],
+    collections: [],
+  }
+
+  const merged = mergeWorkspaceCategory('knowledge_hub', base, local, remote)
+  const mergedNotes = (merged.merged as { notes: Array<{ id: string }> }).notes
+  assert(mergedNotes.some((n) => n.id === 'n-local'), 'local note preserved')
+  assert(mergedNotes.some((n) => n.id === 'n-remote'), 'remote note preserved')
+})

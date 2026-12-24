@@ -398,6 +398,38 @@ export function mergeWorkspaceCategory(
     }
   }
 
+  if (category === 'knowledge_hub') {
+    const b = (baseSnapshot && typeof baseSnapshot === 'object' ? baseSnapshot : {}) as Record<string, unknown>
+    const l = (localSnapshot && typeof localSnapshot === 'object' ? localSnapshot : {}) as Record<string, unknown>
+    const r = (remoteSnapshot && typeof remoteSnapshot === 'object' ? remoteSnapshot : {}) as Record<string, unknown>
+    const notesRes = mergeEntityArrayById(
+      category,
+      'note',
+      (b.notes as Array<Record<string, unknown>>) ?? [],
+      (l.notes as Array<Record<string, unknown>>) ?? [],
+      (r.notes as Array<Record<string, unknown>>) ?? [],
+      conflicts
+    )
+    const colsRes = mergeEntityArrayById(
+      category,
+      'collection',
+      (b.collections as Array<Record<string, unknown>>) ?? [],
+      (l.collections as Array<Record<string, unknown>>) ?? [],
+      (r.collections as Array<Record<string, unknown>>) ?? [],
+      conflicts
+    )
+    return {
+      merged: {
+        schemaVersion: 1,
+        notes: notesRes.merged,
+        collections: colsRes.merged,
+      },
+      conflicts,
+      autoResolvedCount: notesRes.autoResolvedCount + colsRes.autoResolvedCount,
+      needsWrite: true,
+    }
+  }
+
   // habits_routines_defs
   const b = (baseSnapshot && typeof baseSnapshot === 'object' ? baseSnapshot : {}) as Record<string, unknown>
   const l = (localSnapshot && typeof localSnapshot === 'object' ? localSnapshot : {}) as Record<string, unknown>
