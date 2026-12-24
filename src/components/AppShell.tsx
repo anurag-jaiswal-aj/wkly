@@ -14,6 +14,7 @@ export type AppNavDestination =
   | 'insights'
   | 'activity'
   | 'templates'
+  | 'knowledge'
   | 'settings'
 
 interface AppShellProps {
@@ -48,6 +49,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'insights', label: 'Insights', icon: 'analytics', route: '/insights', mobile: false },
   { id: 'activity', label: 'Activity', icon: 'history', route: '/activity', mobile: false },
   { id: 'templates', label: 'Templates', icon: 'library_books', route: '/templates', mobile: false },
+  { id: 'knowledge', label: 'Knowledge', icon: 'menu_book', route: '/knowledge', mobile: false },
   { id: 'settings', label: 'Settings', icon: 'settings', route: '/settings', mobile: true },
 ]
 

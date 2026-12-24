@@ -70,6 +70,14 @@ import { getWeekBounds, doesRangeCoverWeek } from '@/utils/taskSlices'
 import { DEMO_USER_ID, loadDemoTasks } from '@/lib/demoMode'
 import { getWorkPreferencesStorageKey, loadWorkPreferences, saveWorkPreferences, type WorkPreferences } from '@/utils/workPreferences'
 import { NotificationCenterModal } from '@/components/NotificationCenterModal'
+import { KnowledgeHubView } from '@/components/KnowledgeHubView'
+import {
+  KNOWLEDGE_SYNC_CHANNEL,
+  KNOWLEDGE_UPDATED_EVENT,
+  loadKnowledgeHubState,
+  saveKnowledgeHubState,
+  type KnowledgeHubState,
+} from '@/utils/knowledgeHub'
 import {
   generateNotifications,
   loadNotificationState,
@@ -214,6 +222,32 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const { showNotification, permission: browserNotificationPermission, isSupported: isBrowserNotificationSupported, requestPermission: requestBrowserNotificationPermission } = useNotifications()
   const [notificationCenterOpen, setNotificationCenterOpen] = useState(false)
   const [, setWorkPrefsTick] = useState(0)
+  const [knowledgeState, setKnowledgeState] = useState<KnowledgeHubState>(() =>
+    loadKnowledgeHubState(typeof window !== 'undefined' ? window.localStorage : null, user?.id)
+  )
+  const [initialKnowledgeNoteId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setKnowledgeState(loadKnowledgeHubState(window.localStorage, user?.id))
+  }, [user?.id])
+
+  useEffect(() => {
+    const syncKnowledge = () => {
+      setKnowledgeState(loadKnowledgeHubState(window.localStorage, user?.id))
+    }
+    window.addEventListener('storage', syncKnowledge)
+    window.addEventListener(KNOWLEDGE_UPDATED_EVENT, syncKnowledge)
+    let bc: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel(KNOWLEDGE_SYNC_CHANNEL)
+      bc.onmessage = syncKnowledge
+    }
+    return () => {
+      window.removeEventListener('storage', syncKnowledge)
+      window.removeEventListener(KNOWLEDGE_UPDATED_EVENT, syncKnowledge)
+      bc?.close()
+    }
+  }, [user?.id])
   const [notificationState, setNotificationState] = useState<NotificationState>(() =>
     loadNotificationState(typeof window !== 'undefined' ? window.localStorage : null, user?.id)
   )
@@ -1997,6 +2031,31 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                     </div>
                   )
                 })()}
+              </div>
+            )}
+
+            {destination === 'knowledge' && (
+              <div className="flex-1 flex flex-col overflow-hidden">
+                <KnowledgeHubView
+                  state={knowledgeState}
+                  onChangeState={(next) => {
+                    saveKnowledgeHubState(window.localStorage, user?.id, next)
+                    setKnowledgeState(next)
+                  }}
+                  tasks={reminderTasks}
+                  projects={projectsGoalsState.projects}
+                  goals={projectsGoalsState.goals}
+                  initialNoteId={initialKnowledgeNoteId}
+                  onNavigateTask={() => {
+                    navigate('/planner')
+                  }}
+                  onNavigateProject={() => {
+                    navigate('/projects')
+                  }}
+                  onNavigateGoal={() => {
+                    navigate('/goals')
+                  }}
+                />
               </div>
             )}
 
