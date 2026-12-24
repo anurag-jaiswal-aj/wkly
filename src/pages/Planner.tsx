@@ -68,7 +68,18 @@ import {
 } from '@/utils/habitsAndRoutines'
 import { getWeekBounds, doesRangeCoverWeek } from '@/utils/taskSlices'
 import { DEMO_USER_ID, loadDemoTasks } from '@/lib/demoMode'
-import { getWorkPreferencesStorageKey, loadWorkPreferences } from '@/utils/workPreferences'
+import { getWorkPreferencesStorageKey, loadWorkPreferences, saveWorkPreferences, type WorkPreferences } from '@/utils/workPreferences'
+import { NotificationCenterModal } from '@/components/NotificationCenterModal'
+import {
+  generateNotifications,
+  loadNotificationState,
+  NOTIFICATIONS_SYNC_CHANNEL,
+  NOTIFICATIONS_UPDATED_EVENT,
+  saveNotificationState,
+  shouldSuppressDelivery,
+  type NotificationNavTarget,
+  type NotificationState,
+} from '@/utils/notificationCenter'
 import {
   getInboxTriageStorageKey,
   loadInboxTriageIds,
@@ -200,15 +211,55 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
   const toast = useToast()
-  const { showNotification } = useNotifications()
+  const { showNotification, permission: browserNotificationPermission, isSupported: isBrowserNotificationSupported, requestPermission: requestBrowserNotificationPermission } = useNotifications()
+  const [notificationCenterOpen, setNotificationCenterOpen] = useState(false)
+  const [, setWorkPrefsTick] = useState(0)
+  const [notificationState, setNotificationState] = useState<NotificationState>(() =>
+    loadNotificationState(typeof window !== 'undefined' ? window.localStorage : null, user?.id)
+  )
+
+  useEffect(() => {
+    setNotificationState(loadNotificationState(window.localStorage, user?.id))
+  }, [user?.id])
+
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setNotificationState(loadNotificationState(window.localStorage, user?.id))
+    }
+    window.addEventListener('storage', syncFromStorage)
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, syncFromStorage)
+    let bc: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel(NOTIFICATIONS_SYNC_CHANNEL)
+      bc.onmessage = syncFromStorage
+    }
+    return () => {
+      window.removeEventListener('storage', syncFromStorage)
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, syncFromStorage)
+      bc?.close()
+    }
+  }, [user?.id])
+
   const handleTaskReminder = useCallback((task: Task) => {
-    const deliveredNatively = showNotification(`Reminder: ${task.title}`, {
-      body: 'Scheduled task reminder',
+    const prefs = loadWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id))
+    const dedupKey = `task-reminder:${task.id}:${task.date}:${task.reminder_time}`
+    setNotificationState((prev) => {
+      if (prev.triggeredIds[dedupKey]) return prev
+      const next: NotificationState = {
+        ...prev,
+        triggeredIds: { ...prev.triggeredIds, [dedupKey]: new Date().toISOString() },
+      }
+      saveNotificationState(window.localStorage, user?.id, next)
+      return next
     })
+    if (shouldSuppressDelivery(prefs, new Date(), false)) return
+    const deliveredNatively = prefs.notificationsBrowserEnabled
+      ? showNotification(`Reminder: ${task.title}`, { body: 'Scheduled task reminder' })
+      : false
     if (!deliveredNatively) {
       toast.showInfo(`Reminder: ${task.title}`)
     }
-  }, [showNotification, toast])
+  }, [showNotification, toast, user?.id])
 
   const viewStorageKey = `wkly_planner_view_${user?.id || 'anon'}`
   const dateStorageKey = `wkly_planner_date_${user?.id || 'anon'}`
@@ -1665,7 +1716,17 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         activeDestination={destination}
         onNavigate={handleShellNavigate}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        inboxCount={tasks.filter((t) => !t.completed).length}
+        onOpenNotifications={() => setNotificationCenterOpen(true)}
+      unreadNotificationCount={
+        generateNotifications({
+          tasks: reminderTasks,
+          timeBlocks,
+          projectsGoalsState,
+          prefs: loadWorkPreferences(typeof window !== 'undefined' ? window.localStorage : null, getWorkPreferencesStorageKey(user?.id)),
+          state: notificationState,
+        }).filter((n) => !n.isDismissed && !n.isRead).length
+      }
+      inboxCount={tasks.filter((t) => !t.completed).length}
         overdueCount={overdueTasks.filter((t) => !t.completed && t.date < todayStr).length}
         userId={user?.id}
       >
@@ -2512,6 +2573,16 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       activeDestination={activeDestination}
       onNavigate={handleShellNavigate}
       onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+      onOpenNotifications={() => setNotificationCenterOpen(true)}
+      unreadNotificationCount={
+        generateNotifications({
+          tasks: reminderTasks,
+          timeBlocks,
+          projectsGoalsState,
+          prefs: loadWorkPreferences(typeof window !== 'undefined' ? window.localStorage : null, getWorkPreferencesStorageKey(user?.id)),
+          state: notificationState,
+        }).filter((n) => !n.isDismissed && !n.isRead).length
+      }
       inboxCount={tasks.filter((t) => !t.completed).length}
       overdueCount={overdueTasks.filter((t) => !t.completed && t.date < todayStr).length}
       userId={user?.id}
@@ -4143,6 +4214,78 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         </div>
       )}
     </div>
+    <NotificationCenterModal
+      isOpen={notificationCenterOpen}
+      onClose={() => setNotificationCenterOpen(false)}
+      tasks={reminderTasks}
+      timeBlocks={timeBlocks}
+      projectsGoalsState={projectsGoalsState}
+      workPreferences={loadWorkPreferences(typeof window !== 'undefined' ? window.localStorage : null, getWorkPreferencesStorageKey(user?.id))}
+      notificationState={notificationState}
+      browserPermission={browserNotificationPermission}
+      isBrowserSupported={isBrowserNotificationSupported}
+      onRequestBrowserPermission={requestBrowserNotificationPermission}
+      onUpdateWorkPreferences={(next: WorkPreferences) => {
+        saveWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id), next)
+        setWorkPrefsTick((n) => n + 1)
+        scheduleWorkspaceCategorySync(user?.id, 'work_preferences', next)
+      }}
+      onMarkRead={(id, read) => {
+        setNotificationState((prev) => {
+          const readIds = { ...prev.readIds }
+          if (read) readIds[id] = new Date().toISOString()
+          else delete readIds[id]
+          const next = { ...prev, readIds }
+          saveNotificationState(window.localStorage, user?.id, next)
+          return next
+        })
+      }}
+      onMarkAllRead={(ids) => {
+        setNotificationState((prev) => {
+          const nowIso = new Date().toISOString()
+          const readIds = { ...prev.readIds }
+          for (const id of ids) readIds[id] = nowIso
+          const next = { ...prev, readIds }
+          saveNotificationState(window.localStorage, user?.id, next)
+          return next
+        })
+      }}
+      onDismissNotification={(id) => {
+        setNotificationState((prev) => {
+          const next = {
+            ...prev,
+            dismissedIds: { ...prev.dismissedIds, [id]: new Date().toISOString() },
+          }
+          saveNotificationState(window.localStorage, user?.id, next)
+          return next
+        })
+      }}
+      onClearDismissed={() => {
+        setNotificationState((prev) => {
+          const next = { ...prev, dismissedIds: {} }
+          saveNotificationState(window.localStorage, user?.id, next)
+          return next
+        })
+      }}
+      onNavigateTarget={(target: NotificationNavTarget) => {
+        if (target.view === 'planner') {
+          navigate('/planner')
+        } else if (target.view === 'calendar') {
+          navigate('/calendar')
+        } else if (target.view === 'projects') {
+          navigate('/projects')
+        }
+      }}
+      onUpdateTaskReminder={async (taskId, _date, reminderTime, enabled) => {
+        await updateTask(taskId, { reminder_time: reminderTime, reminder_enabled: enabled })
+      }}
+      onToggleTaskComplete={async (taskId) => {
+        const targetTask = reminderTasks.find((t) => t.id === taskId)
+        if (targetTask) {
+          await toggleTaskComplete(taskId, !targetTask.completed)
+        }
+      }}
+    />
     </AppShell>
   )
 }
