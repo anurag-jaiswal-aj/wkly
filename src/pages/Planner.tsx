@@ -1297,7 +1297,20 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     savePersonalPlanIds(storage, personalPlanKey, personalPlanIds)
-    scheduleWorkspaceCategorySync(user?.id, 'daily_plans', { [todayStr]: personalPlanIds })
+    const allPlans: Record<string, string[]> = { [todayStr]: personalPlanIds }
+    if (storage && user?.id) {
+      const prefix = `wkly_personal_plan_${user.id}_`
+      for (let i = 0; i < storage.length; i += 1) {
+        const k = storage.key(i)
+        if (k && k.startsWith(prefix)) {
+          const d = k.slice(prefix.length)
+          if (d !== todayStr) {
+            allPlans[d] = loadPersonalPlanIds(storage, k)
+          }
+        }
+      }
+    }
+    scheduleWorkspaceCategorySync(user?.id, 'daily_plans', allPlans)
   }, [personalPlanKey, personalPlanIds, todayStr, user?.id])
 
   const taskEstimatesKey = getTaskEstimatesStorageKey(user?.id)
@@ -1335,7 +1348,20 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveDailyCapacity(storage, dailyCapacityKey, dailyCapacityMinutes)
-    scheduleWorkspaceCategorySync(user?.id, 'daily_capacities', { [todayStr]: dailyCapacityMinutes })
+    const allCapacities: Record<string, number | null> = { [todayStr]: dailyCapacityMinutes }
+    if (storage && user?.id) {
+      const prefix = `wkly_daily_capacity_${user.id}_`
+      for (let i = 0; i < storage.length; i += 1) {
+        const k = storage.key(i)
+        if (k && k.startsWith(prefix)) {
+          const d = k.slice(prefix.length)
+          if (d !== todayStr) {
+            allCapacities[d] = loadDailyCapacity(storage, k)
+          }
+        }
+      }
+    }
+    scheduleWorkspaceCategorySync(user?.id, 'daily_capacities', allCapacities)
   }, [dailyCapacityKey, dailyCapacityMinutes, todayStr, user?.id])
 
   const habitsRoutinesKey = getHabitsRoutinesStorageKey(user?.id)
