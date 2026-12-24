@@ -15,6 +15,127 @@ const latestPendingData = new Map<string, unknown>()
 const activeEpochs = new Map<string, number>()
 const unresolvedConflicts = new Map<string, Map<WorkspaceCategory, WorkspaceConflict[]>>()
 
+export interface DurableWorkspaceOutboxEntry {
+  category: WorkspaceCategory
+  mutationId: string
+  queuedAt: string
+  attempts: number
+  lastError: string | null
+}
+
+export function getWorkspaceOutboxStorageKey(userId: string): string {
+  return `wkly_workspace_outbox_v1_${userId}`
+}
+
+export function loadDurableWorkspaceOutbox(
+  userId: string,
+  storage: Pick<Storage, 'getItem'> | null | undefined = typeof window !== 'undefined' ? window.localStorage : null
+): DurableWorkspaceOutboxEntry[] {
+  if (!storage || !userId || userId === DEMO_USER_ID) return []
+  try {
+    const raw = storage.getItem(getWorkspaceOutboxStorageKey(userId))
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveDurableWorkspaceOutbox(
+  userId: string,
+  entries: DurableWorkspaceOutboxEntry[],
+  storage: Pick<Storage, 'setItem'> | null | undefined = typeof window !== 'undefined' ? window.localStorage : null
+): void {
+  if (!storage || !userId || userId === DEMO_USER_ID) return
+  try {
+    storage.setItem(getWorkspaceOutboxStorageKey(userId), JSON.stringify(entries))
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function enqueueDurableWorkspaceMutation(
+  userId: string,
+  category: WorkspaceCategory,
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined = typeof window !== 'undefined' ? window.localStorage : null
+): DurableWorkspaceOutboxEntry | null {
+  if (!userId || userId === DEMO_USER_ID) return null
+  const entries = loadDurableWorkspaceOutbox(userId, storage)
+  const existing = entries.find((e) => e.category === category)
+  if (existing) return existing
+  const entry: DurableWorkspaceOutboxEntry = {
+    category,
+    mutationId:
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `ws-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    queuedAt: new Date().toISOString(),
+    attempts: 0,
+    lastError: null,
+  }
+  saveDurableWorkspaceOutbox(userId, [...entries, entry], storage)
+  return entry
+}
+
+export function acknowledgeDurableWorkspaceMutation(
+  userId: string,
+  category: WorkspaceCategory,
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined = typeof window !== 'undefined' ? window.localStorage : null
+): void {
+  if (!userId || userId === DEMO_USER_ID) return
+  const entries = loadDurableWorkspaceOutbox(userId, storage)
+  const next = entries.filter((e) => e.category !== category)
+  if (next.length !== entries.length) {
+    saveDurableWorkspaceOutbox(userId, next, storage)
+  }
+}
+
+export function recordDurableWorkspaceFailure(
+  userId: string,
+  category: WorkspaceCategory,
+  errorMsg: string,
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined = typeof window !== 'undefined' ? window.localStorage : null
+): void {
+  if (!userId || userId === DEMO_USER_ID) return
+  const entries = loadDurableWorkspaceOutbox(userId, storage)
+  const next = entries.map((e) =>
+    e.category === category ? { ...e, attempts: e.attempts + 1, lastError: errorMsg } : e
+  )
+  saveDurableWorkspaceOutbox(userId, next, storage)
+}
+
+export async function replayDurableWorkspaceOutbox(
+  userId: string,
+  readLocalData: (category: WorkspaceCategory) => unknown,
+  options: {
+    client?: WorkspaceRpcClient
+    storage?: Pick<Storage, 'getItem' | 'setItem'> | null
+  } = {}
+): Promise<{ replayed: WorkspaceCategory[]; failed: WorkspaceCategory[] }> {
+  const entries = loadDurableWorkspaceOutbox(userId, options.storage)
+  const replayed: WorkspaceCategory[] = []
+  const failed: WorkspaceCategory[] = []
+  for (const entry of entries) {
+    const data = readLocalData(entry.category)
+    if (data === undefined || data === null) {
+      acknowledgeDurableWorkspaceMutation(userId, entry.category, options.storage)
+      continue
+    }
+    const res = await flushWorkspaceCategorySync(userId, entry.category, data, {
+      client: options.client,
+    })
+    if (res.error) {
+      recordDurableWorkspaceFailure(userId, entry.category, String(res.error), options.storage)
+      failed.push(entry.category)
+    } else {
+      acknowledgeDurableWorkspaceMutation(userId, entry.category, options.storage)
+      replayed.push(entry.category)
+    }
+  }
+  return { replayed, failed }
+}
+
 function getKey(userId: string, category: WorkspaceCategory): string {
   return `${userId}:${category}`
 }
@@ -77,6 +198,12 @@ export async function flushWorkspaceCategorySync(
     return { conflicts: [], error: null }
   }
 
+  if (res.error) {
+    recordDurableWorkspaceFailure(userId, category, String(res.error))
+  } else {
+    acknowledgeDurableWorkspaceMutation(userId, category)
+  }
+
   if (res.conflicts.length > 0) {
     let userMap = unresolvedConflicts.get(userId)
     if (!userMap) {
@@ -106,6 +233,7 @@ export function scheduleWorkspaceCategorySync(
 
   const key = getKey(uid, category)
   latestPendingData.set(key, localData)
+  enqueueDurableWorkspaceMutation(uid, category)
   const existing = pendingTimers.get(key)
   if (existing) clearTimeout(existing)
 
