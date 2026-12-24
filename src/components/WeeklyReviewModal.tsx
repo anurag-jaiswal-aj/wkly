@@ -21,6 +21,7 @@ interface WeeklyReviewModalProps {
   onPrevWeek?: () => void
   onNextWeek?: () => void
   onCurrentWeek?: () => void
+  userId?: string | null
 }
 
 export default function WeeklyReviewModal({
@@ -38,6 +39,7 @@ export default function WeeklyReviewModal({
   onPrevWeek,
   onNextWeek,
   onCurrentWeek,
+  userId,
 }: WeeklyReviewModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
@@ -259,6 +261,42 @@ export default function WeeklyReviewModal({
                 : 'Every task in this week is complete.'}
             </Card>
           )}
+
+          {/* Weekly Reflection */}
+          <div className="space-y-1.5 pt-2 border-t border-landing-border-subtle">
+            <label
+              htmlFor="weekly-review-reflection"
+              className="block text-xs font-semibold text-landing-text-primary"
+            >
+              Weekly Reflection &amp; Next-Week Priorities
+            </label>
+            <textarea
+              id="weekly-review-reflection"
+              rows={3}
+              key={`${userId ?? 'anon'}-${summary.weekStartStr}`}
+              defaultValue={(() => {
+                if (typeof localStorage === 'undefined') return ''
+                try {
+                  return localStorage.getItem(`wkly_weekly_reflection_v1_${userId ?? 'anon'}_${summary.weekStartStr}`) ?? ''
+                } catch {
+                  return ''
+                }
+              })()}
+              onChange={(e) => {
+                if (typeof localStorage === 'undefined') return
+                try {
+                  localStorage.setItem(
+                    `wkly_weekly_reflection_v1_${userId ?? 'anon'}_${summary.weekStartStr}`,
+                    e.target.value
+                  )
+                } catch {
+                  // Ignore storage quota errors
+                }
+              }}
+              placeholder="What went well, main blockers, and top priorities for next week..."
+              className="w-full px-3 py-2 text-xs rounded-landing-control border border-landing-border-subtle bg-landing-inset text-landing-text-primary placeholder:text-landing-text-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white"
+            />
+          </div>
         </div>
 
         {/* Footer */}
