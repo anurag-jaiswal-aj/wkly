@@ -80,6 +80,9 @@ export default function ProjectsView({
   const [creatingTask, setCreatingTask] = useState(false)
   const [newMilestoneTitle, setNewMilestoneTitle] = useState('')
   const [newMilestoneDate, setNewMilestoneDate] = useState('')
+  const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null)
+  const [editingMilestoneTitle, setEditingMilestoneTitle] = useState('')
+  const [editingMilestoneDate, setEditingMilestoneDate] = useState('')
   const [linkTaskId, setLinkTaskId] = useState('')
 
   const dedupedTasks = useMemo(() => deduplicateTasks(allTasks), [allTasks])
@@ -222,6 +225,19 @@ export default function ProjectsView({
       milestones: deleteMilestone(activeProject.milestones, msId),
     }
     onChangeState(upsertProject(state, updatedProject))
+  }
+
+  const handleSaveMilestoneEdit = (ms: Milestone) => {
+    if (!activeProject || !editingMilestoneTitle.trim()) return
+    onChangeState(upsertProject(state, {
+      ...activeProject,
+      milestones: upsertMilestone(activeProject.milestones, {
+        ...ms,
+        title: editingMilestoneTitle.trim(),
+        targetDate: editingMilestoneDate || null,
+      }),
+    }))
+    setEditingMilestoneId(null)
   }
 
   // Dedicated Project Workspace View
@@ -416,7 +432,43 @@ export default function ProjectsView({
                         ms.completed ? 'line-through text-landing-text-tertiary' : 'text-landing-text-primary'
                       }`}
                     >
-                      {ms.title}
+                      {editingMilestoneId === ms.id ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={editingMilestoneTitle}
+                            onChange={(e) => setEditingMilestoneTitle(e.target.value)}
+                            aria-label="Edit milestone title"
+                            className="px-2 py-1 text-xs rounded border border-landing-border-subtle bg-landing-inset text-landing-text-primary"
+                          />
+                          <input
+                            type="date"
+                            value={editingMilestoneDate}
+                            onChange={(e) => setEditingMilestoneDate(e.target.value)}
+                            aria-label="Edit milestone target date"
+                            className="px-2 py-1 text-xs rounded border border-landing-border-subtle bg-landing-inset text-landing-text-primary"
+                          />
+                          <Button size="xs" variant="primary" onClick={() => handleSaveMilestoneEdit(ms)}>
+                            Save
+                          </Button>
+                          <Button size="xs" variant="ghost" onClick={() => setEditingMilestoneId(null)}>
+                            Cancel
+                          </Button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMilestoneId(ms.id)
+                            setEditingMilestoneTitle(ms.title)
+                            setEditingMilestoneDate(ms.targetDate ?? '')
+                          }}
+                          className="min-h-[24px] py-0.5 text-left hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
+                          title="Edit milestone"
+                        >
+                          {ms.title}
+                        </button>
+                      )}
                     </span>
                     <span
                       className={`text-[10px] font-landing-mono uppercase px-1.5 py-0.5 rounded border ${
