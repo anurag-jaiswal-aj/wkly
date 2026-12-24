@@ -747,7 +747,22 @@ export function applyPersonalBackup(
         storage.setItem(projectsGoalsKey, JSON.stringify(sanitizedPg))
       }
       if (backup.data.knowledgeHub !== undefined && activeUid) {
-        saveKnowledgeHubState(storage, activeUid, backup.data.knowledgeHub)
+        const existingKh = loadKnowledgeHubState(storage, activeUid)
+        const existingNoteIds = new Set(existingKh.notes.map((n) => n.id))
+        const existingColIds = new Set(existingKh.collections.map((c) => c.id))
+        const mergedNotes = [
+          ...existingKh.notes,
+          ...backup.data.knowledgeHub.notes.filter((n) => !existingNoteIds.has(n.id)),
+        ]
+        const mergedCols = [
+          ...existingKh.collections,
+          ...backup.data.knowledgeHub.collections.filter((c) => !existingColIds.has(c.id)),
+        ]
+        saveKnowledgeHubState(storage, activeUid, {
+          schemaVersion: 1,
+          notes: mergedNotes,
+          collections: mergedCols,
+        })
       }
 
       if (backup.data.habitsAndRoutines !== undefined && habitsRoutinesKey) {
@@ -921,7 +936,22 @@ export function applyPersonalBackup(
       }
 
       if (backup.data.knowledgeHub !== undefined && activeUid) {
-        saveKnowledgeHubState(storage, activeUid, backup.data.knowledgeHub)
+        const existingKh = loadKnowledgeHubState(storage, activeUid)
+        const existingNoteIds = new Set(existingKh.notes.map((n) => n.id))
+        const existingColIds = new Set(existingKh.collections.map((c) => c.id))
+        const mergedNotes = [
+          ...existingKh.notes,
+          ...backup.data.knowledgeHub.notes.filter((n) => !existingNoteIds.has(n.id)),
+        ]
+        const mergedCols = [
+          ...existingKh.collections,
+          ...backup.data.knowledgeHub.collections.filter((c) => !existingColIds.has(c.id)),
+        ]
+        saveKnowledgeHubState(storage, activeUid, {
+          schemaVersion: 1,
+          notes: mergedNotes,
+          collections: mergedCols,
+        })
       }
 
       if (backup.data.habitsAndRoutines !== undefined && habitsRoutinesKey) {

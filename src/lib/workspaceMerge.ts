@@ -311,7 +311,7 @@ export function mergeWorkspaceCategory(
       merged,
       autoResolvedCount: res.autoResolvedCount,
       conflicts,
-      needsWrite: conflicts.length === 0 && !stableEqual(merged, remoteSnapshot),
+      needsWrite: !stableEqual(merged, remoteSnapshot),
     }
   }
 
@@ -394,7 +394,7 @@ export function mergeWorkspaceCategory(
       merged,
       autoResolvedCount: projRes.autoResolvedCount + goalRes.autoResolvedCount + mapRes.autoResolvedCount + depResolved,
       conflicts,
-      needsWrite: conflicts.length === 0 && !stableEqual(merged, remoteSnapshot),
+      needsWrite: !stableEqual(merged, remoteSnapshot),
     }
   }
 
@@ -418,15 +418,16 @@ export function mergeWorkspaceCategory(
       (r.collections as Array<Record<string, unknown>>) ?? [],
       conflicts
     )
+    const merged = {
+      schemaVersion: 1 as const,
+      notes: notesRes.merged,
+      collections: colsRes.merged,
+    }
     return {
-      merged: {
-        schemaVersion: 1,
-        notes: notesRes.merged,
-        collections: colsRes.merged,
-      },
+      merged,
       conflicts,
       autoResolvedCount: notesRes.autoResolvedCount + colsRes.autoResolvedCount,
-      needsWrite: true,
+      needsWrite: !stableEqual(merged, remoteSnapshot),
     }
   }
 

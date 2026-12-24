@@ -200,6 +200,8 @@ export async function flushWorkspaceCategorySync(
 
   if (res.error) {
     recordDurableWorkspaceFailure(userId, category, String(res.error))
+  } else if (res.conflicts.length > 0) {
+    recordDurableWorkspaceFailure(userId, category, 'Unresolved workspace conflict')
   } else {
     acknowledgeDurableWorkspaceMutation(userId, category)
   }
