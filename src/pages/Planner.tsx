@@ -1758,6 +1758,95 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     return true
   }
 
+  const notificationCenterElement = (
+    <NotificationCenterModal
+      isOpen={notificationCenterOpen}
+      onClose={() => setNotificationCenterOpen(false)}
+      tasks={reminderTasks}
+      timeBlocks={timeBlocks}
+      projectsGoalsState={projectsGoalsState}
+      workPreferences={loadWorkPreferences(typeof window !== 'undefined' ? window.localStorage : null, getWorkPreferencesStorageKey(user?.id))}
+      notificationState={notificationState}
+      browserPermission={browserNotificationPermission}
+      isBrowserSupported={isBrowserNotificationSupported}
+      onRequestBrowserPermission={requestBrowserNotificationPermission}
+      onUpdateWorkPreferences={(next: WorkPreferences) => {
+        saveWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id), next)
+        setWorkPrefsTick((n) => n + 1)
+        scheduleWorkspaceCategorySync(user?.id, 'work_preferences', next)
+      }}
+      onMarkRead={(id, read) => {
+        setNotificationState((prev) => {
+          const readIds = { ...prev.readIds }
+          if (read) readIds[id] = new Date().toISOString()
+          else delete readIds[id]
+          const next = { ...prev, readIds }
+          saveNotificationState(window.localStorage, user?.id, next)
+          return next
+        })
+      }}
+      onMarkAllRead={(ids) => {
+        setNotificationState((prev) => {
+          const nowIso = new Date().toISOString()
+          const readIds = { ...prev.readIds }
+          for (const id of ids) readIds[id] = nowIso
+          const next = { ...prev, readIds }
+          saveNotificationState(window.localStorage, user?.id, next)
+          return next
+        })
+      }}
+      onDismissNotification={(id) => {
+        setNotificationState((prev) => {
+          const next = {
+            ...prev,
+            dismissedIds: { ...prev.dismissedIds, [id]: new Date().toISOString() },
+          }
+          saveNotificationState(window.localStorage, user?.id, next)
+          return next
+        })
+      }}
+      onClearDismissed={() => {
+        setNotificationState((prev) => {
+          const next = { ...prev, dismissedIds: {} }
+          saveNotificationState(window.localStorage, user?.id, next)
+          return next
+        })
+      }}
+      onNavigateTarget={(target: NotificationNavTarget) => {
+        if (target.view === 'planner') {
+          navigate('/planner')
+          if (target.taskId) {
+            const targetTask = reminderTasks.find((t) => t.id === target.taskId)
+            if (targetTask) {
+              setEditingTask(targetTask)
+              setIsModalOpen(true)
+            }
+          }
+        } else if (target.view === 'calendar') {
+          navigate('/calendar')
+          if (target.taskId) {
+            const targetTask = reminderTasks.find((t) => t.id === target.taskId)
+            if (targetTask) {
+              setEditingTask(targetTask)
+              setIsModalOpen(true)
+            }
+          }
+        } else if (target.view === 'projects') {
+          navigate('/projects')
+        }
+      }}
+      onUpdateTaskReminder={async (taskId, _date, reminderTime, enabled) => {
+        await updateTask(taskId, { reminder_time: reminderTime, reminder_enabled: enabled })
+      }}
+      onToggleTaskComplete={async (taskId) => {
+        const targetTask = reminderTasks.find((t) => t.id === taskId)
+        if (targetTask) {
+          await toggleTaskComplete(taskId, !targetTask.completed)
+        }
+      }}
+    />
+  )
+
   if (destination !== 'planner') {
     return (
       <AppShell
@@ -2665,6 +2754,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             </Suspense>
           )}
         </div>
+      {notificationCenterElement}
       <QuickCaptureNoteModal
       isOpen={quickCaptureOpen}
       onClose={() => {
@@ -4348,78 +4438,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         </div>
       )}
     </div>
-    <NotificationCenterModal
-      isOpen={notificationCenterOpen}
-      onClose={() => setNotificationCenterOpen(false)}
-      tasks={reminderTasks}
-      timeBlocks={timeBlocks}
-      projectsGoalsState={projectsGoalsState}
-      workPreferences={loadWorkPreferences(typeof window !== 'undefined' ? window.localStorage : null, getWorkPreferencesStorageKey(user?.id))}
-      notificationState={notificationState}
-      browserPermission={browserNotificationPermission}
-      isBrowserSupported={isBrowserNotificationSupported}
-      onRequestBrowserPermission={requestBrowserNotificationPermission}
-      onUpdateWorkPreferences={(next: WorkPreferences) => {
-        saveWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id), next)
-        setWorkPrefsTick((n) => n + 1)
-        scheduleWorkspaceCategorySync(user?.id, 'work_preferences', next)
-      }}
-      onMarkRead={(id, read) => {
-        setNotificationState((prev) => {
-          const readIds = { ...prev.readIds }
-          if (read) readIds[id] = new Date().toISOString()
-          else delete readIds[id]
-          const next = { ...prev, readIds }
-          saveNotificationState(window.localStorage, user?.id, next)
-          return next
-        })
-      }}
-      onMarkAllRead={(ids) => {
-        setNotificationState((prev) => {
-          const nowIso = new Date().toISOString()
-          const readIds = { ...prev.readIds }
-          for (const id of ids) readIds[id] = nowIso
-          const next = { ...prev, readIds }
-          saveNotificationState(window.localStorage, user?.id, next)
-          return next
-        })
-      }}
-      onDismissNotification={(id) => {
-        setNotificationState((prev) => {
-          const next = {
-            ...prev,
-            dismissedIds: { ...prev.dismissedIds, [id]: new Date().toISOString() },
-          }
-          saveNotificationState(window.localStorage, user?.id, next)
-          return next
-        })
-      }}
-      onClearDismissed={() => {
-        setNotificationState((prev) => {
-          const next = { ...prev, dismissedIds: {} }
-          saveNotificationState(window.localStorage, user?.id, next)
-          return next
-        })
-      }}
-      onNavigateTarget={(target: NotificationNavTarget) => {
-        if (target.view === 'planner') {
-          navigate('/planner')
-        } else if (target.view === 'calendar') {
-          navigate('/calendar')
-        } else if (target.view === 'projects') {
-          navigate('/projects')
-        }
-      }}
-      onUpdateTaskReminder={async (taskId, _date, reminderTime, enabled) => {
-        await updateTask(taskId, { reminder_time: reminderTime, reminder_enabled: enabled })
-      }}
-      onToggleTaskComplete={async (taskId) => {
-        const targetTask = reminderTasks.find((t) => t.id === taskId)
-        if (targetTask) {
-          await toggleTaskComplete(taskId, !targetTask.completed)
-        }
-      }}
-    />
+    {notificationCenterElement}
     <QuickCaptureNoteModal
       isOpen={quickCaptureOpen}
       onClose={() => {

@@ -131,7 +131,7 @@ export default function TimeBlockedTimeline({
   )
 
   const unscheduledTasks = useMemo(
-    () => unscheduledCandidates.filter((t) => !t.completed && !scheduledTaskIds.has(t.id)),
+    () => unscheduledCandidates.filter((t) => !t.completed && !scheduledTaskIds.has(t.id) && !t.reminder_time),
     [unscheduledCandidates, scheduledTaskIds]
   )
 
