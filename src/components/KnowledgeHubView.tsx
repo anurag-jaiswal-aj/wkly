@@ -114,6 +114,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
   const [draftContent, setDraftContent] = useState('')
   const [draftVersion, setDraftVersion] = useState<number>(1)
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'conflict'>('saved')
+  const [mobileShowEditor, setMobileShowEditor] = useState(false)
   const [tagInput, setTagInput] = useState('')
   const [newCollectionName, setNewCollectionName] = useState('')
   const [renamingCollectionId, setRenamingCollectionId] = useState<string | null>(null)
@@ -142,12 +143,17 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
     [state.notes, selectedNoteId]
   )
 
+  const syncedNoteIdRef = useRef<string | null>(null)
+
   useEffect(() => {
     if (activeNote) {
+      syncedNoteIdRef.current = activeNote.id
       setDraftTitle(activeNote.title)
       setDraftContent(activeNote.content)
       setDraftVersion(activeNote.version)
       setSaveStatus('saved')
+    } else {
+      syncedNoteIdRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNote?.id])
@@ -155,6 +161,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
   // Debounced autosave
   useEffect(() => {
     if (!activeNote) return
+    if (syncedNoteIdRef.current !== activeNote.id) return
     if (draftTitle === activeNote.title && draftContent === activeNote.content) return
     setSaveStatus('saving')
     const timer = window.setTimeout(() => {
@@ -227,7 +234,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
   return (
     <div className="flex h-full flex-col overflow-hidden bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 md:flex-row" data-testid="knowledge-hub-view">
       {/* Left Sidebar: Views, Collections, Tags */}
-      <aside className="w-full shrink-0 border-b border-zinc-200 p-4 md:w-60 md:border-b-0 md:border-r dark:border-zinc-800 overflow-y-auto space-y-5">
+      <aside className={`${mobileShowEditor && activeNote ? 'hidden md:block' : 'block'} w-full shrink-0 border-b border-zinc-200 p-4 md:w-60 md:border-b-0 md:border-r dark:border-zinc-800 overflow-y-auto space-y-5`}>
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold tracking-tight">Knowledge Hub</h2>
           <div className="flex items-center gap-1">
@@ -395,7 +402,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
       </aside>
 
       {/* Middle Column: Search & Note List */}
-      <section className="flex w-full shrink-0 flex-col border-b border-zinc-200 md:w-72 md:border-b-0 md:border-r dark:border-zinc-800">
+      <section className={`${mobileShowEditor && activeNote ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col border-b border-zinc-200 md:w-72 md:border-b-0 md:border-r dark:border-zinc-800`}>
         <div className="space-y-2 border-b border-zinc-200 p-3 dark:border-zinc-800">
           <input
             type="search"
@@ -431,7 +438,10 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
               <button
                 key={note.id}
                 type="button"
-                onClick={() => setSelectedNoteId(note.id)}
+                onClick={() => {
+                  setSelectedNoteId(note.id)
+                  setMobileShowEditor(true)
+                }}
                 className={`w-full p-3 text-left transition-colors ${
                   selectedNoteId === note.id
                     ? 'bg-zinc-100 dark:bg-zinc-900'
@@ -462,7 +472,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
       </section>
 
       {/* Right Pane: Editor & Contextual Links */}
-      <main className="flex flex-1 flex-col overflow-hidden">
+      <main className={`${mobileShowEditor && activeNote ? 'flex' : 'hidden md:flex'} flex-1 flex-col overflow-hidden`}>
         {!activeNote ? (
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-sm text-zinc-500">
             <p>Select a note or create a new one to start writing.</p>
@@ -472,6 +482,14 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
             {/* Editor Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
               <div className="flex items-center gap-2 text-xs text-zinc-500">
+                <button
+                  type="button"
+                  onClick={() => setMobileShowEditor(false)}
+                  data-testid="knowledge-mobile-back"
+                  className="md:hidden rounded border border-zinc-200 px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  ← Notes
+                </button>
                 <span data-testid="knowledge-save-status">
                   {saveStatus === 'saving'
                     ? 'Saving...'

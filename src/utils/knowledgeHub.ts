@@ -354,10 +354,14 @@ export function searchAndFilterNotes(
     if (options.linkedTaskId && !note.linkedTaskIds.includes(options.linkedTaskId)) return false
 
     if (q) {
+      const qNoHash = q.startsWith('#') ? q.slice(1) : q
       const colName = note.collectionId ? colMap.get(note.collectionId) ?? '' : ''
       const inTitle = note.title.toLowerCase().includes(q)
       const inContent = note.content.toLowerCase().includes(q)
-      const inTags = note.tags.some((t) => t.toLowerCase().includes(q))
+      const inTags = note.tags.some((t) => {
+        const tl = t.toLowerCase()
+        return tl.includes(q) || (qNoHash.length > 0 && tl.includes(qNoHash))
+      })
       const inCol = colName.includes(q)
       if (!inTitle && !inContent && !inTags && !inCol) return false
     }

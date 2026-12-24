@@ -467,7 +467,10 @@ export function buildUnifiedActivityTimeline(input: {
 
   for (const rec of input.focusHistory) {
     if (rec.durationSeconds <= 0) continue
-    const mins = Math.max(1, Math.round(rec.durationSeconds / 60))
+    const durationLabel =
+      rec.durationSeconds < 60
+        ? `${rec.durationSeconds}s`
+        : `${Math.round(rec.durationSeconds / 60)}m`
     const linkedTask = rec.taskId
       ? input.tasks.find((t) => t.id === rec.taskId)
       : undefined
@@ -476,7 +479,7 @@ export function buildUnifiedActivityTimeline(input: {
       type: 'focus',
       date: rec.date,
       timestamp: new Date(rec.completedAtMs).toISOString(),
-      title: `Focus session (${mins}m)`,
+      title: `Focus session (${durationLabel})`,
       detail: rec.taskId
         ? linkedTask
           ? `Task: ${linkedTask.title}`
