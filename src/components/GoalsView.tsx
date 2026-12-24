@@ -143,7 +143,16 @@ export default function GoalsView({
   }
 
   const goalEditorRef = useRef<HTMLDivElement | null>(null)
+  const goalEditTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const wasDraftOpenRef = useRef(false)
   useModalFocusTrap(Boolean(draft), goalEditorRef, () => setDraft(null))
+
+  useEffect(() => {
+    if (wasDraftOpenRef.current && !draft) {
+      goalEditTriggerRef.current?.focus()
+    }
+    wasDraftOpenRef.current = Boolean(draft)
+  }, [draft])
 
   const adjustMetric = (goal: Goal, delta: number) => {
     if (!goal.metric) return
@@ -206,7 +215,7 @@ export default function GoalsView({
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <Button size="xs" variant="secondary" onClick={() => openEditGoal(activeGoal)}>
+              <Button ref={goalEditTriggerRef} size="xs" variant="secondary" onClick={() => openEditGoal(activeGoal)}>
                 Edit
               </Button>
               <Button
