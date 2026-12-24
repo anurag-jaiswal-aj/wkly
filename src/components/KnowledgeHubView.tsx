@@ -37,6 +37,8 @@ function renderSimpleMarkdown(md: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 
   const lines = escaped.split('\n')
   const out: string[] = []
@@ -159,6 +161,13 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNote?.id])
+
+  useEffect(() => {
+    if (activeNote && saveStatus !== 'saving' && saveStatus !== 'conflict') {
+      setDraftVersion(activeNote.version)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeNote?.id, activeNote?.version])
 
   // Debounced autosave
   useEffect(() => {

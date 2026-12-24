@@ -39,6 +39,11 @@ const EXPECTED_MIGRATIONS = [
   '022_subtree_recurrence_detachment.sql',
   '023_recurrence_lifecycle_and_concurrency_hardening.sql',
   '024_tag_name_validation.sql',
+  '025_mutation_idempotency.sql',
+  '026_user_workspace_state.sql',
+  '027_workspace_state_read_and_tombstone_guard.sql',
+  '028_workspace_knowledge_hub_category.sql',
+  '029_harden_workspace_state_rpcs.sql',
 ];
 
 const EXPECTED_RPCS = [
