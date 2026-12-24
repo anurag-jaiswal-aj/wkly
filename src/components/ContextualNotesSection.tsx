@@ -100,8 +100,8 @@ export const ContextualNotesSection: React.FC<ContextualNotesSectionProps> = ({
               handleCreateLinked()
             }
           }}
-          placeholder="New linked note title..."
-          aria-label="New linked note title"
+          placeholder="New linked note..."
+          aria-label="New linked note"
           className="flex-1 rounded border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
         />
         <button
