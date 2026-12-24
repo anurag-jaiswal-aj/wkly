@@ -7,6 +7,7 @@ import { parseTaskReminderDateTime } from '@/utils/reminderUtils'
 import { useState, memo, lazy, Suspense } from 'react'
 import { getTagContrastColor } from '@/utils/tagUtils'
 import { getProjectSwatchClass, type ProjectSwatchId } from '@/utils/projectsAndGoals'
+import { formatMinutesOfDay } from '@/utils/timeBlocks'
 import { Checkbox } from './ui'
 
 const ConfirmDialog = lazy(() => import('./ConfirmDialog'))
@@ -23,6 +24,7 @@ interface TaskCardProps {
   projectSwatch?: ProjectSwatchId | null
   isBlocked?: boolean
   blockingCount?: number
+  scheduledBlock?: { startMinutes: number; durationMinutes: number } | null
 }
 
 // Memoize TaskCard to prevent unnecessary re-renders
@@ -38,6 +40,7 @@ const TaskCard = memo(function TaskCard({
   projectSwatch,
   isBlocked = false,
   blockingCount = 0,
+  scheduledBlock = null,
 }: TaskCardProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [subtasksExpanded, setSubtasksExpanded] = useState(false)
@@ -75,6 +78,10 @@ const TaskCard = memo(function TaskCard({
     ? parseTaskReminderDateTime(task.date, task.reminder_time)
     : null
   const formattedReminderTime = reminderDt ? format(reminderDt, 'h:mm a') : null
+  const formattedBlockTime =
+    !formattedReminderTime && scheduledBlock
+      ? `${formatMinutesOfDay(scheduledBlock.startMinutes)} · ${scheduledBlock.durationMinutes}m`
+      : null
 
   return (
     <motion.div
@@ -150,7 +157,7 @@ const TaskCard = memo(function TaskCard({
             </p>
           )}
           {/* Secondary Metadata Row: Due Date, Scheduled Time & Recurrence */}
-          {(showDate || formattedReminderTime || (task.recurrence && task.recurrence !== 'none')) && (
+          {(showDate || formattedReminderTime || formattedBlockTime || (task.recurrence && task.recurrence !== 'none')) && (
             <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-gray-500 dark:text-gray-400">
               {showDate && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
@@ -164,6 +171,16 @@ const TaskCard = memo(function TaskCard({
                 >
                   <span className="material-symbols-outlined text-[13px]" aria-hidden="true">schedule</span>
                   {formattedReminderTime}
+                </span>
+              )}
+              {formattedBlockTime && (
+                <span
+                  data-testid="task-scheduled-badge"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"
+                  title={`Scheduled block: ${formattedBlockTime}`}
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">schedule</span>
+                  {formattedBlockTime}
                 </span>
               )}
               {task.recurrence && task.recurrence !== 'none' && (

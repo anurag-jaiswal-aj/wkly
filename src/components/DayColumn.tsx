@@ -1,6 +1,7 @@
 import { Task } from '@/types'
 import TaskCard from './TaskCard'
 import type { ProjectSwatchId } from '@/utils/projectsAndGoals'
+import type { TimeBlock } from '@/utils/timeBlocks'
 
 export interface TaskCardContext {
   projectName?: string | null
@@ -25,6 +26,7 @@ interface DayColumnProps {
   onAddTask: (date: string) => void
   showDatesOnTasks?: boolean
   getTaskContext?: (taskId: string) => TaskCardContext | undefined
+  timeBlocks?: TimeBlock[]
 }
 
 // Memoize DayColumn to prevent unnecessary re-renders
@@ -39,6 +41,7 @@ const DayColumn = memo(function DayColumn({
   onAddTask,
   showDatesOnTasks,
   getTaskContext,
+  timeBlocks,
 }: DayColumnProps) {
   const dateStr = format(date, 'yyyy-MM-dd')
   const { setNodeRef, isOver } = useDroppable({
@@ -106,6 +109,7 @@ const DayColumn = memo(function DayColumn({
                 projectSwatch={ctx?.projectSwatch}
                 isBlocked={ctx?.isBlocked}
                 blockingCount={ctx?.blockingCount}
+                scheduledBlock={timeBlocks?.find((b) => b.taskId === task.id) ?? null}
               />
             )
           })}

@@ -3799,6 +3799,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             isSearching={false}
             sortByPriority={sortByPriority}
             getTaskContext={getTaskContext}
+            timeBlocks={timeBlocks}
           />
         ) : (
           <MonthView

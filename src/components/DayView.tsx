@@ -647,6 +647,7 @@ export default function DayView({
                           projectSwatch={ctx?.projectSwatch}
                           isBlocked={ctx?.isBlocked}
                           blockingCount={ctx?.blockingCount}
+                          scheduledBlock={blocksForDate.find((b) => b.taskId === task.id) ?? null}
                         />
                       )
                     })}

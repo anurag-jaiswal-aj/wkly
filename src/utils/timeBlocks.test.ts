@@ -191,4 +191,32 @@ console.log('[PASS] 5. Week day strings & weekly schedule summary')
   console.log('[PASS] 9. findNextFreeSlot returns null when day has no free slot')
 }
 
-console.log('\nAll 9 time blocks tests passed!')
+// 10. Scheduled task badge formatting & date-scoped block lookup
+{
+  const blk = createTimeBlock({ taskId: 'task-badge-1', date: '2026-12-24', startMinutes: 540, durationMinutes: 60 })
+  const blocks = [blk]
+  const matchSameDay = blocks.filter((b) => b.date === '2026-12-24').find((b) => b.taskId === 'task-badge-1') ?? null
+  assert(matchSameDay !== null, 'Block matches task on same date')
+  assertEqual(
+    `${formatMinutesOfDay(matchSameDay!.startMinutes)} · ${matchSameDay!.durationMinutes}m`,
+    '09:00 · 60m',
+    'Formatted scheduled-time badge matches 24h start and duration'
+  )
+  const matchOtherDay = blocks.filter((b) => b.date === '2026-12-25').find((b) => b.taskId === 'task-badge-1') ?? null
+  assertEqual(matchOtherDay, null, 'Block on another date does not match')
+  const matchUnscheduled = blocks.filter((b) => b.date === '2026-12-24').find((b) => b.taskId === 'task-unscheduled') ?? null
+  assertEqual(matchUnscheduled, null, 'Unscheduled task has no matching block')
+
+  const rescheduled = updateTimeBlock(blocks, blk.id, { startMinutes: 870, durationMinutes: 45 })
+  const updatedMatch = rescheduled.find((b) => b.taskId === 'task-badge-1')!
+  assertEqual(
+    `${formatMinutesOfDay(updatedMatch.startMinutes)} · ${updatedMatch.durationMinutes}m`,
+    '14:30 · 45m',
+    'Rescheduled block updates formatted badge'
+  )
+  const removed = deleteTimeBlock(rescheduled, blk.id)
+  assertEqual(removed.find((b) => b.taskId === 'task-badge-1') ?? null, null, 'Removed block clears badge')
+  console.log('[PASS] 10. Scheduled task badge formatting & date-scoped block lookup')
+}
+
+console.log('\nAll 10 time blocks tests passed!')

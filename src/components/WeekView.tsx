@@ -24,6 +24,7 @@ import TaskCard from './TaskCard'
 import { createDndAnnouncements, resolveWeekDropTarget, sortTasks, isReorderNoop } from '@/utils/dndUtils'
 import { sortTasksByPriority } from '@/utils/priorityUtils'
 import { useDndFocusRestore } from '@/hooks/useDndFocusRestore'
+import type { TimeBlock } from '@/utils/timeBlocks'
 
 interface WeekViewProps {
   weekStart: Date
@@ -39,6 +40,7 @@ interface WeekViewProps {
   isSearching?: boolean
   sortByPriority?: boolean
   getTaskContext?: (taskId: string) => TaskCardContext | undefined
+  timeBlocks?: TimeBlock[]
 }
 
 export default function WeekView({
@@ -52,6 +54,7 @@ export default function WeekView({
   onTaskReorder,
   onAddTask,
   isSearching,
+  timeBlocks,
   sortByPriority = false,
   getTaskContext,
 }: WeekViewProps) {
@@ -188,6 +191,7 @@ export default function WeekView({
                   onAddTask={onAddTask}
                   showDatesOnTasks={isSearching}
                   getTaskContext={getTaskContext}
+                  timeBlocks={timeBlocks?.filter((b) => b.date === dateKey)}
                 />
               )
             })}
