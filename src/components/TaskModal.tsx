@@ -105,6 +105,7 @@ export default function TaskModal({
     recurrence: string
     subtasks: SubtaskDraft[]
     selectedTags: Tag[]
+    selectedProjectId?: string | null
   }) => JSON.stringify({
     title: vals.title.trim(),
     description: vals.description,
@@ -115,6 +116,7 @@ export default function TaskModal({
     recurrence: vals.recurrence || 'none',
     subtasks: vals.subtasks.map((s) => ({ id: s.id ?? null, title: s.title, completed: Boolean(s.completed) })),
     tagIds: vals.selectedTags.map((t) => t.id).sort(),
+    selectedProjectId: vals.selectedProjectId ?? null,
   }), [])
 
   useEffect(() => {
@@ -376,6 +378,7 @@ export default function TaskModal({
       recurrence,
       subtasks,
       selectedTags,
+      selectedProjectId,
     })
     return current !== baselineSnapshot
   }, [
@@ -392,6 +395,7 @@ export default function TaskModal({
     recurrence,
     subtasks,
     selectedTags,
+    selectedProjectId,
   ])
 
   const handleClose = useCallback(() => {
