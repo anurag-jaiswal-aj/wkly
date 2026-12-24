@@ -428,3 +428,76 @@ test('M250: linkNoteToEntity links created task to originating note without dupl
   const linked = s3.notes.find((n) => n.id === note.id)!
   assert(linked.linkedTaskIds.length === 1 && linked.linkedTaskIds[0] === 'task-m250-1', 'no duplicate task links')
 })
+
+test('M252.6: merge restore preserves existing Knowledge Hub notes/collections and avoids duplicates', () => {
+  const map = new Map<string, string>()
+  const storage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, v) },
+    removeItem: (k: string) => { map.delete(k) },
+    key: (i: number) => Array.from(map.keys())[i] ?? null,
+    get length() { return map.size },
+    clear: () => map.clear(),
+  }
+  const uid = 'user-m252-6'
+  const existingNote = {
+    id: 'note-existing',
+    title: 'Existing Note',
+    content: 'Keep me',
+    collectionId: 'col-existing',
+    tags: [],
+    pinned: false,
+    archived: false,
+    linkedTaskIds: [],
+    linkedProjectIds: [],
+    linkedGoalIds: [],
+    createdAt: '2026-12-20T00:00:00Z',
+    updatedAt: '2026-12-20T00:00:00Z',
+    version: 1,
+  }
+  const existingCol = {
+    id: 'col-existing',
+    name: 'Existing Collection',
+    description: null,
+    createdAt: '2026-12-20T00:00:00Z',
+    updatedAt: '2026-12-20T00:00:00Z',
+  }
+  saveKnowledgeHubState(storage, uid, {
+    schemaVersion: 1,
+    notes: [existingNote],
+    collections: [existingCol],
+  })
+
+  const importedBackup = {
+    format: 'wkly-personal-backup' as const,
+    schemaVersion: 1 as const,
+    app: 'wkly' as const,
+    exportedAt: '2026-12-24T00:00:00Z',
+    sourceUserId: uid,
+    categories: ['knowledgeHub' as const],
+    data: {
+      personalPlans: {},
+      taskEstimates: {},
+      dailyCapacities: {},
+      focusHistory: [],
+      dismissedCalibrations: {},
+      knowledgeHub: {
+        schemaVersion: 1 as const,
+        notes: [
+          existingNote,
+          { ...existingNote, id: 'note-imported', title: 'Imported Note', collectionId: 'col-imported' },
+        ],
+        collections: [
+          existingCol,
+          { ...existingCol, id: 'col-imported', name: 'Imported Collection' },
+        ],
+      },
+    },
+  }
+
+  const res = applyPersonalBackup(storage, importedBackup, uid, 'merge')
+  assert(res.ok, 'merge restore succeeded')
+  const merged = loadKnowledgeHubState(storage, uid)
+  assert(merged.notes.length === 2, 'merged notes has both existing and imported without duplicate')
+  assert(merged.collections.length === 2, 'merged collections has both existing and imported without duplicate')
+})
