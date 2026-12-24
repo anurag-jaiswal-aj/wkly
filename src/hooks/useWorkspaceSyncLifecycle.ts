@@ -3,6 +3,12 @@ import { supabase } from '@/lib/supabase'
 import { DEMO_USER_ID } from '@/lib/demoMode'
 import { clearWorkspaceVersionCache, isWorkspaceCategory } from '@/lib/workspaceStateRepo'
 import { hydrateUserWorkspace } from '@/lib/workspaceHydration'
+import {
+  beginWorkspaceHydration,
+  completeWorkspaceHydration,
+  failWorkspaceHydration,
+  resetWorkspaceHydration,
+} from '@/lib/workspaceHydrationState'
 import { cancelWorkspaceSync, reconcileRemoteWorkspaceCategory, replayDurableWorkspaceOutbox } from '@/lib/workspaceSyncScheduler'
 import { loadKnowledgeHubState } from '@/utils/knowledgeHub'
 
@@ -16,14 +22,29 @@ export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isD
     }
 
     let cancelled = false
+    const epoch = beginWorkspaceHydration(uid)
     void replayDurableWorkspaceOutbox(uid, (cat) =>
       cat === 'knowledge_hub' ? loadKnowledgeHubState(window.localStorage, uid) : null
-    ).then(() => {
-      if (cancelled) return
-      return hydrateUserWorkspace(uid, window.localStorage, {
-        isCancelled: () => cancelled,
+    )
+      .then(() => {
+        if (cancelled) return undefined
+        return hydrateUserWorkspace(uid, window.localStorage, {
+          isCancelled: () => cancelled,
+        })
       })
-    })
+      .then((result) => {
+        if (cancelled || !result) return
+        if (result.status === 'hydrated') {
+          completeWorkspaceHydration(uid, epoch)
+        } else if (result.status === 'error') {
+          failWorkspaceHydration(uid, epoch, result.error)
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          failWorkspaceHydration(uid, epoch, err instanceof Error ? err.message : 'Hydration failed')
+        }
+      })
 
     const channel = supabase
       .channel(`workspace-state-${uid}-${++channelInstanceRef.current}`)
@@ -53,10 +74,18 @@ export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isD
         cat === 'knowledge_hub' ? loadKnowledgeHubState(window.localStorage, uid) : null
       )
         .then(() => {
-          if (cancelled) return
+          if (cancelled) return undefined
           return hydrateUserWorkspace(uid, window.localStorage, {
             isCancelled: () => cancelled,
           })
+        })
+        .then((result) => {
+          if (cancelled || !result) return
+          if (result.status === 'hydrated') {
+            completeWorkspaceHydration(uid, epoch)
+          } else if (result.status === 'error') {
+            failWorkspaceHydration(uid, epoch, result.error)
+          }
         })
         .finally(() => {
           reconnectInFlight = false
@@ -66,6 +95,7 @@ export function useWorkspaceSyncLifecycle(userId: string | null | undefined, isD
 
     return () => {
       cancelled = true
+      resetWorkspaceHydration(uid)
       window.removeEventListener('online', handleOnline)
       void supabase.removeChannel(channel)
       cancelWorkspaceSync(uid)

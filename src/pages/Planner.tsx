@@ -8,6 +8,7 @@ import {
 } from '@/utils/savedViews'
 import { Link, useNavigate } from 'react-router-dom'
 import { scheduleWorkspaceCategorySync } from '@/lib/workspaceSyncScheduler'
+import { useWorkspaceHydrationStatus } from '@/lib/workspaceHydrationState'
 import { useAuth } from '@/hooks/useAuth'
 import AppShell, { type AppNavDestination } from '@/components/AppShell'
 import { isDemoModeAllowed, isDemoUser, resetDemoData } from '@/lib/demoMode'
@@ -527,6 +528,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'completed'>('all')
   const [filterTag, setFilterTag] = useState<string | null>(null)
   const [filterProject, setFilterProject] = useState<string | null>(null)
+  const isWorkspaceHydratedForUser = useWorkspaceHydrationStatus(user?.id)
   const savedViewsKey = getSavedViewsStorageKey(user?.id)
   const savedViewsHydratedKeyRef = useRef<string | null>(null)
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
@@ -541,13 +543,14 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveSavedViews(storage, savedViewsKey, savedViews)
-    scheduleWorkspaceCategorySync(user?.id, 'saved_views', savedViews)
-  }, [savedViewsKey, savedViews, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'saved_views', savedViews)
+    }
+  }, [isWorkspaceHydratedForUser, savedViewsKey, savedViews, user?.id])
   const projectsGoalsKey = getProjectsGoalsStorageKey(user?.id)
   const projectsGoalsHydratedKeyRef = useRef<string | null>(null)
   const [projectsGoalsState, setProjectsGoalsState] = useState<ProjectsGoalsState>(() => {
     const storage = typeof localStorage !== 'undefined' ? localStorage : null
-    projectsGoalsHydratedKeyRef.current = projectsGoalsKey
     return loadProjectsGoalsState(storage, projectsGoalsKey)
   })
 
@@ -559,8 +562,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveProjectsGoalsState(storage, projectsGoalsKey, projectsGoalsState)
-    scheduleWorkspaceCategorySync(user?.id, 'projects_goals', projectsGoalsState)
-  }, [projectsGoalsKey, projectsGoalsState, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'projects_goals', projectsGoalsState)
+    }
+  }, [isWorkspaceHydratedForUser, projectsGoalsKey, projectsGoalsState, user?.id])
 
   const [insightsWeekStart, setInsightsWeekStart] = useState<Date>(() =>
     startOfWeek(new Date(), { weekStartsOn: 1 })
@@ -573,7 +578,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     if (typeof window === 'undefined') return new Set()
     return loadInboxTriageIds(window.localStorage, getInboxTriageStorageKey(user?.id))
   })
-  const inboxTriageHydratedKeyRef = useRef<string>(inboxTriageKey)
+  const inboxTriageHydratedKeyRef = useRef<string | null>(null)
   useEffect(() => {
     if (typeof window === 'undefined') return
     const storage = window.localStorage
@@ -583,8 +588,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveInboxTriageIds(storage, inboxTriageKey, inboxTriageIds)
-    scheduleWorkspaceCategorySync(user?.id, 'inbox_triage', Array.from(inboxTriageIds))
-  }, [inboxTriageKey, inboxTriageIds, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'inbox_triage', Array.from(inboxTriageIds))
+    }
+  }, [inboxTriageKey, inboxTriageIds, isWorkspaceHydratedForUser, user?.id])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -1308,8 +1315,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         }
       }
     }
-    scheduleWorkspaceCategorySync(user?.id, 'daily_plans', allPlans)
-  }, [personalPlanKey, personalPlanIds, todayStr, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'daily_plans', allPlans)
+    }
+  }, [isWorkspaceHydratedForUser, personalPlanKey, personalPlanIds, todayStr, user?.id])
 
   const taskEstimatesKey = getTaskEstimatesStorageKey(user?.id)
   const taskEstimatesHydratedKeyRef = useRef<string | null>(null)
@@ -1326,8 +1335,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveTaskEstimates(storage, taskEstimatesKey, taskEstimates)
-    scheduleWorkspaceCategorySync(user?.id, 'task_estimates', taskEstimates)
-  }, [taskEstimatesKey, taskEstimates, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'task_estimates', taskEstimates)
+    }
+  }, [isWorkspaceHydratedForUser, taskEstimatesKey, taskEstimates, user?.id])
 
   const dailyCapacityKey = getDailyCapacityStorageKey(user?.id, todayStr)
   const dailyCapacityHydratedKeyRef = useRef<string | null>(null)
@@ -1357,8 +1368,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         }
       }
     }
-    scheduleWorkspaceCategorySync(user?.id, 'daily_capacities', allCapacities)
-  }, [dailyCapacityKey, dailyCapacityMinutes, todayStr, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'daily_capacities', allCapacities)
+    }
+  }, [dailyCapacityKey, dailyCapacityMinutes, isWorkspaceHydratedForUser, todayStr, user?.id])
 
   const habitsRoutinesKey = getHabitsRoutinesStorageKey(user?.id)
   const habitsRoutinesHydratedKeyRef = useRef<string | null>(null)
@@ -1375,18 +1388,19 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveHabitsRoutinesState(storage, habitsRoutinesKey, habitsRoutinesState)
-    scheduleWorkspaceCategorySync(user?.id, 'habits_routines_defs', {
-      schemaVersion: habitsRoutinesState.schemaVersion,
-      habits: habitsRoutinesState.habits,
-      routines: habitsRoutinesState.routines,
-    })
-  }, [habitsRoutinesKey, habitsRoutinesState, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'habits_routines_defs', {
+        schemaVersion: habitsRoutinesState.schemaVersion,
+        habits: habitsRoutinesState.habits,
+        routines: habitsRoutinesState.routines,
+      })
+    }
+  }, [habitsRoutinesKey, habitsRoutinesState, isWorkspaceHydratedForUser, user?.id])
 
   const dismissedCalibrationKey = getDismissedCalibrationKey(user?.id)
   const dismissedCalibrationHydratedRef = useRef<string | null>(null)
   const [dismissedCalibrations, setDismissedCalibrations] = useState<DismissedCalibrationMap>(() => {
     const storage = typeof localStorage !== 'undefined' ? localStorage : null
-    dismissedCalibrationHydratedRef.current = dismissedCalibrationKey
     return loadDismissedCalibrations(storage, dismissedCalibrationKey)
   })
 
@@ -1398,8 +1412,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveDismissedCalibrations(storage, dismissedCalibrationKey, dismissedCalibrations)
-    scheduleWorkspaceCategorySync(user?.id, 'dismissed_calibrations', dismissedCalibrations)
-  }, [dismissedCalibrationKey, dismissedCalibrations, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'dismissed_calibrations', dismissedCalibrations)
+    }
+  }, [dismissedCalibrationKey, dismissedCalibrations, isWorkspaceHydratedForUser, user?.id])
 
   const planningInsightsData = useMemo(() => {
     void focusVersion
@@ -1564,7 +1580,6 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const taskTemplatesHydratedKeyRef = useRef<string | null>(null)
   const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(() => {
     const storage = typeof localStorage !== 'undefined' ? localStorage : null
-    taskTemplatesHydratedKeyRef.current = taskTemplatesKey
     return loadTaskTemplates(storage, taskTemplatesKey)
   })
 
@@ -1576,15 +1591,16 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveTaskTemplates(storage, taskTemplatesKey, taskTemplates)
-    scheduleWorkspaceCategorySync(user?.id, 'task_templates', { version: 1, templates: taskTemplates })
-  }, [taskTemplatesKey, taskTemplates, user?.id])
+    if (isWorkspaceHydratedForUser) {
+      scheduleWorkspaceCategorySync(user?.id, 'task_templates', { version: 1, templates: taskTemplates })
+    }
+  }, [isWorkspaceHydratedForUser, taskTemplatesKey, taskTemplates, user?.id])
 
   const [timelineOpen, setTimelineOpen] = useState(false)
   const timeBlocksKey = getTimeBlocksStorageKey(user?.id)
   const timeBlocksHydratedKeyRef = useRef<string | null>(null)
   const [timeBlocks, setTimeBlocks] = useState<TimeBlock[]>(() => {
     const storage = typeof localStorage !== 'undefined' ? localStorage : null
-    timeBlocksHydratedKeyRef.current = timeBlocksKey
     return loadTimeBlocks(storage, timeBlocksKey)
   })
 

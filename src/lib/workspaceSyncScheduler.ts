@@ -125,8 +125,13 @@ export async function replayDurableWorkspaceOutbox(
     const res = await flushWorkspaceCategorySync(userId, entry.category, data, {
       client: options.client,
     })
-    if (res.error) {
-      recordDurableWorkspaceFailure(userId, entry.category, String(res.error), options.storage)
+    if (res.error || res.conflicts.length > 0) {
+      recordDurableWorkspaceFailure(
+        userId,
+        entry.category,
+        String(res.error ?? 'Unresolved sync conflict'),
+        options.storage
+      )
       failed.push(entry.category)
     } else {
       acknowledgeDurableWorkspaceMutation(userId, entry.category, options.storage)
