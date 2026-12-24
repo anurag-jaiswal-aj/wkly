@@ -463,7 +463,7 @@ export default function ProjectsView({
                             setEditingMilestoneTitle(ms.title)
                             setEditingMilestoneDate(ms.targetDate ?? '')
                           }}
-                          className="text-left hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
+                          className="min-h-[24px] py-0.5 text-left hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-black dark:focus-visible:ring-white rounded"
                           title="Edit milestone"
                         >
                           {ms.title}
