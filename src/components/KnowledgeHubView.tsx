@@ -28,6 +28,7 @@ interface KnowledgeHubViewProps {
   onNavigateTask?: (task: Task) => void
   onNavigateProject?: (projectId: string) => void
   onNavigateGoal?: (goalId: string) => void
+  onOpenQuickCapture?: () => void
 }
 
 function renderSimpleMarkdown(md: string): string {
@@ -100,6 +101,7 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
   onNavigateTask,
   onNavigateProject,
   onNavigateGoal,
+  onOpenQuickCapture,
 }) => {
   const [viewFilter, setViewFilter] = useState<KnowledgeViewFilter>('all')
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null)
@@ -216,14 +218,26 @@ export const KnowledgeHubView: React.FC<KnowledgeHubViewProps> = ({
       <aside className="w-full shrink-0 border-b border-zinc-200 p-4 md:w-60 md:border-b-0 md:border-r dark:border-zinc-800 overflow-y-auto space-y-5">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold tracking-tight">Knowledge Hub</h2>
-          <button
-            type="button"
-            onClick={handleCreateNote}
-            data-testid="knowledge-new-note-btn"
-            className="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
-          >
-            + New Note
-          </button>
+          <div className="flex items-center gap-1">
+            {onOpenQuickCapture && (
+              <button
+                type="button"
+                onClick={onOpenQuickCapture}
+                data-testid="knowledge-quick-capture-btn"
+                className="rounded-md border border-zinc-200 px-2 py-1 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                Quick
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCreateNote}
+              data-testid="knowledge-new-note-btn"
+              className="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+            >
+              + New Note
+            </button>
+          </div>
         </div>
 
         <nav className="space-y-1" aria-label="Knowledge views">

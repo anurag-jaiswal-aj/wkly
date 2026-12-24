@@ -224,6 +224,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const { showNotification, permission: browserNotificationPermission, isSupported: isBrowserNotificationSupported, requestPermission: requestBrowserNotificationPermission } = useNotifications()
   const [notificationCenterOpen, setNotificationCenterOpen] = useState(false)
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false)
+  const [quickCaptureProjectId, setQuickCaptureProjectId] = useState<string | null>(null)
   const [, setWorkPrefsTick] = useState(0)
   const [knowledgeState, setKnowledgeState] = useState<KnowledgeHubState>(() =>
     loadKnowledgeHubState(typeof window !== 'undefined' ? window.localStorage : null, user?.id)
@@ -2066,6 +2067,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                   onNavigateGoal={() => {
                     navigate('/goals')
                   }}
+                  onOpenQuickCapture={() => {
+                    setQuickCaptureProjectId(null)
+                    setQuickCaptureOpen(true)
+                  }}
                 />
               </div>
             )}
@@ -2087,6 +2092,10 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                   onOpenKnowledgeNote={(noteId) => {
                     setInitialKnowledgeNoteId(noteId)
                     navigate('/knowledge')
+                  }}
+                  onOpenQuickCapture={(projectId) => {
+                    setQuickCaptureProjectId(projectId)
+                    setQuickCaptureOpen(true)
                   }}
                   initialProjectId={focusedProjectId ?? (filterProject && filterProject !== '__unassigned__' ? filterProject : null)}
                   onMoveToToday={handleMoveToToday}
@@ -2127,6 +2136,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             {destination === 'goals' && (
               <GoalsView
                 state={projectsGoalsState}
+                knowledgeState={knowledgeState}
+                onChangeKnowledgeState={handleKnowledgeStateChange}
+                onOpenKnowledgeNote={(noteId) => {
+                  setInitialKnowledgeNoteId(noteId)
+                  navigate('/knowledge')
+                }}
                 onChangeState={setProjectsGoalsState}
                 allTasks={allProjectTasks}
                 todayStr={todayStr}
@@ -2648,7 +2663,11 @@ export default function Planner({ destination = 'planner' }: { destination?: App
         </div>
       <QuickCaptureNoteModal
       isOpen={quickCaptureOpen}
-      onClose={() => setQuickCaptureOpen(false)}
+      onClose={() => {
+        setQuickCaptureOpen(false)
+        setQuickCaptureProjectId(null)
+      }}
+      defaultProjectId={quickCaptureProjectId}
       state={knowledgeState}
       onChangeState={handleKnowledgeStateChange}
       tasks={reminderTasks}
@@ -4387,7 +4406,11 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     />
     <QuickCaptureNoteModal
       isOpen={quickCaptureOpen}
-      onClose={() => setQuickCaptureOpen(false)}
+      onClose={() => {
+        setQuickCaptureOpen(false)
+        setQuickCaptureProjectId(null)
+      }}
+      defaultProjectId={quickCaptureProjectId}
       state={knowledgeState}
       onChangeState={handleKnowledgeStateChange}
       tasks={reminderTasks}
