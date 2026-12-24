@@ -55,6 +55,7 @@ import {
   type HabitsRoutinesState,
 } from './habitsAndRoutines'
 import {
+  getKnowledgeHubStorageKey,
   loadKnowledgeHubState,
   saveKnowledgeHubState,
   type KnowledgeHubState,
@@ -255,7 +256,7 @@ export function exportPersonalBackup(
       categories.push('knowledgeHub')
     }
 
-    const backup: PersonalBackupV1 = {
+  const backup: PersonalBackupV1 = {
       format: BACKUP_FORMAT,
       schemaVersion: BACKUP_SCHEMA_VERSION,
       app: BACKUP_APP_ID,
@@ -592,6 +593,14 @@ export function parseAndValidateBackup(
     categories.push('habitsAndRoutines')
   }
 
+  const knowledgeHub =
+    rawData.knowledgeHub && typeof rawData.knowledgeHub === 'object'
+      ? (rawData.knowledgeHub as PersonalBackupV1['data']['knowledgeHub'])
+      : undefined
+  if (knowledgeHub) {
+    categories.push('knowledgeHub')
+  }
+
   const backup: PersonalBackupV1 = {
     format: BACKUP_FORMAT,
     schemaVersion: parsed.schemaVersion,
@@ -610,6 +619,7 @@ export function parseAndValidateBackup(
       ...(workPreferences !== undefined ? { workPreferences } : {}),
       ...(projectsAndGoals !== undefined ? { projectsAndGoals } : {}),
       ...(habitsAndRoutines !== undefined ? { habitsAndRoutines } : {}),
+      ...(knowledgeHub !== undefined ? { knowledgeHub } : {}),
     },
   }
 
@@ -684,6 +694,9 @@ export function applyPersonalBackup(
   }
   if (habitsRoutinesKey) {
     keysToSnapshot.add(habitsRoutinesKey)
+  }
+  if (activeUserId) {
+    keysToSnapshot.add(getKnowledgeHubStorageKey(activeUserId))
   }
   for (const k of allKeys) {
     if (k.startsWith(planPrefix) || k.startsWith(capacityPrefix)) {
