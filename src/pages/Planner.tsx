@@ -1585,6 +1585,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       { id: 'nav-calendar', label: 'Open Calendar', category: 'Navigation', icon: 'calendar_month', keywords: ['schedule', 'life', 'month', 'week', 'day', 'milestones'], onExecute: () => navigate('/calendar') },
       { id: 'nav-projects', label: 'Open Projects', category: 'Navigation', icon: 'folder', keywords: ['milestones', 'workspace'], onExecute: () => navigate('/projects') },
       { id: 'nav-goals', label: 'Open Goals', category: 'Navigation', icon: 'flag', keywords: ['outcomes', 'targets'], onExecute: () => navigate('/goals') },
+      { id: 'nav-knowledge', label: 'Open Knowledge Hub', category: 'Navigation', icon: 'menu_book', keywords: ['notes', 'docs', 'wiki'], onExecute: () => navigate('/knowledge') },
       { id: 'nav-routines', label: 'Open Routines', category: 'Navigation', icon: 'repeat', keywords: ['habits', 'daily', 'streaks'], onExecute: () => navigate('/routines') },
       { id: 'nav-focus', label: 'Start Focus Mode', category: 'Navigation', icon: 'center_focus_strong', shortcut: '⌘⇧F', keywords: ['timer', 'pomodoro'], onExecute: () => navigate('/focus') },
       { id: 'nav-insights', label: 'Open Insights', category: 'Navigation', icon: 'analytics', keywords: ['review', 'stats', 'weekly'], onExecute: () => navigate('/insights') },
@@ -2846,6 +2847,7 @@ export default function Planner({ destination = 'planner' }: { destination?: App
                   type="button"
                   onClick={() => {
                     resetDemoData()
+                    handleKnowledgeStateChange({ schemaVersion: 1, notes: [], collections: [] })
                     refetch({ background: true })
                     setFocusVersion((v) => v + 1)
                     toast.showInfo('Demo data reset to defaults.')

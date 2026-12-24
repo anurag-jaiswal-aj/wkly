@@ -420,36 +420,8 @@ export default function GoalsView({
             )}
           </Card>
 
-          {/* Linked Projects & Next Actionable Tasks */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Card className="p-4 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-landing-text-primary">Associated Projects</h2>
-                <Button size="xs" variant="ghost" onClick={onOpenProjects}>
-                  Open Projects
-                </Button>
-              </div>
-              {linkedProjects.length === 0 ? (
-                <p className="text-xs text-landing-text-secondary">
-                  Link a project to this goal from the Projects view.
-                </p>
-              ) : (
-                <ul className="space-y-1.5 text-sm">
-                  {linkedProjects.map((p) => (
-                    <li key={p.id} className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => (onOpenProject ? onOpenProject(p.id) : onOpenProjects())}
-                        className="truncate text-left hover:underline text-landing-text-primary"
-                      >
-                        {p.name}
-                      </button>
-                      <span className="text-xs text-landing-text-tertiary">{p.status}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
+          {/* Next Actionable Tasks */}
+          <div className="grid grid-cols-1 gap-4">
 
             <Card className="p-4 space-y-2.5">
               <h2 className="text-sm font-semibold text-landing-text-primary">Next Actionable Tasks</h2>
