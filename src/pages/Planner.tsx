@@ -235,6 +235,8 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   )
   const [initialKnowledgeNoteId, setInitialKnowledgeNoteId] = useState<string | null>(null)
 
+  const isWorkspaceHydratedForUser = useWorkspaceHydrationStatus(user?.id)
+
   useEffect(() => {
     migrateLegacyKnowledgeHub(window.localStorage, user?.id)
     setKnowledgeState(loadKnowledgeHubState(window.localStorage, user?.id))
@@ -244,9 +246,11 @@ export default function Planner({ destination = 'planner' }: { destination?: App
     (next: KnowledgeHubState) => {
       saveKnowledgeHubState(window.localStorage, user?.id, next)
       setKnowledgeState(next)
-      scheduleWorkspaceCategorySync(user?.id, 'knowledge_hub', next)
+      if (isWorkspaceHydratedForUser) {
+        scheduleWorkspaceCategorySync(user?.id, 'knowledge_hub', next)
+      }
     },
-    [user?.id]
+    [isWorkspaceHydratedForUser, user?.id]
   )
 
   useEffect(() => {
@@ -530,7 +534,6 @@ export default function Planner({ destination = 'planner' }: { destination?: App
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'completed'>('all')
   const [filterTag, setFilterTag] = useState<string | null>(null)
   const [filterProject, setFilterProject] = useState<string | null>(null)
-  const isWorkspaceHydratedForUser = useWorkspaceHydrationStatus(user?.id)
   const savedViewsKey = getSavedViewsStorageKey(user?.id)
   const savedViewsHydratedKeyRef = useRef<string | null>(null)
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
@@ -1803,7 +1806,9 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       onUpdateWorkPreferences={(next: WorkPreferences) => {
         saveWorkPreferences(window.localStorage, getWorkPreferencesStorageKey(user?.id), next)
         setWorkPrefsTick((n) => n + 1)
-        scheduleWorkspaceCategorySync(user?.id, 'work_preferences', next)
+        if (isWorkspaceHydratedForUser) {
+          scheduleWorkspaceCategorySync(user?.id, 'work_preferences', next)
+        }
       }}
       onMarkRead={(id, read) => {
         setNotificationState((prev) => {
@@ -4206,7 +4211,9 @@ export default function Planner({ destination = 'planner' }: { destination?: App
             setShowOnboarding(false)
             if (user?.id) {
               localStorage.setItem(`wkly_onboarding_seen_${user.id}`, 'true')
-              scheduleWorkspaceCategorySync(user.id, 'onboarding_state', { seen: true })
+              if (isWorkspaceHydratedForUser) {
+                scheduleWorkspaceCategorySync(user.id, 'onboarding_state', { seen: true })
+              }
             }
           }}
         />
