@@ -112,7 +112,8 @@ BEGIN
         schema_version = GREATEST(v_existing.schema_version, COALESCE(p_schema_version, v_existing.schema_version)),
         deleted_at = NULL,
         updated_at = now()
-    WHERE id = v_existing.id
+    WHERE user_id = v_user_id
+      AND category = p_category
     RETURNING * INTO v_result;
   ELSE
     INSERT INTO public.user_workspace_state (user_id, category, data, version, schema_version)
