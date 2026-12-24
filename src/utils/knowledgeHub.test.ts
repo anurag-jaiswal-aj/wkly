@@ -287,3 +287,38 @@ test('knowledge_hub is registered in WORKSPACE_CATEGORIES and merges 3-way witho
   assert(mergedNotes.some((n) => n.id === 'n-local'), 'local note preserved')
   assert(mergedNotes.some((n) => n.id === 'n-remote'), 'remote note preserved')
 })
+
+test('older backup without knowledgeHub does not erase existing Knowledge Hub notes', () => {
+  const store = new Map<string, string>()
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v)
+    },
+    removeItem: (k: string) => {
+      store.delete(k)
+    },
+    get length() {
+      return store.size
+    },
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+  }
+
+  const kh = createNote(createEmptyKnowledgeHubState(), {
+    title: 'Existing Note',
+    linkedGoalIds: ['goal-1'],
+  }).state
+  saveKnowledgeHubState(mockStorage, 'user-1', kh)
+
+  const exported = exportPersonalBackup(mockStorage, 'user-1')
+  assert(exported.ok === true && exported.backup, 'export ok')
+  // Simulate older backup without knowledgeHub
+  delete exported.backup.data.knowledgeHub
+  exported.backup.categories = exported.backup.categories.filter((c) => c !== 'knowledgeHub')
+
+  const restored = applyPersonalBackup(mockStorage, exported.backup, 'user-1', 'merge')
+  assert(restored.ok === true, 'older backup restore ok')
+  const after = loadKnowledgeHubState(mockStorage, 'user-1')
+  assert(after.notes.length === 1 && after.notes[0].title === 'Existing Note', 'existing note preserved')
+  assert(after.notes[0].linkedGoalIds[0] === 'goal-1', 'goal link preserved')
+})

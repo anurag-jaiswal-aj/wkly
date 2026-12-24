@@ -46,6 +46,7 @@ interface ProjectsViewProps {
   knowledgeState?: KnowledgeHubState
   onChangeKnowledgeState?: (next: KnowledgeHubState) => void
   onOpenKnowledgeNote?: (noteId: string) => void
+  onOpenQuickCapture?: (projectId: string) => void
 }
 
 export default function ProjectsView({
@@ -63,6 +64,7 @@ export default function ProjectsView({
   knowledgeState,
   onChangeKnowledgeState,
   onOpenKnowledgeNote,
+  onOpenQuickCapture,
 }: ProjectsViewProps) {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialProjectId)
   useEffect(() => {
@@ -572,15 +574,27 @@ export default function ProjectsView({
             )}
 
             {knowledgeState && onChangeKnowledgeState && (
-              <ContextualNotesSection
-                entityType="project"
-                entityId={activeProject.id}
-                knowledgeState={knowledgeState}
-                onChangeKnowledgeState={onChangeKnowledgeState}
-                onOpenNote={(noteId) => {
-                  onOpenKnowledgeNote?.(noteId)
-                }}
-              />
+              <div className="space-y-2">
+                {onOpenQuickCapture && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenQuickCapture(activeProject.id)}
+                    data-testid="project-quick-capture-btn"
+                    className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                  >
+                    + Quick Capture Note
+                  </button>
+                )}
+                <ContextualNotesSection
+                  entityType="project"
+                  entityId={activeProject.id}
+                  knowledgeState={knowledgeState}
+                  onChangeKnowledgeState={onChangeKnowledgeState}
+                  onOpenNote={(noteId) => {
+                    onOpenKnowledgeNote?.(noteId)
+                  }}
+                />
+              </div>
             )}
 
             {(() => {

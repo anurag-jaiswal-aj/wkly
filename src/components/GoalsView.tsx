@@ -19,6 +19,8 @@ import {
   upsertMilestone,
 } from '@/utils/projectsAndGoals'
 import { Button, Card, Checkbox, IconButton } from './ui'
+import { ContextualNotesSection } from './ContextualNotesSection'
+import type { KnowledgeHubState } from '@/utils/knowledgeHub'
 
 interface GoalsViewProps {
   state: ProjectsGoalsState
@@ -29,6 +31,9 @@ interface GoalsViewProps {
   onOpenProjects: () => void
   onOpenProject?: (projectId: string) => void
   onFocusTask: (taskId: string) => void
+  knowledgeState?: KnowledgeHubState
+  onChangeKnowledgeState?: (next: KnowledgeHubState) => void
+  onOpenKnowledgeNote?: (noteId: string) => void
 }
 
 interface GoalDraft {
@@ -53,6 +58,9 @@ export default function GoalsView({
   onOpenProjects,
   onOpenProject,
   onFocusTask,
+  knowledgeState,
+  onChangeKnowledgeState,
+  onOpenKnowledgeNote,
 }: GoalsViewProps) {
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(initialGoalId)
   useEffect(() => {
@@ -342,6 +350,17 @@ export default function GoalsView({
                 Add
               </Button>
             </form>
+            {knowledgeState && onChangeKnowledgeState && (
+              <div className="mb-4">
+                <ContextualNotesSection
+                  entityType="goal"
+                  entityId={activeGoal.id}
+                  knowledgeState={knowledgeState}
+                  onChangeKnowledgeState={onChangeKnowledgeState}
+                  onOpenNote={(noteId) => onOpenKnowledgeNote?.(noteId)}
+                />
+              </div>
+            )}
             {activeGoal.milestones.length === 0 ? (
               <p className="text-xs text-landing-text-secondary">No milestones added yet.</p>
             ) : (
