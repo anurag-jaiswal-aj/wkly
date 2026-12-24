@@ -143,43 +143,34 @@ $$;
 DROP FUNCTION IF EXISTS public.list_workspace_state(text[]);
 
 CREATE OR REPLACE FUNCTION public.list_workspace_state(
-  p_categories text[] DEFAULT NULL
+  p_categories TEXT[] DEFAULT NULL
 )
 RETURNS TABLE (
-  category text,
-  scope_key text,
-  data jsonb,
-  version integer,
-  schema_version integer,
-  updated_at timestamptz
+  category TEXT,
+  data JSONB,
+  schema_version INTEGER,
+  version BIGINT,
+  updated_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_user_id uuid := auth.uid();
-  v_cat text;
+  v_user_id UUID := auth.uid();
+  v_cat TEXT;
 BEGIN
   IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Not authenticated' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000';
   END IF;
 
   IF p_categories IS NOT NULL THEN
     FOREACH v_cat IN ARRAY p_categories LOOP
       IF v_cat IS NULL OR v_cat NOT IN (
-        'work_preferences',
-        'home_sections',
-        'onboarding_state',
-        'dismissed_calibrations',
-        'inbox_triage',
-        'task_templates',
-        'task_estimates',
-        'projects_goals',
-        'habits_routines_defs',
-        'saved_views',
-        'daily_plans',
-        'daily_capacities',
+        'work_preferences', 'home_sections', 'onboarding_state', 'dismissed_calibrations',
+        'inbox_triage', 'task_templates', 'task_estimates', 'projects_goals',
+        'habits_routines_defs', 'saved_views', 'daily_plans', 'daily_capacities',
         'knowledge_hub'
       ) THEN
         RAISE EXCEPTION 'Invalid workspace category: %', COALESCE(v_cat, '<null>') USING ERRCODE = '22023';
@@ -188,11 +179,17 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  SELECT uws.category, uws.scope_key, uws.data, uws.version, uws.schema_version, uws.updated_at
+  SELECT
+    uws.category,
+    uws.data,
+    uws.schema_version,
+    uws.version,
+    uws.updated_at,
+    uws.deleted_at
   FROM public.user_workspace_state uws
   WHERE uws.user_id = v_user_id
     AND (p_categories IS NULL OR uws.category = ANY(p_categories))
-  ORDER BY uws.category, uws.scope_key;
+  ORDER BY uws.category ASC;
 END;
 $$;
 
