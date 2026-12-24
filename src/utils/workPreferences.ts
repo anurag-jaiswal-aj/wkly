@@ -22,6 +22,17 @@ export interface WorkPreferences {
   minBlockMinutes: number
   bufferMinutes: number
   maxDailyWorkloadMinutes: number | null
+  // Notification & reminder preferences (M236)
+  notificationsInAppEnabled?: boolean
+  notificationsBrowserEnabled?: boolean
+  notificationsTaskReminders?: boolean
+  notificationsUpcomingDeadlines?: boolean
+  notificationsOverdue?: boolean
+  notificationsMilestones?: boolean
+  notificationsQuietHoursEnabled?: boolean
+  notificationsQuietHoursStart?: string // 'HH:mm'
+  notificationsQuietHoursEnd?: string // 'HH:mm'
+  notificationsRespectFocusMode?: boolean
 }
 
 export const WEEKDAY_LABELS: Array<{ dayIndex: number; short: string; full: string }> = [
@@ -59,6 +70,16 @@ export function createDefaultWorkPreferences(): WorkPreferences {
     minBlockMinutes: 15,
     bufferMinutes: 0,
     maxDailyWorkloadMinutes: 360,
+    notificationsInAppEnabled: true,
+    notificationsBrowserEnabled: false,
+    notificationsTaskReminders: true,
+    notificationsUpcomingDeadlines: true,
+    notificationsOverdue: true,
+    notificationsMilestones: true,
+    notificationsQuietHoursEnabled: false,
+    notificationsQuietHoursStart: '22:00',
+    notificationsQuietHoursEnd: '08:00',
+    notificationsRespectFocusMode: true,
   }
 }
 
@@ -135,6 +156,16 @@ export function sanitizeWorkPreferences(raw: unknown): WorkPreferences {
     minBlockMinutes: clampInt(obj.minBlockMinutes, defaults.minBlockMinutes, 5, 120),
     bufferMinutes: clampInt(obj.bufferMinutes, defaults.bufferMinutes, 0, 60),
     maxDailyWorkloadMinutes: maxDaily,
+    notificationsInAppEnabled: typeof obj.notificationsInAppEnabled === 'boolean' ? obj.notificationsInAppEnabled : defaults.notificationsInAppEnabled,
+    notificationsBrowserEnabled: typeof obj.notificationsBrowserEnabled === 'boolean' ? obj.notificationsBrowserEnabled : defaults.notificationsBrowserEnabled,
+    notificationsTaskReminders: typeof obj.notificationsTaskReminders === 'boolean' ? obj.notificationsTaskReminders : defaults.notificationsTaskReminders,
+    notificationsUpcomingDeadlines: typeof obj.notificationsUpcomingDeadlines === 'boolean' ? obj.notificationsUpcomingDeadlines : defaults.notificationsUpcomingDeadlines,
+    notificationsOverdue: typeof obj.notificationsOverdue === 'boolean' ? obj.notificationsOverdue : defaults.notificationsOverdue,
+    notificationsMilestones: typeof obj.notificationsMilestones === 'boolean' ? obj.notificationsMilestones : defaults.notificationsMilestones,
+    notificationsQuietHoursEnabled: typeof obj.notificationsQuietHoursEnabled === 'boolean' ? obj.notificationsQuietHoursEnabled : defaults.notificationsQuietHoursEnabled,
+    notificationsQuietHoursStart: typeof obj.notificationsQuietHoursStart === 'string' && /^\d{2}:\d{2}$/.test(obj.notificationsQuietHoursStart) ? obj.notificationsQuietHoursStart : defaults.notificationsQuietHoursStart,
+    notificationsQuietHoursEnd: typeof obj.notificationsQuietHoursEnd === 'string' && /^\d{2}:\d{2}$/.test(obj.notificationsQuietHoursEnd) ? obj.notificationsQuietHoursEnd : defaults.notificationsQuietHoursEnd,
+    notificationsRespectFocusMode: typeof obj.notificationsRespectFocusMode === 'boolean' ? obj.notificationsRespectFocusMode : defaults.notificationsRespectFocusMode,
   }
 }
 

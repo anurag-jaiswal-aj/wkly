@@ -21,6 +21,8 @@ interface AppShellProps {
   activeDestination?: AppNavDestination
   onNavigate?: (destination: AppNavDestination) => void
   onOpenCommandPalette?: () => void
+  onOpenNotifications?: () => void
+  unreadNotificationCount?: number
   inboxCount?: number
   overdueCount?: number
   userId?: string | null
@@ -59,6 +61,8 @@ export default function AppShell({
   activeDestination,
   onNavigate,
   onOpenCommandPalette,
+  onOpenNotifications,
+  unreadNotificationCount = 0,
   inboxCount = 0,
   overdueCount = 0,
   userId = null,
@@ -148,6 +152,43 @@ export default function AppShell({
         </div>
 
         <nav className="flex-1 flex flex-col gap-1" aria-label="Workspace destinations">
+          {onOpenNotifications && (
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              title="Notifications & Reminders"
+              aria-label={`Open Notification Center${unreadNotificationCount > 0 ? ` (${unreadNotificationCount} unread)` : ''}`}
+              data-testid="open-notification-center-btn"
+              className="mb-1 w-full flex items-center justify-center 2xl:justify-between gap-2 px-2 2xl:px-2.5 py-2 rounded-landing-control border border-landing-border-subtle bg-landing-inset/70 text-xs font-medium text-landing-text-secondary hover:text-landing-text-primary hover:border-landing-border-default transition-colors"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                <span className="hidden 2xl:inline truncate">Notifications</span>
+              </span>
+              {unreadNotificationCount > 0 && (
+                <span
+                  data-testid="notification-unread-badge"
+                  className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-black text-white dark:bg-white dark:text-black text-[10px] font-semibold"
+                >
+                  {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                </span>
+              )}
+            </button>
+          )}
           {onOpenCommandPalette && (
             <button
               type="button"
@@ -298,6 +339,24 @@ export default function AppShell({
               aria-label="Additional destinations"
               className="absolute bottom-14 right-1 w-44 rounded-landing-control border border-landing-border-strong bg-white dark:bg-zinc-950 shadow-landing-elevated p-1 flex flex-col gap-0.5 z-40"
             >
+              {onOpenNotifications && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMobileMoreOpen(false)
+                    onOpenNotifications()
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-landing-control text-xs font-medium text-landing-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors border-b border-landing-border-subtle mb-0.5"
+                >
+                  <span>Notifications</span>
+                  {unreadNotificationCount > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-black text-white dark:bg-white dark:text-black text-[10px] font-semibold">
+                      {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                    </span>
+                  )}
+                </button>
+              )}
               {onOpenCommandPalette && (
                 <button
                   type="button"
