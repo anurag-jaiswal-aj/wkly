@@ -225,6 +225,14 @@ function App() {
                     }
                   />
                   <Route
+                    path="/knowledge"
+                    element={
+                      <ProtectedRoute>
+                        <Planner destination="knowledge" />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
                     path="/settings"
                     element={
                       <ProtectedRoute>
