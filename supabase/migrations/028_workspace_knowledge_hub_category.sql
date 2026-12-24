@@ -73,7 +73,7 @@ BEGIN
 
   IF v_mutation_id IS NOT NULL THEN
     SELECT * INTO v_existing_log
-    FROM public.workspace_client_mutations
+    FROM public.client_mutation_log
     WHERE user_id = v_user_id
       AND mutation_id = v_mutation_id;
     IF FOUND THEN
@@ -121,7 +121,7 @@ BEGIN
   END IF;
 
   IF v_mutation_id IS NOT NULL THEN
-    INSERT INTO public.workspace_client_mutations (user_id, mutation_id, category)
+    INSERT INTO public.client_mutation_log (user_id, mutation_id, category)
     VALUES (v_user_id, v_mutation_id, p_category)
     ON CONFLICT (user_id, mutation_id) DO NOTHING;
   END IF;
