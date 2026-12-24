@@ -31,6 +31,28 @@ export function loadPersonalPlanIds(
   }
 }
 
+export function buildAllDailyPlansSnapshot(
+  storage: Pick<Storage, 'length' | 'key' | 'getItem'> | null | undefined,
+  userId: string | undefined,
+  todayStr: string,
+  personalPlanIds: string[]
+): Record<string, string[]> {
+  const allPlans: Record<string, string[]> = { [todayStr]: personalPlanIds }
+  if (storage && userId) {
+    const prefix = `wkly_personal_plan_${userId}_`
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i)
+      if (k && k.startsWith(prefix)) {
+        const d = k.slice(prefix.length)
+        if (d !== todayStr) {
+          allPlans[d] = loadPersonalPlanIds(storage, k)
+        }
+      }
+    }
+  }
+  return allPlans
+}
+
 export function savePersonalPlanIds(
   storage: Pick<Storage, 'setItem'> | null | undefined,
   storageKey: string,

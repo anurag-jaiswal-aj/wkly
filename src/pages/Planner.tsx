@@ -24,6 +24,7 @@ import { mergeReminderTasks } from '@/utils/reminderUtils'
 import { buildDailyPlan } from '@/utils/dailyPlan'
 import {
   addToPersonalPlan,
+  buildAllDailyPlansSnapshot,
   getPersonalPlanStorageKey,
   loadPersonalPlanIds,
   movePersonalPlanItem,
@@ -31,6 +32,7 @@ import {
   savePersonalPlanIds,
 } from '@/utils/personalPlan'
 import {
+  buildAllDailyCapacitiesSnapshot,
   getDailyCapacityStorageKey,
   getTaskEstimatesStorageKey,
   loadDailyCapacity,
@@ -1302,21 +1304,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     savePersonalPlanIds(storage, personalPlanKey, personalPlanIds)
-    const allPlans: Record<string, string[]> = { [todayStr]: personalPlanIds }
-    if (storage && user?.id) {
-      const prefix = `wkly_personal_plan_${user.id}_`
-      for (let i = 0; i < storage.length; i += 1) {
-        const k = storage.key(i)
-        if (k && k.startsWith(prefix)) {
-          const d = k.slice(prefix.length)
-          if (d !== todayStr) {
-            allPlans[d] = loadPersonalPlanIds(storage, k)
-          }
-        }
-      }
-    }
     if (isWorkspaceHydratedForUser) {
-      scheduleWorkspaceCategorySync(user?.id, 'daily_plans', allPlans)
+      scheduleWorkspaceCategorySync(
+        user?.id,
+        'daily_plans',
+        buildAllDailyPlansSnapshot(storage, user?.id, todayStr, personalPlanIds)
+      )
     }
   }, [isWorkspaceHydratedForUser, personalPlanKey, personalPlanIds, todayStr, user?.id])
 
@@ -1355,21 +1348,12 @@ export default function Planner({ destination = 'planner' }: { destination?: App
       return
     }
     saveDailyCapacity(storage, dailyCapacityKey, dailyCapacityMinutes)
-    const allCapacities: Record<string, number | null> = { [todayStr]: dailyCapacityMinutes }
-    if (storage && user?.id) {
-      const prefix = `wkly_daily_capacity_${user.id}_`
-      for (let i = 0; i < storage.length; i += 1) {
-        const k = storage.key(i)
-        if (k && k.startsWith(prefix)) {
-          const d = k.slice(prefix.length)
-          if (d !== todayStr) {
-            allCapacities[d] = loadDailyCapacity(storage, k)
-          }
-        }
-      }
-    }
     if (isWorkspaceHydratedForUser) {
-      scheduleWorkspaceCategorySync(user?.id, 'daily_capacities', allCapacities)
+      scheduleWorkspaceCategorySync(
+        user?.id,
+        'daily_capacities',
+        buildAllDailyCapacitiesSnapshot(storage, user?.id, todayStr, dailyCapacityMinutes)
+      )
     }
   }, [dailyCapacityKey, dailyCapacityMinutes, isWorkspaceHydratedForUser, todayStr, user?.id])
 

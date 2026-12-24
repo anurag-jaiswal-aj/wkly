@@ -7,6 +7,17 @@ import {
   isWorkspaceReadyForUser,
   resetWorkspaceHydration,
 } from './workspaceHydrationState'
+import { runWorkspaceHydrationCycle } from '../hooks/useWorkspaceSyncLifecycle'
+import {
+  buildAllDailyPlansSnapshot,
+  getPersonalPlanStorageKey,
+  savePersonalPlanIds,
+} from '../utils/personalPlan'
+import {
+  buildAllDailyCapacitiesSnapshot,
+  getDailyCapacityStorageKey,
+  saveDailyCapacity,
+} from '../utils/timeBudget'
 
 const assert = {
   equal<T>(actual: T, expected: T, message?: string): void {
@@ -14,10 +25,41 @@ const assert = {
       throw new Error(message ?? `Expected ${String(expected)}, got ${String(actual)}`)
     }
   },
+  deepEqual(actual: unknown, expected: unknown, message?: string): void {
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      throw new Error(
+        message ?? `Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
+      )
+    }
+  },
 }
 
-function runTests() {
-  console.log('=== Workspace Hydration State & Lifecycle Tests ===')
+function createMockStorage(): Storage {
+  const store = new Map<string, string>()
+  return {
+    get length() {
+      return store.size
+    },
+    clear() {
+      store.clear()
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null
+    },
+    removeItem(key: string) {
+      store.delete(key)
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value)
+    },
+  }
+}
+
+async function runTests() {
+  console.log('=== Workspace Hydration State & Integration Tests ===')
 
   resetWorkspaceHydration()
   assert.equal(getWorkspaceHydrationSnapshot().status, 'NOT_STARTED')
@@ -37,7 +79,6 @@ function runTests() {
   assert.equal(isWorkspaceReadyForUser(null), false)
   console.log('[PASS] 3. READY enables persistence only for active authenticated user')
 
-  // User A logout -> User B login -> delayed User A completion must be ignored
   resetWorkspaceHydration('user-a')
   assert.equal(getWorkspaceHydrationSnapshot().status, 'NOT_STARTED')
   assert.equal(isWorkspaceReadyForUser('user-a'), false)
@@ -52,7 +93,6 @@ function runTests() {
   assert.equal(isWorkspaceReadyForUser('user-b'), true)
   console.log('[PASS] 4. User switch and delayed previous-user completion are isolated')
 
-  // Failed hydration must not enable persistence
   resetWorkspaceHydration('user-b')
   const epochFail = beginWorkspaceHydration('user-c')
   assert.equal(failWorkspaceHydration('user-c', epochFail, 'network error'), true)
@@ -60,8 +100,82 @@ function runTests() {
   assert.equal(isWorkspaceReadyForUser('user-c'), false)
   console.log('[PASS] 5. Failed hydration blocks persistence')
 
+  // Integration with runWorkspaceHydrationCycle (useWorkspaceSyncLifecycle)
   resetWorkspaceHydration()
-  console.log('\nAll 5 workspace hydration state tests passed!')
+  const cycleEpoch = beginWorkspaceHydration('user-cycle')
+  let replayDone = false
+  await runWorkspaceHydrationCycle({
+    userId: 'user-cycle',
+    epoch: cycleEpoch,
+    isCancelled: () => false,
+    replay: async () => {
+      replayDone = true
+      // Replay completion alone must not mark READY
+      assert.equal(isWorkspaceReadyForUser('user-cycle'), false)
+    },
+    hydrate: async () => {
+      assert.equal(replayDone, true)
+      return { status: 'hydrated' }
+    },
+  })
+  assert.equal(isWorkspaceReadyForUser('user-cycle'), true)
+  console.log('[PASS] 6. runWorkspaceHydrationCycle gates READY on hydrateUserWorkspace after replay')
+
+  // Failed cycle -> reconnect recovery
+  resetWorkspaceHydration()
+  const reconnectEpoch = beginWorkspaceHydration('user-reconnect')
+  await runWorkspaceHydrationCycle({
+    userId: 'user-reconnect',
+    epoch: reconnectEpoch,
+    isCancelled: () => false,
+    replay: async () => {},
+    hydrate: async () => ({ status: 'error', error: 'offline' }),
+  })
+  assert.equal(getWorkspaceHydrationSnapshot().status, 'FAILED')
+  assert.equal(isWorkspaceReadyForUser('user-reconnect'), false)
+
+  await runWorkspaceHydrationCycle({
+    userId: 'user-reconnect',
+    epoch: reconnectEpoch,
+    isCancelled: () => false,
+    replay: async () => {},
+    hydrate: async () => ({ status: 'hydrated' }),
+  })
+  assert.equal(getWorkspaceHydrationSnapshot().status, 'READY')
+  assert.equal(isWorkspaceReadyForUser('user-reconnect'), true)
+  console.log('[PASS] 7. Reconnect recovery transitions FAILED -> READY on success')
+
+  // Historical daily_plans & daily_capacities snapshot builders used by Planner.tsx
+  const storage = createMockStorage()
+  savePersonalPlanIds(storage, getPersonalPlanStorageKey('user-hist', '2026-12-20'), ['t-past'])
+  savePersonalPlanIds(storage, getPersonalPlanStorageKey('user-hist', '2026-12-24'), ['t-today'])
+  savePersonalPlanIds(storage, getPersonalPlanStorageKey('user-hist', '2026-12-28'), ['t-future'])
+  savePersonalPlanIds(storage, getPersonalPlanStorageKey('other-user', '2026-12-20'), ['t-other'])
+
+  const plansSnapshot = buildAllDailyPlansSnapshot(storage, 'user-hist', '2026-12-24', [
+    't-today-updated',
+  ])
+  assert.deepEqual(plansSnapshot, {
+    '2026-12-24': ['t-today-updated'],
+    '2026-12-20': ['t-past'],
+    '2026-12-28': ['t-future'],
+  })
+
+  saveDailyCapacity(storage, getDailyCapacityStorageKey('user-hist', '2026-12-20'), 180)
+  saveDailyCapacity(storage, getDailyCapacityStorageKey('user-hist', '2026-12-24'), 240)
+  saveDailyCapacity(storage, getDailyCapacityStorageKey('user-hist', '2026-12-28'), 300)
+  saveDailyCapacity(storage, getDailyCapacityStorageKey('other-user', '2026-12-20'), 999)
+
+  const capacitiesSnapshot = buildAllDailyCapacitiesSnapshot(storage, 'user-hist', '2026-12-24', 210)
+  assert.deepEqual(capacitiesSnapshot, {
+    '2026-12-24': 210,
+    '2026-12-20': 180,
+    '2026-12-28': 300,
+  })
+  console.log('[PASS] 8. Planner snapshot builders preserve historical/future dates and isolate users')
+
+  resetWorkspaceHydration()
+  console.log('\nAll 8 workspace hydration & integration tests passed!')
 }
 
-runTests()
+void runTests()

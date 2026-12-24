@@ -99,6 +99,28 @@ export function loadDailyCapacity(
   }
 }
 
+export function buildAllDailyCapacitiesSnapshot(
+  storage: Pick<Storage, 'length' | 'key' | 'getItem'> | null | undefined,
+  userId: string | undefined,
+  todayStr: string,
+  dailyCapacityMinutes: number | null
+): Record<string, number | null> {
+  const allCapacities: Record<string, number | null> = { [todayStr]: dailyCapacityMinutes }
+  if (storage && userId) {
+    const prefix = `wkly_daily_capacity_${userId}_`
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i)
+      if (k && k.startsWith(prefix)) {
+        const d = k.slice(prefix.length)
+        if (d !== todayStr) {
+          allCapacities[d] = loadDailyCapacity(storage, k)
+        }
+      }
+    }
+  }
+  return allCapacities
+}
+
 export function saveDailyCapacity(
   storage: Pick<Storage, 'setItem' | 'removeItem'> | null | undefined,
   storageKey: string,
