@@ -121,8 +121,8 @@ BEGIN
   END IF;
 
   IF v_mutation_id IS NOT NULL THEN
-    INSERT INTO public.client_mutation_log (user_id, mutation_id, rpc_name)
-    VALUES (v_user_id, v_mutation_id, 'upsert_workspace_state')
+    INSERT INTO public.client_mutation_log (user_id, mutation_id, rpc_name, result_json)
+    VALUES (v_user_id, v_mutation_id, 'upsert_workspace_state', to_jsonb(v_result))
     ON CONFLICT (user_id, mutation_id) DO NOTHING;
   END IF;
 
