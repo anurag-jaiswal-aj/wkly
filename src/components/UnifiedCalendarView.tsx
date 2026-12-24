@@ -66,6 +66,7 @@ export default function UnifiedCalendarView({
   const [selectedDate, setSelectedDate] = useState<string>(input.todayStr)
   const [filters, setFilters] = useState<CalendarFilters>(DEFAULT_CALENDAR_FILTERS)
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
+  const [scheduleError, setScheduleError] = useState<string | null>(null)
   const [editDate, setEditDate] = useState('')
   const [editStartTime, setEditStartTime] = useState('09:00')
   const [editDuration, setEditDuration] = useState('30')
@@ -332,6 +333,18 @@ export default function UnifiedCalendarView({
                       variant="secondary"
                       size="xs"
                       onClick={() => {
+                        const check = validateCalendarTimeBlockPlacement({
+                          date: selectedEvent.date,
+                          startMinutes: slotStart,
+                          durationMinutes: desiredDuration,
+                          existingBlocks: input.timeBlocks,
+                          workPreferences: input.workPreferences,
+                        })
+                        if (!check.ok) {
+                          setScheduleError(check.reason ?? 'Cannot schedule block here.')
+                          return
+                        }
+                        setScheduleError(null)
                         onCreateTimeBlock(
                           selectedEvent.taskId!,
                           selectedEvent.date,
@@ -340,7 +353,7 @@ export default function UnifiedCalendarView({
                         )
                       }}
                     >
-                      Schedule {formatMinutesClock(slotStart)}
+                      Schedule {formatMinutesClock(slotStart)} ({desiredDuration}m)
                     </Button>
                   )
                 })()}
@@ -369,6 +382,11 @@ export default function UnifiedCalendarView({
                 Open
               </Button>
             </div>
+            {scheduleError && (
+              <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                {scheduleError}
+              </p>
+            )}
             {selectedEvent.type === 'task' && selectedEvent.taskId && !selectedEvent.completed && onRescheduleTask && (
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-landing-border-subtle text-xs">
                 <label htmlFor="cal-reschedule-date" className="text-landing-text-secondary">
