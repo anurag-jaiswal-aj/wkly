@@ -1,5 +1,11 @@
-# M416 — Branch Rationalization Report
+# M416 — Branch Rationalization Report (Updated M416.9)
 
-- **Current branch count:** `31` local (`main` + `30` unmerged) / `31` remote (`origin/main` + `30` unmerged).
-- **Merged branches remaining:** `0` local, `0` remote (all `29` local and `40` remote merged branches were safely deleted in M415.7).
-- **Remaining 30 branches (`feat/m216`..`feat/m234`):** Retained intact — each contains commits not reachable from `main`. Zero force deletions performed.
+- **Remote (`origin`):** **`5` branches total** — `origin/main` plus the **`4` unique development branches**:
+  1. `origin/feat/m216-planner-ergonomics-focus-sync` (`+3 -0`)
+  2. `origin/feat/m217-1-offline-replay-reliability` (`+5 -0`)
+  3. `origin/feat/m218-7-workspace-e2e-validation` (`+2 -0`)
+  4. `origin/feat/m233-project-workspace` (`+2 -0`)
+- **Remote patch-equivalent branches deleted in M416.9 (`26 / 26` via `git push origin --delete`):**
+  `feat/m217-2-realtime-outbox-reconciliation`, `feat/m217-3-mutation-snapshot-integrity`, `feat/m218-1-workspace-storage-foundation`, `feat/m218-2-workspace-hydration`, `feat/m218-3-1-merge-integration`, `feat/m218-3-workspace-conflict-resolution`, `feat/m218-4-workspace-realtime-lifecycle`, `feat/m218-5-workspace-sync-completion`, `feat/m218-6-workspace-sync-assurance`, `feat/m218-8-1-backup-restore-integration`, `feat/m218-8-2-backup-category-coverage`, `feat/m218-8-workspace-backup-integrity`, `feat/m219-daily-execution-experience`, `feat/m220-daily-workspace-execution-flow`, `feat/m221-planner-usability-task-interactions`, `feat/m222-planner-search-filter-experience`, `feat/m223-task-creation-editing-experience`, `feat/m224-taskmodal-editing-experience`, `feat/m225-taskmodal-state-integrity`, `feat/m226-unified-inbox-triage`, `feat/m227-projects-goals-execution`, `feat/m228-calendar-scheduling-experience`, `feat/m229-calendar-scheduling-workflow`, `feat/m230-scheduling-control-reliability`, `feat/m232-project-execution-hub`, `feat/m234-task-templates-project-kickstart`.
+- **Local branches (`31` retained):** `git branch -d` refuses non-ancestor patch-equivalent branches without `-D` (force). Per the strict no-force rule, the 26 local refs were retained intact locally and can be removed anytime with `git branch -D` if desired by the owner.
+- **Total remote cleanup from M415.7 + M416.9:** `79 → 5` branches on GitHub (`40` merged + `26` patch-equivalent deleted, `8` stale refs pruned).

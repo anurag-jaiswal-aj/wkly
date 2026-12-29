@@ -14,7 +14,9 @@
   "committedHead": "e213612902f11391baf5e8e898daa9b77072b56c",
   "branchesRemaining": {
     "local": 31,
-    "remote": 31,
+    "remote": 5,
+    "remotePatchEquivalentDeleted": 26,
+    "localUniqueRetained": 4,
     "mergedRemaining": 0
   },
   "scores": {
