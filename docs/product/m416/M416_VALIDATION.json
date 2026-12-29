@@ -13,10 +13,11 @@
   "newMigrationsAdded": 0,
   "committedHead": "e213612902f11391baf5e8e898daa9b77072b56c",
   "branchesRemaining": {
-    "local": 31,
+    "local": 5,
     "remote": 5,
+    "localPatchEquivalentDeleted": 26,
     "remotePatchEquivalentDeleted": 26,
-    "localUniqueRetained": 4,
+    "uniqueRetained": 4,
     "mergedRemaining": 0
   },
   "scores": {
