@@ -1,0 +1,36 @@
+{
+  "milestone": "M415",
+  "title": "Wkly GitHub Repository Hygiene and Documentation Consolidation",
+  "date": "2026-12-29",
+  "verdict": "PASS",
+  "hostedStagingStatus": "UNVERIFIED",
+  "hostedStagingHold": true,
+  "hostedOperationsExecuted": false,
+  "commitsCreated": 0,
+  "pushesExecuted": 0,
+  "branchesDeleted": 0,
+  "productionFilesChanged": [],
+  "newMigrationsAdded": 0,
+  "latestLocalMigration": "038_nullable_task_date.sql",
+  "branchSummary": {
+    "localTotal": 60,
+    "localMergedIntoMain": 29,
+    "localUnmerged": 30,
+    "remoteTotal": 79,
+    "remoteMergedIntoMain": 40,
+    "remoteUnmerged": 38,
+    "tags": 0
+  },
+  "readmesInventoried": [
+    "./README.md",
+    "./docs/product/m412-evidence/README.md",
+    "./docs/product/reality-lab/README.md",
+    "./supabase/archive-legacy-sql/README.md"
+  ],
+  "githubConfigFiles": [
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/workflows/ci.yml",
+    ".github/workflows/e2e.yml"
+  ],
+  "autoStartedNextMilestone": false
+}

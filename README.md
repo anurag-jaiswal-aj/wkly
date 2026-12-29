@@ -12,10 +12,12 @@ Wkly is a minimalist, keyboard-first weekly task planner built with React, TypeS
 - **Natural-Language Quick Add:** Parse dates, times, and priority flags client-side as you type (e.g., `"Team sync Friday 2pm high priority"`).
 - **Task Lifecycle & Organization:** Rich task editor with title, description, priority (`low`, `medium`, `high`), color-coded tags, ordered subtasks, and drag-and-drop reordering.
 - **Recurring Tasks:** Daily, weekly, bi-weekly, and monthly recurrence with automatic next-occurrence creation on completion.
-- **Built-In Focus Mode:** Fullscreen Pomodoro sprint timer (`25m` work / `5m` break) with deadline-based wall-clock accuracy, task association, and local session history.
+- **Built-In Focus Mode:** Fullscreen Pomodoro sprint timer (`25m` work / `5m` break) with deadline-based wall-clock accuracy, task association, and **device-local** session history (`localStorage`).
 - **Weekly Statistics:** Real-time completion rate, average tasks per day, focus time, active streak, and daily breakdown bar chart.
 - **Light & Dark Themes:** Restrained monochrome and warm-neutral design system with persisted theme preference.
 - **Demo Mode & Offline Support:** Local demo preview mode (`localStorage`-backed) and user-scoped offline queue (`useOfflineQueue`) with transient retry capping and permanent failure retention.
+
+> **Note:** Additional capabilities documented under `docs/product/` (e.g., True undated Inbox via migration `038`, normalized execution history, Backup v3, and M400–M414 intelligence/usability enhancements) exist as **unreleased local working-tree changes** and are not yet part of `origin/main` at `d0eca14`.
 
 ---
 
@@ -74,11 +76,13 @@ npm run ci:check
 
 ---
 
-## Offline Functionality & Known Limitations
+## Offline Functionality, Security & Known Limitations
 
 - **Demo Mode:** Fully functional offline using `localStorage` (`wkly_demo_tasks`).
 - **Authenticated Supabase Mode:** `createTask`, `updateTask`, `toggleTaskComplete`, and `deleteTask` enqueue into user-scoped `localStorage` (`wkly_offline_queue_<userId>`) when offline and replay via `createSupabaseOfflineExecutor` on reconnect (with a 3-attempt transient retry cap and `PT404`/`PT409` permanent failure retention). `reorderTasks` (`reorder_tasks_occ`) is intentionally online-only.
-- **Verification Boundaries:** Local CI, unit tests, and Demo-mode Playwright journeys are verified. Live hosted Supabase RPC replay, remote RLS, and hosted Realtime have **not** been executed in this local environment.
+- **Committed Database Migrations (`HEAD`):** `29` migrations under `supabase/migrations/` (head in committed `HEAD`: `029_harden_workspace_state_rpcs.sql`).
+- **Intentional Boundaries:** Focus timer and session history are **device-local** (`localStorage`) and are not synced across devices.
+- **Verification Boundaries:** Local CI, unit tests, and Demo-mode Playwright journeys are verified. **Hosted staging and production remain `UNVERIFIED` / `ON HOLD`.**
 
 ---
 
